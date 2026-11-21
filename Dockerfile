@@ -537,6 +537,10 @@ COPY .base/script/docker/wrapper /lint/wrapper
 # running it, because a syntax error would otherwise surface as a checker that
 # exits 2 on every workflow, which reads like a broken input.
 COPY --chmod=0755 script/ci/ /ci/
+# The Tier B scene (#103): not CI logic -- it is the thing Tier B looks at, run
+# inside isaac's `stream` image -- but its Isaac-free contract is checked here
+# by tier_b_producer.bats, and pyflakes below is its only static check.
+COPY test/e2e/producer/ /e2e-producer/
 # /lint/*.sh keeps our loose files (script/entrypoint.sh) covered on
 # top of the template's wrapper + lib coverage; /ci/*.sh adds the CI
 # helpers, which nothing else was linting.
@@ -546,7 +550,7 @@ COPY --chmod=0755 script/ci/ /ci/
 # DL3059 refuses consecutive RUNs, and both tools name themselves in their own
 # output, so a failure still says which language it came from.
 RUN shellcheck -S warning /lint/*.sh /lint/wrapper/*.sh /lint/lib/*.sh /ci/*.sh && \
-    python3 -m pyflakes /ci/*.py
+    python3 -m pyflakes /ci/*.py /e2e-producer/*.py
 WORKDIR /lint
 RUN hadolint Dockerfile
 
