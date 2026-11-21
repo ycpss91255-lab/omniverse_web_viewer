@@ -8,9 +8,11 @@
 //   - status-loopback.spec.ts proves the viewer REACTS correctly to media, but
 //     the media is a canvas the spec itself paints -- it proves the reaction,
 //     not the picture.
-// Here the media comes from `ghcr.io/ycpss91255-docker/isaac-stream-source`
-// (isaac#223 / isaac PR #243): a pinned Kit streaming experience rendering a
-// deterministic scene -- DomeLight + DistantLight over a 12x12 procedurally
+// Here the media comes from a real Kit: NVIDIA's official Isaac Sim image,
+// pinned by digest, running this repo's own scene,
+// test/e2e/producer/tier_b_producer.py (#103; until then the scene was baked
+// into the isaac repo's `isaac-stream-source` image). The
+// scene is deterministic -- DomeLight + DistantLight over a 12x12 procedurally
 // built checkerboard floor, fixed camera, RTX auto-exposure disabled -- chosen
 // precisely so a connecting browser always gets a NON-BLACK frame. A black
 // frame here is therefore a real failure, not scene luck.
@@ -74,7 +76,14 @@ const FRAME_TIMEOUT_MS = 120_000;
 // (The warm-up was a `beforeAll` fixture over five specs once; it is now inline
 // in one test, for the reason recorded above the test itself -- this page
 // cannot hold a live WebRTC session across test boundaries.)
-const MAX_SESSION_ATTEMPTS = 4;
+//
+// SIX attempts, up from four, since the producer became NVIDIA's official
+// image (#103). There the first two or three sessions deliver nothing:
+// across five runs the first streaming session was the 3rd, 3rd, 3rd, 3rd and
+// 4th (mean luma 151.8 every time). The 4th is the old cap -- one more slow
+// session and a working producer fails the gate. Six leaves two in hand, at a
+// worst-case cost of one more minute on a run that is failing anyway.
+const MAX_SESSION_ATTEMPTS = 6;
 const SESSION_ATTEMPT_TIMEOUT_MS = 30_000;
 // Gap between the two frame-counter reads that decide whether frames are
 // ADVANCING rather than merely present. One second is far longer than a 60 fps

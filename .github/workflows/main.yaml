@@ -517,8 +517,9 @@ jobs:
 
   # ------------------------- Tier B visual acceptance (#48) -----------------
   # The gate that finally answers "is there actually a picture?" without a
-  # human in front of a browser: a REAL Kit producer (the pinned deterministic
-  # ghcr.io/ycpss91255-docker/isaac-stream-source image, isaac#223) -> the REAL
+  # human in front of a browser: a REAL Kit producer (NVIDIA's official Isaac
+  # Sim image, pinned by digest, running THIS repo's deterministic scene,
+  # test/e2e/producer/tier_b_producer.py, #103) -> the REAL
   # served stream-only dist -> headless Chromium, asserting a connected
   # RTCPeerConnection, a remote track, videoWidth > 0 and a NON-BLACK sampled
   # frame. Everything per-PR stops one step short of that (config dial against
@@ -636,10 +637,10 @@ jobs:
       # failure and a multi-GB pull does not eat the acceptance step's budget.
       #
       # The reference comes FROM the driver rather than being repeated here:
-      # the producer is pinned by DIGEST (it runs as root with
-      # `--network=host --ipc=host --gpus all` on this persistent shared GPU
-      # host, and GHCR tags are mutable -- see the driver's own note and the
-      # busybox pin above), and a second copy of that digest in this file is a
+      # the producer is pinned by DIGEST (it runs with `--network=host --gpus
+      # all` on this persistent shared GPU host, and registry tags are mutable
+      # -- see the driver's own note and the busybox pin above), and a second
+      # copy of that digest in this file is a
       # thing that can drift from the one actually run.
       - name: Pull the pinned producer image
         run: docker pull "$(bash script/ci/tier_b_visual_e2e.sh --print-producer-image)"
