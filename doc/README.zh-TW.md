@@ -34,10 +34,10 @@ Browser (Chrome/Chromium)
 
 ```bash
 # 1. Build (one-time)
-just build
+just docker build
 
 # 2. Run the lean runtime (default: 127.0.0.1:49100, serve on 5173)
-just run -t runtime -d
+just docker run -t runtime -d
 
 # 3. Open Chrome -> http://<host-ip>:5173
 #    stream-only (default): auto-connects into the full-screen stream, no click
@@ -83,7 +83,7 @@ Release candidate 同樣會發佈：正式 tag 出來之前，真正被驗證的
 
 發佈**只在 tag 時發生**（外加維護者手動觸發的重新發佈管道）。Pull request 或 `main` push 都不會發佈任何東西。刻意不提供 `:latest`：請釘住版號，才不會被之後的 release 或某個 rc 悄悄換掉正在跑的東西。
 
-發佈的是精簡的 `runtime` stage，架構為 `linux/amd64`（CI 唯一會建置並把關的平台）。其他架構請用 `just build` 在本機自行建置。
+發佈的是精簡的 `runtime` stage，架構為 `linux/amd64`（CI 唯一會建置並把關的平台）。其他架構請用 `just docker build` 在本機自行建置。
 
 ```bash
 docker run --rm -d --name owv \
@@ -155,7 +155,7 @@ docker run --rm -d --name owv \
 在有 GPU 的主機上也可以在本機跑同一套驗收：
 
 ```bash
-just build -t e2e-test               # 檢視器 + 瀏覽器打包在同一個 image
+just docker build -t e2e-test        # 檢視器 + 瀏覽器打包在同一個 image
 bash script/ci/tier_b_visual_e2e.sh  # 啟動來源端，驅動瀏覽器
 ```
 
