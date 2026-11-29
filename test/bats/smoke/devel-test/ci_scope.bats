@@ -114,7 +114,8 @@ _scope() {
   assert_output "viewer=true"
 }
 
-# why: 拿不到 base / head 時判斷不出來，寧可多跑一次 GPU
+# why: 拿不到 base / head 時判斷不出來，寧可多 build 一次（Tier B 不在 PR
+# 上跑，#142）
 @test "scope: a PR with no base or head selects the viewer" {
   run _scope EVENT_NAME=pull_request
   assert_success

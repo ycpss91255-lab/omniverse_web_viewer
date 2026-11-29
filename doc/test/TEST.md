@@ -240,7 +240,7 @@ CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`ch
 | `scope: a code file under a directory named like a doc is still code` | 判斷看檔案路徑本身 |
 | `scope: a merge_group touching only docs selects nothing` | merge queue（#109）裡的一筆和 PR 一樣依範圍選，只改文件的不佔 GPU |
 | `scope: a merge_group touching code selects the viewer` | 佇列裡改到程式的那一筆必須跑 Tier B |
-| `scope: a PR with no base or head selects the viewer` | 判斷不出來時寧可多跑一次 GPU |
+| `scope: a PR with no base or head selects the viewer` | 判斷不出來時寧可多 build 一次（Tier B 不在 PR 上跑，#142） |
 | `scope: a PR with no changed file selects the viewer` | 同上 |
 | `scope: a diff that git cannot compute fails the job` | 失敗要讓 job 失敗，不能輸出一個猜的結果 |
 | `gate: every selected job succeeding passes` | |

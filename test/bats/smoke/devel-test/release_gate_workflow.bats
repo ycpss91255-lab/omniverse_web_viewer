@@ -589,12 +589,14 @@ _sibling_workflow() {
 }
 
 # why: `[tier-b-not-on-pull-request]` -- 包在括號群組裡的 `||` 也是一個讓 PR
-# 跑 Tier B 的選項，不能因為不在最外層就看不見
+# 跑 Tier B 的選項，不能因為不在最外層就看不見。merge_group 那個選項保持在
+# 最外層不動，讓這條規則是唯一會報的違規，exit code 才有意義
 @test "gates: Tier B on pull_request nested inside a grouped alternative is caught" {
-  _mutate "s/^      || (github\.event_name == 'merge_group'\$/      || ((github.event_name == 'merge_group' || github.event_name == 'pull_request')/"
+  _mutate "s/^      github\.event_name == 'push'\$/      (github.event_name == 'push' || github.event_name == 'pull_request')/"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[tier-b-not-on-pull-request]"
+  assert_output --partial "check_release_gates: 1 violation(s)"
 }
 
 # ---------------------------------------------------------------------------

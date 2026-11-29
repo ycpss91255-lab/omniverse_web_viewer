@@ -10,7 +10,8 @@ $GITHUB_OUTPUT，其他 job 依它決定要不要跑。
     一個變更的檔案不是文件，就是 true。文件指
     `*.md`、`doc/` 底下、`LICENSE`。
   - 判斷不出來的情況一律 true：沒有任何變更檔案、拿不到 base / head。
-    寧可多跑一次 GPU，也不要因為判斷失敗而什麼都不跑。
+    寧可多 build 一次（在 merge_group 上就是多跑一次 Tier B），也不要因為
+    判斷失敗而什麼都不跑。
 
 pull_request 上這個值只決定 build：Tier B 不在 PR 上跑（#142，org 第 4 層
 規範），它的範圍判斷只在 merge_group 上生效。
