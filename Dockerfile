@@ -538,6 +538,12 @@ COPY .base/dist/script/docker/wrapper /lint/wrapper
 # running it, because a syntax error would otherwise surface as a checker that
 # exits 2 on every workflow, which reads like a broken input.
 COPY --chmod=0755 script/ci/ /ci/
+# owv#162: base's commit-attribution check is run by CI straight from the subtree
+# (`bash ./.base/script/ci/check_commit_attribution.sh`). devel-test also needs
+# it so ci_commit_attribution.bats can execute it against a throwaway git repo.
+# Kept apart from /ci/ so the subtree file stays out of this repo's `/ci/*.sh`
+# shellcheck glob.
+COPY --chmod=0755 .base/script/ci/check_commit_attribution.sh /base-ci/check_commit_attribution.sh
 # The Tier B scene (#103): not CI logic -- it is the thing Tier B looks at, run
 # inside isaac's `stream` image -- but its Isaac-free contract is checked here
 # by tier_b_producer.bats, and pyflakes below is its only static check.

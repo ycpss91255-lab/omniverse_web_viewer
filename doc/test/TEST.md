@@ -280,6 +280,14 @@ CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`ch
 | `gate: an unknown result fails` | 新的狀態值不能被當成通過 |
 | `gate: unreadable or empty needs fail` | |
 
+## test/bats/smoke/devel-test/ci_commit_attribution.bats (1)
+
+PR / merge queue 的 commit 署名檢查（#162）。直接執行 base subtree 的 `check_commit_attribution.sh`，對象是真的暫存 git repo 與真的 commit range；腳本由 devel-test stage 複製到 `/base-ci/`。
+
+| Test | Description |
+|------|-------------|
+| `check_commit_attribution.sh: PR 範圍內有署名 trailer 的 commit 會失敗並指名 sha (#162)` | 核心情境：範圍內有帶署名 trailer 的 commit 必須非 0 並印出該 sha |
+
 ## test/bats/smoke/devel-test/release_gate_workflow.bats (194)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
