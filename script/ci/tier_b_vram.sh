@@ -1,0 +1,51 @@
+# shellcheck shell=bash
+#
+# tier_b_vram.sh -- Tier B VRAM peak (owv#175). SOURCED, not run: by
+# script/ci/tier_b_visual_e2e.sh, and by tier_b_vram.bats.
+#
+# Tier B runs the real Isaac Sim producer on one of two self-hosted GPU
+# runners. How much GPU memory a run takes was never measured, so the runners
+# could not be capacity-planned. These helpers turn the samples
+# `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits` took
+# during a run into one number: the highest sample minus the baseline taken
+# before the producer started, in MiB (the baseline carries whatever other
+# tenants of the shared runner already hold).
+#
+# Measuring never decides the gate: every function here returns 0.
+
+# tbv_parse_peak FILE
+#   Prints the highest integer line of FILE. Lines are trimmed of CR and
+#   blanks; anything that is not a plain integer (`N/A`, errors) is ignored.
+#   Prints nothing and returns 1 when no line is numeric.
+tbv_parse_peak() {
+  local file="${1:?tbv_parse_peak: sample file required}"
+  local peak=""
+  local line
+  while IFS= read -r line || [ -n "${line}" ]; do
+    line="${line//[[:space:]]/}"
+    case "${line}" in
+      '' | *[!0-9]*) continue ;;
+    esac
+    if [ -z "${peak}" ] || [ "${line}" -gt "${peak}" ]; then
+      peak="${line}"
+    fi
+  done <"${file}"
+  [ -n "${peak}" ] || return 1
+  printf '%s\n' "${peak}"
+}
+
+# tbv_report BASELINE FILE
+#   Prints the one-line VRAM report. Always returns 0.
+tbv_report() {
+  local baseline="${1:-}"
+  local file="${2:-}"
+  local peak info name total
+  peak="$(tbv_parse_peak "${file}" 2>/dev/null)" || peak=""
+  info="$(nvidia-smi --query-gpu=name,memory.total \
+    --format=csv,noheader,nounits 2>/dev/null | head -n 1)" || info=""
+  name="${info%,*}"
+  total="${info##*, }"
+  printf '[tier-b] VRAM peak: %s MiB (baseline %s MiB, max %s MiB, %s, total %s MiB)\n' \
+    "$((peak - baseline))" "${baseline}" "${peak}" "${name}" "${total}"
+  return 0
+}

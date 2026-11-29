@@ -1,0 +1,51 @@
+#!/usr/bin/env bats
+#
+# Tier B VRAM peak (#175): script/ci/tier_b_vram.sh, the library the Tier B
+# driver uses to measure how much GPU memory a run takes, so the two
+# self-hosted runners can be capacity-planned.
+#
+# Nothing here is a GPU. A fake `nvidia-smi` on PATH answers with what the real
+# one prints under `--format=csv,noheader,nounits`: bare integers in MiB, one
+# per line for memory.used, and `<name>, <total>` for name,memory.total. The
+# sample values and the expected deltas below are worked literals, not output
+# of the parser under test.
+#
+# The library is copied into the image at /ci/ by the `devel-test` stage.
+
+LIB="/ci/tier_b_vram.sh"
+
+setup() {
+  load "${BATS_TEST_DIRNAME}/test_helper"
+  TMP="${BATS_TEST_TMPDIR:-$(mktemp -d)}"
+  mkdir -p "${TMP}/bin"
+  cat >"${TMP}/bin/nvidia-smi" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  *name,memory.total*) echo "NVIDIA GeForce RTX 5090, 32607" ;;
+  *) exit 1 ;;
+esac
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+  export PATH="${TMP}/bin:${PATH}"
+  unset GITHUB_STEP_SUMMARY
+  # shellcheck source=/dev/null
+  source "${LIB}"
+}
+
+# why: the number Tier B reports is the HIGHEST sample minus the baseline taken
+# before the producer started, in MiB. The last sample (teardown, memory back
+# near baseline) and the first sample are not the peak, and the peak is not
+# the raw maximum (other tenants on the shared runner are in the baseline).
+# Two differently shaped sample files: ascending-then-falling, and unsorted
+# with the peak in the middle plus CRLF and trailing-space lines
+@test "tier_b_vram: report is the max sample minus the baseline, in MiB" {
+  printf '%s\n' 1200 9876 15420 15310 1210 >"${TMP}/a.txt"
+  run tbv_report 1200 "${TMP}/a.txt"
+  assert_success
+  assert_output "[tier-b] VRAM peak: 14220 MiB (baseline 1200 MiB, max 15420 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB)"
+
+  printf '%s\r\n' 4000 "21000 " 5000 >"${TMP}/b.txt"
+  run tbv_report 3000 "${TMP}/b.txt"
+  assert_success
+  assert_output "[tier-b] VRAM peak: 18000 MiB (baseline 3000 MiB, max 21000 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB)"
+}

@@ -184,6 +184,14 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `a phase that was not seen is n/a and the next one spans it` | A point the log never showed (the stream server line, say) is `n/a`, and the durations still add up to the total |
 | `a phase is overdue once its budget has elapsed since its start` | Budgets are whole seconds from the phase's own start; the boundary counts as used up |
 
+## test/bats/smoke/devel-test/tier_b_vram.bats (1)
+
+`script/ci/tier_b_vram.sh`, the library the Tier B driver uses to measure how much GPU memory a run takes (#175), so the two self-hosted runners can be capacity-planned. A fake `nvidia-smi` on PATH answers with the real `--format=csv,noheader,nounits` shapes; the expected deltas are worked literals, not output of the parser under test.
+
+| Test | Description |
+|------|-------------|
+| `report is the max sample minus the baseline, in MiB` | The reported number is the HIGHEST sample minus the baseline taken before the producer started. The last sample (teardown) and the first are not the peak, and the peak is not the raw maximum. Two differently shaped sample files: falling after the peak, and unsorted with CRLF and trailing-space lines |
+
 ## test/bats/smoke/devel-test/tier_b_producer.bats (12)
 
 The contract of `test/e2e/producer/tier_b_producer.py`, the scene Tier B looks at (#103). It used to be isaac's, baked into `isaac-stream-source` and tested there; moving it here moves the obligation, because the only other thing that runs it is Tier B -- nightly, on a GPU, where a wrong Kit setting is a 15-minute boot timeout. Checks what can be checked without Isaac Sim, in the devel-test image (copied to `/e2e-producer/`). The stage, camera and streaming need Kit and a GPU; Tier B's frame thresholds are their test.
