@@ -373,7 +373,7 @@ _sibling_workflow() {
 # why: `[publish-image-needs-tier-b]` -- an image pushed for a commit whose
 # picture was never verified
 @test "gates: dropping tier-b from publish-image's needs is caught" {
-  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence\]/needs: [call-docker-build, call-release, require-picture-evidence]/'
+  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, require-picture-evidence, runtime-boot]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[publish-image-needs-tier-b]"
@@ -428,7 +428,7 @@ _sibling_workflow() {
 # why: `[call-release-needs-tier-b]` -- a Release cut for a commit whose
 # picture was never verified
 @test "gates: dropping tier-b from call-release's needs is caught" {
-  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, require-picture-evidence]/'
+  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, require-picture-evidence, runtime-boot]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[call-release-needs-tier-b]"
@@ -536,7 +536,7 @@ _sibling_workflow() {
 # `always()` and exists only to ADD a failure; a job that waits on it inherits
 # that `always()`
 @test "gates: making a report-only job a dependency is caught" {
-  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence\]/needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, release-blocked-report]/'
+  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot, release-blocked-report]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[no-job-needs-a-report-only-job]"
@@ -661,7 +661,7 @@ _sibling_workflow() {
 # carries a status function
 @test "gates: a decoy job named after the gate does not satisfy a needs" {
   {
-    sed 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e-summary, require-picture-evidence]/' \
+    sed 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e-summary, require-picture-evidence, runtime-boot]/' \
       "${WORKFLOW}"
     printf '%s\n' \
       "  tier-b-visual-e2e-summary:" \
@@ -687,7 +687,7 @@ _sibling_workflow() {
 # a membership test that keeps the quotes reports a correct workflow as
 # missing its gate
 @test "gates: a quoted needs list is read as the same list" {
-  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence\]/needs: ["verify-tag-shape", "verify-tag-on-main", "call-docker-build", "tier-b-visual-e2e", "require-picture-evidence"]/'
+  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: ["verify-tag-shape", "verify-tag-on-main", "call-docker-build", "tier-b-visual-e2e", "require-picture-evidence", "runtime-boot"]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -1352,7 +1352,7 @@ JOB
 # split on whitespace along with the list, and the words in it were reported
 # as jobs that do not exist -- "#", "the", "picture", "gate"
 @test "gates: a trailing comment after needs: is not four missing jobs" {
-  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence]  # the picture gate|'
+  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot]  # the picture gate|'
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -2343,7 +2343,7 @@ JOB
 }
 
 @test "gates: a publisher dropping the evidence gate from needs is caught" {
-  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e]|'
+  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, runtime-boot]|'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[picture-leaves-evidence]"
@@ -2911,7 +2911,7 @@ jobs:
     steps:
       - run: echo ok'
   # Break main.yaml inside the same directory: the sweep must not lose it.
-  sed -i 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence\]$|    needs: [call-docker-build, call-release]|' \
+  sed -i 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release]|' \
     "${WORKFLOW_DIR}/main.yaml"
   run bash "${CHECK}" "${WORKFLOW_DIR}"
   assert_failure 1
