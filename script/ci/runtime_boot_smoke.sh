@@ -1,0 +1,405 @@
+#!/usr/bin/env bash
+# runtime_boot_smoke.sh -- 照部署方式啟動 runtime 的系統測試（#136，
+# ycpss91255-lab/.github#56 第 3 層，做法對齊 isaac#461 的 headless_smoke.sh）。
+#
+# build 階段的 smoke（runtime-test 的 RUNTIME_SMOKE_CMD、e2e-test）都不是照
+# 部署的方式啟動。部署是 compose 的 `runtime` service：`extends: devel`，所以
+# 另外帶上 env_file（setup.toml 的 [environment] 經 setup.sh 寫進 .env，會覆寫
+# image 的 ENV）、init、network_mode、ipc、volume 與 restart: unless-stopped。
+# 那些東西寫錯時，容器不是「起不來」，而是一直重啟，其他檢查全部是綠的。
+#
+# 流程：讀 setup.toml 的 [environment] -> ./script/setup.sh apply ->
+# ./script/build.sh -t runtime -> ./script/run.sh -t runtime -d（這次專屬的
+# compose project 與 image 名稱）-> 等待期間每次都要 State.Status == running
+# 且 RestartCount == 0 -> SERVE_PORT 回 200，內容是 VIEWER_UI_MODE 選的 app
+# 的 index.html -> 容器內每個鍵的值都等於 setup.toml 寫的 -> 送 SIGTERM，
+# 容器要在時限內結束 -> 收掉（不論成功或失敗）。
+#
+# RestartCount 是刻意檢查的：一直重啟的容器在兩次重啟之間也會是 running，只看
+# 狀態會偶爾放過。
+#
+# 隔離：compose project 與 image 的 DOCKER_HUB_USER 都換成這次專屬的名稱，所以
+# 收尾的 `down` 與 `image rm` 碰不到開發者或其他工作的 stack；結束後
+# .env.generated 還原成 setup.sh 寫出來的內容。runtime 用 host network，所以
+# 啟動前若 SERVE_PORT 已經有別的服務在回應就拒絕，否則量到的是別人的服務。
+#
+# setup.toml 的值照字面比對。值裡的 `${...}` 不展開（base#2168 是這一類問題；
+# 出貨的 setup.toml 沒有這種值）。
+#
+# 用法：
+#   bash script/ci/runtime_boot_smoke.sh
+#   bash script/ci/runtime_boot_smoke.sh --print-expected-env
+#
+# 環境變數：
+#   RUNTIME_BOOT_PROJECT       compose project 名稱（預設
+#                              owv-runtime-boot-<run id>-<attempt>）
+#   RUNTIME_BOOT_SETTLE        容器至少要撐住的秒數（預設 20）
+#   RUNTIME_BOOT_POLL          檢查間隔秒數（預設 2）
+#   RUNTIME_BOOT_HTTP_WAIT     等 SERVE_PORT 回應的秒數（預設 30）
+#   RUNTIME_BOOT_STOP_TIMEOUT  SIGTERM 後等容器結束的秒數（預設 10）
+#   RUNTIME_BOOT_KEEP_IMAGE=1  收尾時保留這次 build 的 image
+#   RUNTIME_BOOT_REPO_ROOT     repo 根目錄（預設由本檔位置推得）
+#
+# Exit 0 = runtime 照部署方式起來、撐住、回對的頁面、值正確、收到 SIGTERM 會
+# 結束。1 = 其中一項不成立，或輸入讀不懂。
+set -euo pipefail
+
+readonly TAG="[runtime-boot]"
+readonly SERVICE="runtime"
+
+repo_root="${RUNTIME_BOOT_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+settle_s="${RUNTIME_BOOT_SETTLE:-20}"
+poll_s="${RUNTIME_BOOT_POLL:-2}"
+http_wait_s="${RUNTIME_BOOT_HTTP_WAIT:-30}"
+stop_timeout_s="${RUNTIME_BOOT_STOP_TIMEOUT:-10}"
+project="${RUNTIME_BOOT_PROJECT:-owv-runtime-boot-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-$$}}"
+
+env_generated="${repo_root}/.env.generated"
+backup_dir=""
+started=false
+image_ref=""
+cid=""
+
+declare -A expected=()
+
+log() {
+  echo "${TAG} $*"
+}
+
+fail() {
+  echo "${TAG} FAIL: $*" >&2
+  exit 1
+}
+
+# parse_environment <setup.toml> -- 把 [environment] 的 env_N 讀進 expected。
+#
+# 只收 `env_` 開頭的鍵，和 base 的 setup.sh 一樣（其他鍵 setup.sh 也是丟掉）。
+# 值必須是 TOML 的單行字串（"..." 或 '...'），內容是 KEY=VALUE。讀不懂就拒絕，
+# 不猜：一個猜錯的預期值會讓錯的部署通過。
+parse_environment() {
+  local file="$1"
+  local line section="" key raw value rest pair name
+  local -i lineno=0 found=0
+  local re_section='^[[:space:]]*\[\[?([^]]*)\]\]?[[:space:]]*(#.*)?$'
+  local re_literal="^'([^']*)'(.*)\$"
+
+  [[ -r "${file}" ]] || fail "cannot read ${file}"
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    lineno+=1
+    if [[ "${line}" =~ ${re_section} ]]; then
+      section="${BASH_REMATCH[1]}"
+      continue
+    fi
+    [[ "${section}" == "environment" ]] || continue
+    [[ "${line}" =~ ^[[:space:]]*(env_[A-Za-z0-9_-]*)[[:space:]]*=[[:space:]]*(.*)$ ]] \
+      || continue
+    key="${BASH_REMATCH[1]}"
+    raw="${BASH_REMATCH[2]}"
+    value=""
+    rest=""
+    if [[ "${raw}" == \'* ]]; then
+      # literal string：到下一個 ' 為止，沒有跳脫。
+      if [[ "${raw}" =~ ${re_literal} ]]; then
+        value="${BASH_REMATCH[1]}"
+        rest="${BASH_REMATCH[2]}"
+      else
+        fail "setup.toml:${lineno}: ${key} is not a closed TOML string: ${raw}"
+      fi
+    elif [[ "${raw}" == \"* ]]; then
+      # basic string：只接受 \" 與 \\ 兩種跳脫，其他的拒絕。
+      local -i i=1 closed=0
+      local char
+      while (( i < ${#raw} )); do
+        char="${raw:i:1}"
+        if [[ "${char}" == "\\" ]]; then
+          case "${raw:i+1:1}" in
+            '"' | '\') value+="${raw:i+1:1}" ;;
+            *) fail "setup.toml:${lineno}: ${key} uses an escape this check does not read: ${raw}" ;;
+          esac
+          i+=2
+          continue
+        fi
+        if [[ "${char}" == '"' ]]; then
+          closed=1
+          rest="${raw:i+1}"
+          break
+        fi
+        value+="${char}"
+        i+=1
+      done
+      (( closed )) \
+        || fail "setup.toml:${lineno}: ${key} is not a closed TOML string: ${raw}"
+    else
+      fail "setup.toml:${lineno}: ${key} is not a TOML string (write it as ${key} = \"KEY=VALUE\"): ${raw}"
+    fi
+    [[ "${rest}" =~ ^[[:space:]]*(#.*)?$ ]] \
+      || fail "setup.toml:${lineno}: unexpected text after ${key}'s value: ${rest}"
+    pair="${value}"
+    [[ "${pair}" == *=* ]] \
+      || fail "setup.toml:${lineno}: ${key} = \"${pair}\" is not KEY=VALUE"
+    name="${pair%%=*}"
+    [[ "${name}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
+      || fail "setup.toml:${lineno}: ${key} names '${name}', which is not an environment variable name"
+    expected["${name}"]="${pair#*=}"
+    found+=1
+  done < "${file}"
+
+  (( found > 0 )) \
+    || fail "${file} has no env_N entries under [environment]; there is nothing to compare the container against"
+}
+
+print_expected() {
+  local name
+  for name in $(printf '%s\n' "${!expected[@]}" | sort); do
+    printf '%s=%s\n' "${name}" "${expected[${name}]}"
+  done
+}
+
+require_seconds() {
+  local name="$1" value="$2"
+  [[ "${value}" =~ ^[0-9]+$ ]] || fail "${name} must be a whole number of seconds, got '${value}'"
+}
+
+compose_smoke() {
+  COMPOSE_PROFILES='*' docker compose -p "${project}" \
+    --env-file "${env_generated}" \
+    -f "${repo_root}/compose.yaml" "$@"
+}
+
+project_containers() {
+  docker ps -aq \
+    --filter "label=com.docker.compose.project=${project}" \
+    --filter "label=com.docker.compose.service=${SERVICE}" 2>/dev/null || true
+}
+
+cleanup() {
+  local rc=$?
+  local leftover
+  trap - EXIT
+  if [[ "${started}" == true ]]; then
+    log "teardown: down project ${project}"
+    compose_smoke down -t 0 --remove-orphans >/dev/null 2>&1 || true
+    leftover="$(project_containers)"
+    if [[ -n "${leftover}" ]]; then
+      # shellcheck disable=SC2086  # one id per word
+      docker rm -f ${leftover} >/dev/null 2>&1 || true
+      leftover="$(project_containers)"
+    fi
+    if [[ -n "${leftover}" ]]; then
+      echo "${TAG} FAIL: containers of project ${project} are still there after teardown: ${leftover}" >&2
+      rc=1
+    fi
+    if [[ -n "${image_ref}" && "${RUNTIME_BOOT_KEEP_IMAGE:-}" != "1" ]]; then
+      docker image rm -f "${image_ref}" >/dev/null 2>&1 || true
+    fi
+  fi
+  if [[ -n "${backup_dir}" ]]; then
+    if [[ -f "${backup_dir}/env.generated" ]]; then
+      cp "${backup_dir}/env.generated" "${env_generated}"
+    fi
+    rm -rf "${backup_dir}"
+  fi
+  exit "${rc}"
+}
+
+# set_generated <KEY> <VALUE> -- 改 .env.generated 裡的一個鍵（run.sh 從這裡
+# 讀 PROJECT_NAME，compose 從這裡讀 DOCKER_HUB_USER 組 image 名稱）。
+set_generated() {
+  local key="$1" value="$2"
+  if grep -q "^${key}=" "${env_generated}"; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "${env_generated}"
+  else
+    printf '%s=%s\n' "${key}" "${value}" >> "${env_generated}"
+  fi
+}
+
+generated_value() {
+  sed -n "s/^$1=//p" "${env_generated}" | tail -n 1
+}
+
+# check_up -- 一次檢查：State.Status 必須是 running，RestartCount 必須是 0。
+check_up() {
+  local state status restarts
+  state="$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "${cid}" 2>/dev/null)" \
+    || fail "cannot inspect container ${cid}"
+  status="${state%% *}"
+  restarts="${state##* }"
+  [[ "${status}" == "running" ]] \
+    || fail "runtime container is ${status} (expected running), RestartCount=${restarts}"
+  [[ "${restarts}" == "0" ]] \
+    || fail "runtime container restarted: RestartCount=${restarts} (expected 0)"
+}
+
+# serve_address <SERVE_PORT value> -- curl 要連的 host:port。entrypoint 接受
+# 純 port 與 tcp://<host>:<port> 兩種寫法；0.0.0.0 從 host 看是 127.0.0.1。
+serve_address() {
+  local value="$1" host port
+  case "${value}" in
+    tcp://*)
+      value="${value#tcp://}"
+      host="${value%:*}"
+      port="${value##*:}"
+      [[ "${host}" == "0.0.0.0" || -z "${host}" ]] && host="127.0.0.1"
+      ;;
+    *)
+      host="127.0.0.1"
+      port="${value}"
+      ;;
+  esac
+  [[ "${port}" =~ ^[0-9]+$ ]] || return 1
+  printf '%s:%s\n' "${host}" "${port}"
+}
+
+# ---------------------------------------------------------------- 輸入 --
+parse_environment "${repo_root}/setup.toml"
+if [[ "${1:-}" == "--print-expected-env" ]]; then
+  print_expected
+  exit 0
+fi
+[[ $# -eq 0 ]] || fail "unknown argument: $1"
+
+require_seconds RUNTIME_BOOT_SETTLE "${settle_s}"
+require_seconds RUNTIME_BOOT_POLL "${poll_s}"
+require_seconds RUNTIME_BOOT_HTTP_WAIT "${http_wait_s}"
+require_seconds RUNTIME_BOOT_STOP_TIMEOUT "${stop_timeout_s}"
+(( poll_s > 0 )) || fail "RUNTIME_BOOT_POLL must be at least 1"
+# compose 的 project 名稱規則（小寫英數、-、_，英數開頭）。這個名稱同時是
+# image 的 DOCKER_HUB_USER，也是收尾 down 的對象，所以不合法就不往下走。
+[[ "${project}" =~ ^[a-z0-9][a-z0-9_-]*$ ]] \
+  || fail "compose project name '${project}' is not valid (lowercase letters, digits, '-', '_')"
+
+mode="${expected[VIEWER_UI_MODE]-}"
+serve_port="${expected[SERVE_PORT]-}"
+
+log "expected environment (from setup.toml [environment]):"
+print_expected | sed "s/^/${TAG}   /"
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+backup_dir="$(mktemp -d)"
+
+# ---------------------------------------------------------- 部署的步驟 --
+log "setup: ./script/setup.sh apply"
+( cd "${repo_root}" && ./script/setup.sh apply ) \
+  || fail "./script/setup.sh apply exited $?"
+[[ -f "${env_generated}" ]] || fail "setup.sh did not write ${env_generated}"
+cp "${env_generated}" "${backup_dir}/env.generated"
+
+set_generated PROJECT_NAME "${project}"
+set_generated DOCKER_HUB_USER "${project}"
+# base 對 CI 的 _work/<repo>/<repo> 版面會猜錯 WS_PATH（base#586），和
+# tier-b-visual-e2e 一樣釘在 checkout 根目錄。
+if [[ -n "${GITHUB_WORKSPACE:-}" ]]; then
+  set_generated WS_PATH "${GITHUB_WORKSPACE}"
+fi
+image_ref="${project}/$(generated_value IMAGE_NAME):${SERVICE}"
+
+log "build: ./script/build.sh -t ${SERVICE} (image ${image_ref})"
+started=true
+( cd "${repo_root}" && ./script/build.sh -t "${SERVICE}" ) \
+  || fail "./script/build.sh -t ${SERVICE} exited $?"
+
+if [[ -n "${serve_port}" ]]; then
+  address="$(serve_address "${serve_port}")" \
+    || fail "SERVE_PORT='${serve_port}' in setup.toml is not a port or tcp://<host>:<port>"
+  if curl -s -o /dev/null --max-time 2 "http://${address}/" >/dev/null 2>&1; then
+    fail "something is already answering on ${address} before the runtime started; refusing to measure another service"
+  fi
+fi
+
+log "run: ./script/run.sh -t ${SERVICE} -d (project ${project})"
+rc=0
+( cd "${repo_root}" && QUIET=1 ./script/run.sh -t "${SERVICE}" -d ) || rc=$?
+(( rc == 0 )) || fail "run.sh -t ${SERVICE} -d exited ${rc}"
+
+cid="$(project_containers | head -n 1)"
+[[ -n "${cid}" ]] || fail "no runtime container found in project ${project}"
+
+# --------------------------------------------------- 撐住、沒有重啟 --
+log "settle window ${settle_s}s (poll ${poll_s}s)"
+elapsed=0
+check_up
+while (( elapsed < settle_s )); do
+  sleep "${poll_s}"
+  elapsed=$(( elapsed + poll_s ))
+  check_up
+done
+
+# ------------------------------------------------------ 回對的頁面 --
+[[ -n "${serve_port}" ]] \
+  || serve_port="$(docker exec "${cid}" printenv SERVE_PORT 2>/dev/null)" \
+  || fail "SERVE_PORT is set neither in setup.toml nor in the container"
+[[ -n "${serve_port}" ]] \
+  || fail "SERVE_PORT is empty; the runtime has no port to serve on"
+address="$(serve_address "${serve_port}")" \
+  || fail "SERVE_PORT='${serve_port}' is not a port or tcp://<host>:<port>"
+[[ -n "${mode}" ]] \
+  || mode="$(docker exec "${cid}" printenv VIEWER_UI_MODE 2>/dev/null)" \
+  || fail "VIEWER_UI_MODE is set neither in setup.toml nor in the container"
+case "${mode}" in
+  stream-only) other="usd-viewer" ;;
+  usd-viewer) other="stream-only" ;;
+  *) fail "VIEWER_UI_MODE='${mode}' is not one of stream-only, usd-viewer" ;;
+esac
+
+index="/app/${mode}/dist/index.html"
+want="$(docker exec "${cid}" cat "${index}" 2>/dev/null)" \
+  || fail "cannot read ${index} inside the container"
+other_index="$(docker exec "${cid}" cat "/app/${other}/dist/index.html" 2>/dev/null || true)"
+[[ -n "${want}" && "${want}" != "${other_index}" ]] \
+  || fail "${index} is empty or identical to the ${other} app's, so the served page cannot tell the two apps apart"
+
+log "http: GET http://${address}/ (up to ${http_wait_s}s)"
+body=""
+waited=0
+until body="$(curl -fsS --max-time 5 "http://${address}/" 2>/dev/null)"; do
+  if (( waited >= http_wait_s )); then
+    fail "nothing answered HTTP 200 on ${address} within ${http_wait_s}s"
+  fi
+  sleep 1
+  waited=$(( waited + 1 ))
+done
+if [[ "${body}" != "${want}" ]]; then
+  if [[ "${body}" == "${other_index}" ]]; then
+    fail "${address} serves the ${other} app, not ${index} (VIEWER_UI_MODE=${mode})"
+  fi
+  fail "${address} answered 200 but the body is not ${index} (VIEWER_UI_MODE=${mode})"
+fi
+check_up
+
+# ---------------------------------------- 容器內的值 == setup.toml --
+log "environment: compare the container with setup.toml [environment]"
+mismatch=()
+for name in $(printf '%s\n' "${!expected[@]}" | sort); do
+  if ! actual="$(docker exec "${cid}" printenv "${name}" 2>/dev/null)"; then
+    mismatch+=("${name}: setup.toml has '${expected[${name}]}', the container does not have it at all")
+    continue
+  fi
+  if [[ "${actual}" != "${expected[${name}]}" ]]; then
+    mismatch+=("${name}: setup.toml has '${expected[${name}]}', the container has '${actual}'")
+  fi
+done
+if (( ${#mismatch[@]} > 0 )); then
+  printf '%s   %s\n' "${TAG}" "${mismatch[@]}" >&2
+  fail "the container's environment differs from setup.toml [environment] (a .env.local override on this machine also shows up here)"
+fi
+
+# ------------------------------------------------------------ SIGTERM --
+log "SIGTERM: container must exit within ${stop_timeout_s}s"
+docker kill --signal TERM "${cid}" >/dev/null \
+  || fail "docker kill --signal TERM ${cid} failed"
+waited=0
+while :; do
+  status="$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "${cid}" 2>/dev/null)" \
+    || fail "cannot inspect container ${cid} after SIGTERM"
+  status="${status%% *}"
+  [[ "${status}" == "exited" ]] && break
+  if (( waited >= stop_timeout_s )); then
+    fail "runtime container is still ${status} ${stop_timeout_s}s after SIGTERM"
+  fi
+  sleep 1
+  waited=$(( waited + 1 ))
+done
+
+log "OK: runtime booted as deployed (project ${project}), stayed running with RestartCount=0 for ${settle_s}s, served ${index} on ${address}, matched setup.toml [environment], and exited on SIGTERM"

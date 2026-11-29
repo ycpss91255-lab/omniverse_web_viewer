@@ -153,6 +153,8 @@ PR ごとのゲートに加えて、セルフホストの GPU ランナー上で
 
 同じジョブは**タグを push するたびにも実行され**、GitHub Release と GHCR image の両方がこのジョブをゲートとしています。そのコミットで映像が検証されていない限り、いかなるバージョンも公開されません。強制的に通すためのスイッチは意図的に用意していません — GPU ランナーが使えない場合、リリースは未検証のまま公開されるのではなく、ブロックされます。
 
+さらに `runtime-boot` ジョブ（hosted runner、GPU 不要、実行範囲はビルドと同じ: ドキュメント以外を変更する PR、merge queue の各エントリ、`main` への push、すべてのタグ）が、デプロイと同じ方法で `runtime` を起動します: リポジトリ同梱の `setup.toml` で `setup.sh` を実行し、この実行専用の compose project で `run.sh -t runtime -d` を実行します（#136）。コンテナが `running` のまま `RestartCount` 0 を保つこと、`SERVE_PORT` が選択された app の `index.html` を返すこと、`[environment]` の各値がそのままコンテナ内に届くこと、`SIGTERM` で停止することを要求し、最後は必ず片付けます。ビルド段階のスモークは compose service を起動しないため、`SERVE_PORT=`（空値）のような `setup.toml` の誤りは CI では緑のまま、デプロイしたコンテナは再起動を繰り返していました。Release と image もこのジョブを前提にしています。ローカル: `bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` で既に何かが応答している場合は起動を拒否します）。
+
 GPU を備えたホストであれば、同じ受け入れテストをローカルでも実行できます:
 
 ```bash

@@ -88,8 +88,9 @@ people looking.
     spelling to that set -- and an inequivalent one that happens to
     canonicalise to a set member is not caught. `contains()`, `format()`,
     `fromJSON()` and every other function are opaque text.
- 3. Gate WORK is pinned by IDENTITY for exactly the two jobs in
-    GATE_WORK_DRIVERS (tier-b-visual-e2e, verify-tag-shape): each must carry
+ 3. Gate WORK is pinned by IDENTITY for exactly the jobs in
+    GATE_WORK_DRIVERS (tier-b-visual-e2e, verify-tag-shape, the evidence gate
+    and runtime-boot, #136): each must carry
     a step whose `run:` is that job's driver invocation verbatim,
     unconditional, with no second guarded copy of the same script. For EVERY
     OTHER gate or publishing job the older, weaker test still applies -- "an
@@ -294,9 +295,18 @@ GATE_JOBS = (
     # a job to the release path without adding it here is how that happens,
     # and it happened once already.
     "require-picture-evidence",
+    # 照部署方式啟動 runtime 的系統測試（#136）。call-release 與 publish-image
+    # 都要它成功；`continue-on-error: true` 會讓失敗的它在 needs.*.result 裡
+    # 看起來是 success。
+    "runtime-boot",
 )
 
 TIER_B = "tier-b-visual-e2e"
+
+# runtime-boot（#136）：照部署方式（setup.toml -> compose -> run.sh -t runtime
+# -d）啟動 runtime 的系統測試。它和 call-docker-build 一樣是發版的前提，接線見
+# check() 的 4a。
+RUNTIME_BOOT = "runtime-boot"
 
 # The gate jobs whose WORK IS ONE EXACT COMMAND, and what that command is.
 #
@@ -335,6 +345,9 @@ GATE_WORK_DRIVERS = {
     "require-picture-evidence": "bash script/ci/require_attestation.sh",
     TIER_B: "bash script/ci/tier_b_visual_e2e.sh",
     "verify-tag-shape": "bash script/ci/derive_image_tag.sh",
+    # 工作就是這一行：參數、`env:`（例如把等待時間設成 0）、`|| true` 都會讓
+    # job 在什麼都沒驗的情況下 success。
+    RUNTIME_BOOT: "bash script/ci/runtime_boot_smoke.sh",
 }
 
 # A STRING IS NOT AN INVOCATION. The table above is compared against
@@ -840,6 +853,16 @@ EVIDENCE_SUCCESS_TESTS = frozenset(
     (
         "needs.require-picture-evidence.result=='success'",
         "'success'==needs.require-picture-evidence.result",
+    )
+)
+
+# runtime-boot（#136）成功的判斷，兩種寫法（運算元前後對調）。publish-image
+# 帶 `!cancelled()`，被跳過的 runtime-boot 不會連帶跳過它，所以這一條必須是
+# 頂層的 `&&` 項。
+RUNTIME_BOOT_SUCCESS_TESTS = frozenset(
+    (
+        "needs.runtime-boot.result=='success'",
+        "'success'==needs.runtime-boot.result",
     )
 )
 
@@ -1776,6 +1799,67 @@ def check(wf):
             "would stop blocking the Release. if: %s"
             % (name, TIER_B, release_if),
         )
+
+    # --- 4a. 照部署方式啟動過的 runtime 才發版（#136） --------------------
+    # runtime-boot 用 repo 出貨的 setup.toml 經 compose 啟動 runtime，檢查它
+    # 撐住、回對的頁面、值正確、SIGTERM 會結束。它和 call-docker-build 一樣是
+    # 發版的前提，而且四條接線各少一條時，其他檢查照樣是綠的：
+    #   - call-release needs 它（call-release 沒有狀態函式，預設的 skip 傳遞
+    #     讓它沒成功就不切 Release；狀態函式由第 4 條擋住）；
+    #   - publish-image needs 它，並以頂層 `&&` 項要求它 success（publish-image
+    #     有 `!cancelled()`，被跳過的 need 不會連帶跳過它）；
+    #   - gate needs 它，否則 PR 與 merge queue 上它失敗也不會紅；
+    #   - 它的條件就是 call-docker-build 的範圍判斷。gate 把被跳過的 job 算成
+    #     通過，所以條件被改窄（例如 `if: false`）時 PR 上就再也不跑，而 tag 上
+    #     的發版被擋住時也看不出原因。
+    if not wf.needs_job("call-release", RUNTIME_BOOT):
+        violation(
+            "call-release-needs-runtime-boot",
+            "call-release does not have %s as an ITEM of its needs, so a "
+            "GitHub Release can be cut for a commit whose runtime was never "
+            "booted the way it is deployed. needs: %s"
+            % (RUNTIME_BOOT, wf.needs("call-release") or "<absent>"),
+        )
+    if not wf.needs_job("publish-image", RUNTIME_BOOT):
+        violation(
+            "publish-image-needs-runtime-boot",
+            "publish-image does not have %s as an ITEM of its needs, so an "
+            "image can be pushed whose runtime was never booted the way it is "
+            "deployed. needs: %s"
+            % (RUNTIME_BOOT, wf.needs("publish-image") or "<absent>"),
+        )
+    if not any(
+        canon_key(term) in RUNTIME_BOOT_SUCCESS_TESTS
+        for term in top_terms(publish_if, "&")
+    ):
+        violation(
+            "publish-image-requires-runtime-boot-success",
+            "publish-image's condition has no MANDATORY top-level conjunct "
+            "requiring %s to have succeeded; with its !cancelled() a SKIPPED "
+            "or failed boot check would no longer stop the push. Write it as "
+            "one top-level '&&' term spelled \"needs.%s.result == 'success'\" "
+            "(or that with the operands reversed). if: %s"
+            % (RUNTIME_BOOT, RUNTIME_BOOT, publish_if or "<absent>"),
+        )
+    if not wf.needs_job("gate", RUNTIME_BOOT):
+        violation(
+            "gate-needs-runtime-boot",
+            "gate does not have %s as an ITEM of its needs, so on a PR and in "
+            "the merge queue a runtime that does not boot as deployed is "
+            "green. needs: %s" % (RUNTIME_BOOT, wf.needs("gate") or "<absent>"),
+        )
+    if wf.has(RUNTIME_BOOT):
+        boot_if = wf.condition(RUNTIME_BOOT)
+        if canon_key(boot_if or "") not in PR_SCOPE_TESTS:
+            violation(
+                "runtime-boot-runs-when-the-build-does",
+                "%s's condition is not the viewer-scope test call-docker-build "
+                "uses (\"needs.changes.outputs.viewer == 'true'\", or that "
+                "with the operands reversed). `gate` counts a skipped job as "
+                "passed, so a narrower condition stops the boot check running "
+                "on PRs without anything turning red. if: %s"
+                % (RUNTIME_BOOT, boot_if or "<absent>"),
+            )
 
     # --- 5. no gate may be advisory ---------------------------------------
     # Over the named gate jobs AND every derived publishing job, so a job
@@ -2718,6 +2802,11 @@ GATE_JOB_ALLOWED_STEPS = {
     "require-picture-evidence": (
         "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
         "run:bash script/ci/require_attestation.sh",
+    ),
+    RUNTIME_BOOT: (
+        "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803"
+        " with:submodules=recursive",
+        "run:bash script/ci/runtime_boot_smoke.sh",
     ),
 }
 
