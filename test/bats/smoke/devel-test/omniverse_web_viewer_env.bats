@@ -921,17 +921,50 @@ teardown() {
 # A sourced bringup that still execs replaces the orchestrator's shell
 # mid-source: the watchdog never arms and the orchestrator's own exec never
 # runs. One that still sources base's helpers runs them TWICE (a second
-# per-start log tee, or a second watchdog). Both patterns are base's own
-# migration detector's (dockerfile_migrate.sh, bringup-residue), so this case
-# and `just base upgrade` agree about what residue is.
+# per-start log tee, or a second watchdog). Rather than copy base's patterns
+# here (they would drift silently on the next subtree pull), this case runs
+# base's OWN migration detectors -- the ones `just base upgrade` uses to
+# decide whether to warn (/lint/lib/dockerfile_migrate.sh, shipped from
+# .base/) -- against this image's real Dockerfile and bringup, laid out the
+# way the detectors expect (<root>/Dockerfile + <root>/script/entrypoint.sh).
+# Each detector is also fed a copy of the real file with the residue put
+# back, so a detector that silently stopped matching (renamed, sourced
+# wrong) is red here instead of a vacuous pass.
 # why: The bringup is SOURCED by the orchestrator, so an `exec` in it
-# pre-empts the watchdog and a base helper source in it runs that helper twice
-# (#77, base bringup-residue detector)
-@test "env: the bringup at /entrypoint.sh carries no exec and no base plumbing" {
-  run grep -E '^[[:space:]]*exec[[:space:]]' /entrypoint.sh
-  assert_failure
-  run grep -E '^[[:space:]]*(\.|source)[[:space:]]+/usr/local/lib/base/(logging|watchdog)\.sh' /entrypoint.sh
-  assert_failure
+# pre-empts the watchdog and a base helper source in it runs that helper twice;
+# base's own upgrade detectors (entrypoint_orchestrator / bringup_residue) must
+# find nothing to warn about (#77)
+@test "env: base's upgrade detectors find no entrypoint or bringup residue" {
+  local root="${BATS_TEST_TMPDIR}/repo"
+  mkdir -p "${root}/script"
+  cp /lint/Dockerfile "${root}/Dockerfile"
+  cp /entrypoint.sh "${root}/script/entrypoint.sh"
+  # shellcheck disable=SC2016
+  local detect='source /lint/lib/dockerfile_migrate.sh && "_migrate_${1}_detect" "$2"'
+
+  # The real tree: neither notice fires on upgrade.
+  run bash -c "${detect}" _ entrypoint_orchestrator "${root}/Dockerfile"
+  assert_failure 1
+  run bash -c "${detect}" _ bringup_residue "${root}/Dockerfile"
+  assert_failure 1
+
+  # Live controls, derived from the real files: the pre-#77 ENTRYPOINT...
+  local old_root="${BATS_TEST_TMPDIR}/old"
+  mkdir -p "${old_root}/script"
+  sed -E 's#^ENTRYPOINT \["/usr/local/lib/base/entrypoint\.sh"\]#ENTRYPOINT ["/entrypoint.sh"]#' \
+    /lint/Dockerfile >"${old_root}/Dockerfile"
+  cp /entrypoint.sh "${old_root}/script/entrypoint.sh"
+  run bash -c "${detect}" _ entrypoint_orchestrator "${old_root}/Dockerfile"
+  assert_success
+
+  # ...a trailing exec, and a second helper source, each on its own.
+  printf '%s\n' 'exec "${@}"' >>"${root}/script/entrypoint.sh"
+  run bash -c "${detect}" _ bringup_residue "${root}/Dockerfile"
+  assert_success
+  cp /entrypoint.sh "${root}/script/entrypoint.sh"
+  printf '%s\n' '. /usr/local/lib/base/logging.sh' >>"${root}/script/entrypoint.sh"
+  run bash -c "${detect}" _ bringup_residue "${root}/Dockerfile"
+  assert_success
 }
 
 # The CMD case above proves `sh` execs `serve`; this proves the link before
