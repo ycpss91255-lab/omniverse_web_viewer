@@ -135,7 +135,7 @@ _signal_driver() {
   return "${rc}"
 }
 
-# The producer runs as root with --network=host --ipc=host --gpus all on a
+# The producer runs as root with --ipc=host --gpus all on a
 # PERSISTENT self-hosted GPU runner, and GHCR tags are mutable -- the workflow
 # says so itself, and pins its busybox by digest for the weaker case. isaac#244
 # is an open defect in this image, so a re-push under the same tag is likely.
@@ -153,7 +153,7 @@ _signal_driver() {
 # enough for the driver to reach its boot-wait loop and stay there, which is
 # the state under test. The script is copied into the image at `/ci/`.
 
-# why: The producer runs as root with `--network=host --ipc=host --gpus all`
+# why: The producer runs as root with `--ipc=host --gpus all`
 # on the persistent GPU runner, and GHCR tags are mutable; the workflow's
 # pull step asks the driver for the reference, so this covers the pull too
 @test "tier_b: the producer image is pinned by digest, not by a mutable tag" {
@@ -689,6 +689,182 @@ _producer_argv() {
   run _producer_argv
   assert_output --partial "--shm-size=2g"
   refute_output --partial "--ipc=host"
+}
+
+# why: owv#167 -- with --network=host Kit bound its signaling/media ports in
+# the shared runner's namespace, so a Kit stream from another job on the same
+# host collided with it (NVST_R_BUSY). This asserts only the ABSENCE half on
+# the real argv of every `docker run` the driver emits: no host network, no
+# published port. That the producer is private and the viewer joins it is the
+# next test's job; absence alone passes for any other network too
+@test "tier_b: no docker run uses the host network or publishes a port" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion
+  [ "${status}" -eq 0 ]
+
+  # Both the producer and the viewer must have been started.
+  [ "$(wc -l <"${ARGV_LOG}")" -ge 2 ]
+
+  local line arg
+  while IFS= read -r line; do
+    for arg in ${line}; do
+      case "${arg}" in
+        --network=host | --net=host | -p | --publish | --publish=* | -P | --publish-all)
+          printf 'forbidden arg "%s" in: %s\n' "${arg}" "${line}" >&2
+          return 1
+          ;;
+      esac
+    done
+    case "${line}" in
+      *"--network host"* | *"--net host"*)
+        printf 'host network in: %s\n' "${line}" >&2
+        return 1
+        ;;
+    esac
+  done <"${ARGV_LOG}"
+}
+
+# _network_args LINE -- print the network selection of one `docker run` argv
+# line, one token per line: the value after `--network`/`--net`, or the value
+# of `--network=X`/`--net=X`. Structural (token walk), so both spellings of the
+# flag are read the same way. Prints nothing when the line selects no network.
+_network_args() {
+  local prev="" arg
+  for arg in $1; do
+    case "${prev}" in
+      --network | --net) printf '%s\n' "${arg}" ;;
+    esac
+    case "${arg}" in
+      --network=* | --net=*) printf '%s\n' "${arg#*=}" ;;
+    esac
+    prev="${arg}"
+  done
+}
+
+# why: owv#167 -- the wiring that makes the isolation usable. The producer
+# selects NO network (docker's private default bridge, so its listeners are
+# invisible to the host), and the viewer/browser joins THAT namespace so
+# 127.0.0.1 reaches Kit. A viewer on its own bridge could not reach a Kit
+# bound to the producer's loopback, so absence checks alone cannot catch it
+@test "tier_b: the producer has a private network and the viewer joins it, still dialing 127.0.0.1" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion
+  [ "${status}" -eq 0 ]
+
+  local producer viewer
+  producer="$(head -n 1 "${ARGV_LOG}")"
+  viewer="$(grep -F -- "--name owv-tierb-${STUB_INSTANCE}-viewer" "${ARGV_LOG}")"
+  [ -n "${viewer}" ]
+
+  # Producer: no network flag at all.
+  run _network_args "${producer}"
+  [ -z "${output}" ]
+
+  # Viewer: exactly one network flag, container:<producer name>.
+  run _network_args "${viewer}"
+  [ "${output}" = "container:${STUB_PRODUCER}" ]
+
+  # Still dials loopback, and the producer still advertises it.
+  case " ${viewer} " in
+    *" SIGNALING_SERVER=127.0.0.1 "*) ;;
+    *) printf 'viewer does not dial 127.0.0.1: %s\n' "${viewer}" >&2; return 1 ;;
+  esac
+  case " ${producer} " in
+    *" PUBLIC_IP=127.0.0.1 "*) ;;
+    *) printf 'producer does not advertise 127.0.0.1: %s\n' "${producer}" >&2; return 1 ;;
+  esac
+
+  # Unaffected by the namespace change.
+  case " ${producer} " in
+    *" --shm-size=2g "*) ;;
+    *) printf 'producer lost --shm-size=2g: %s\n' "${producer}" >&2; return 1 ;;
+  esac
+  case " ${producer} " in
+    *" --gpus all "*) ;;
+    *) printf 'producer lost --gpus all: %s\n' "${producer}" >&2; return 1 ;;
+  esac
+}
+
+# why: owv#167 acceptance 4 -- the isolation is the claim, so prove it with a
+# REAL listener on the host holding the default serve and signaling ports. The
+# old driver probed host 127.0.0.1 and shifted to 5400/49400; a private
+# namespace does not care, so the ports it hands the containers stay the
+# defaults and the run still passes. TIER_B_*_PORT are blanked so the default
+# path is the one exercised (the helper otherwise pins them)
+@test "tier_b: host listeners on the serve and signaling ports do not change the run" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  local holder="${TMP}/holder.py" ready="${TMP}/holder-ready" hpid waited=0
+  printf '%s\n' \
+    'import socket, sys, time' \
+    'socks = []' \
+    'for port in (5399, 49399):' \
+    '    s = socket.socket()' \
+    '    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)' \
+    '    s.bind(("127.0.0.1", port))' \
+    '    s.listen(1)' \
+    '    socks.append(s)' \
+    'open(sys.argv[1], "w").close()' \
+    'time.sleep(120)' \
+    >"${holder}"
+  "${STUB_PYTHON}" "${holder}" "${ready}" &
+  hpid=$!
+  while [ ! -f "${ready}" ] && [ "${waited}" -lt 100 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  [ -f "${ready}" ]
+
+  # Premise: the ports really are taken on the host.
+  run bash -c 'exec 3<>/dev/tcp/127.0.0.1/5399 && exec 4<>/dev/tcp/127.0.0.1/49399'
+  [ "${status}" -eq 0 ]
+
+  local rc=0
+  _run_driver_to_completion TIER_B_SERVE_PORT= TIER_B_SIGNAL_PORT= || rc=$?
+  kill "${hpid}" 2>/dev/null || true
+  wait "${hpid}" 2>/dev/null || true
+  [ "${rc}" -eq 0 ]
+
+  local viewer
+  viewer="$(grep -F -- "--name owv-tierb-${STUB_INSTANCE}-viewer" "${ARGV_LOG}")"
+  case " ${viewer} " in
+    *" SERVE_PORT=5399 "*) ;;
+    *) printf 'serve port shifted: %s\n' "${viewer}" >&2; return 1 ;;
+  esac
+  case " ${viewer} " in
+    *" SIGNALING_PORT=49399 "*) ;;
+    *) printf 'signaling port shifted: %s\n' "${viewer}" >&2; return 1 ;;
+  esac
+}
+
+# why: owv#167 -- the private namespace is the producer's own, so the driver
+# needs no docker network of its own and therefore has none to leak. Observed
+# on every docker subcommand the driver issues (a wrapper logs them), not on
+# the script text: a created network would show up as `network create`, and
+# would then have to be removed on the cleanup path
+@test "tier_b: the driver creates no docker network, so none can leak" {
+  _write_passing_docker_stub
+  _write_attestation
+  mv "${STUB_BIN}/docker" "${STUB_BIN}/docker-real"
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'printf "%s\n" "${1:-}" >>"${OWV_STUB_SUBCMDS}"' \
+    'exec "$(dirname "$0")/docker-real" "$@"' \
+    >"${STUB_BIN}/docker"
+  chmod 0755 "${STUB_BIN}/docker"
+
+  run _run_driver_to_completion OWV_STUB_SUBCMDS="${TMP}/subcmds.log"
+  [ "${status}" -eq 0 ]
+
+  # Premise: the wrapper really saw the run (otherwise absence proves nothing).
+  grep -qx run "${TMP}/subcmds.log"
+  run grep -x network "${TMP}/subcmds.log"
+  [ "${status}" -ne 0 ]
 }
 
 # why: The official image refuses to start without ACCEPT_EULA=Y (approved by

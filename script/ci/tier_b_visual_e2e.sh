@@ -28,8 +28,9 @@
 #     the trap does not run on SIGKILL). Still prefix-guarded through `_drop`,
 #     and only for containers older than TIER_B_ORPHAN_MAX_AGE_MIN, so a live
 #     instance is never touched;
-#   - ports are PROBED free before use, starting well away from the ports the
-#     dev/demo stacks have historically held (5173/49100, 5174/49200);
+#   - the producer gets its own network namespace (default bridge, no published
+#     port) and the viewer joins it, so no other stack on the host can collide
+#     with the serve/signaling ports (owv#167);
 #   - nothing here touches a compose project, an image tag or a shared name.
 #
 # THE SCENE IS OURS, THE KIT IS NVIDIA'S (#103). The scene used to be baked
@@ -87,7 +88,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 # PINNED BY DIGEST, not by the mutable `:6.2.0.1` tag.
 #
-# This container runs with `--network=host --gpus all` on a PERSISTENT
+# This container runs with `--gpus all` on a PERSISTENT
 # self-hosted GPU runner. The busybox in the same workflow job is pinned by
 # digest and .github/workflows/main.yaml states the reason ("runs as root with
 # the workspace bind-mounted, BEFORE checkout, on a persistent self-hosted GPU
@@ -170,9 +171,8 @@ VERIFIER_NAME="${NAME_PREFIX}-verifier"
 # on one side would otherwise be a boot timeout with nothing in the log to say
 # why.
 #
-# NOT a host port probe: the container runs --network=host, so `ss :PORT` would
-# also match an unrelated Kit left running here (a false pass), and the
-# signaling socket binds early in startup anyway.
+# NOT a port probe: the signaling socket binds early in startup, well before
+# the scene exists.
 #
 # And NOT `Streaming server started.`, the marker isaac's Tier A smoke uses
 # (script/ci/stream_smoke.sh). That is the right marker for Tier A, which only
@@ -199,11 +199,11 @@ READY_MARKER='[PRODUCER] empty lit stage streaming'
 KIT_START_MARKER='[PRODUCER] scene script started'
 APP_READY_MARKER='[PRODUCER] SimulationApp started'
 
-# Ports deliberately far from the ranges dev/demo stacks have held on this host
-# (5173/49100 default, 5174/49200 demo), then probed free anyway.
-SERVE_PORT_BASE=5399
-SIGNAL_PORT_BASE=49399
-PORT_SCAN_SPAN=50
+# Fixed defaults. The producer's network namespace is private (owv#167), so
+# nothing else on the host can hold these ports and no free-port probe is
+# needed. Overridable through TIER_B_SERVE_PORT / TIER_B_SIGNAL_PORT.
+SERVE_PORT_DEFAULT=5399
+SIGNAL_PORT_DEFAULT=49399
 
 log() { printf '[tier-b] %s\n' "$*"; }
 fail() { printf '[tier-b] FAIL: %s\n' "$*" >&2; }
@@ -225,26 +225,6 @@ KIT_START_TIMEOUT="$(_whole_seconds TIER_B_KIT_START_TIMEOUT "${KIT_START_TIMEOU
 SCENE_READY_TIMEOUT="$(_whole_seconds TIER_B_SCENE_READY_TIMEOUT "${SCENE_READY_TIMEOUT}")" || exit 1
 BOOT_TIMEOUT="$(_whole_seconds TIER_B_BOOT_TIMEOUT "${BOOT_TIMEOUT}")" || exit 1
 POLL_SECONDS="$(_whole_seconds TIER_B_POLL_SECONDS "${POLL_SECONDS}")" || exit 1
-
-# _port_in_use PORT -- true when something already listens on 127.0.0.1:PORT.
-# bash /dev/tcp, so this needs no ss/lsof/netstat on the runner. The probe runs
-# in a subshell, so the fd closes with it and nothing leaks.
-_port_in_use() {
-  (exec 3<>"/dev/tcp/127.0.0.1/${1}") 2>/dev/null
-}
-
-# _pick_port BASE -- first free port at or above BASE (scanning PORT_SCAN_SPAN).
-_pick_port() {
-  local base="$1" port
-  for ((port = base; port < base + PORT_SCAN_SPAN; port++)); do
-    if ! _port_in_use "${port}"; then
-      printf '%s\n' "${port}"
-      return 0
-    fi
-  done
-  fail "no free port in ${base}..$((base + PORT_SCAN_SPAN - 1))"
-  return 1
-}
 
 # _drop NAME -- remove a container this script owns. The prefix check is the
 # whole point: teardown must be incapable of reaching a name another stack
@@ -416,8 +396,8 @@ DOCKER_HUB_USER="$(_env_value DOCKER_HUB_USER local)"
 IMAGE_NAME="$(_env_value IMAGE_NAME omniverse_web_viewer)"
 VIEWER_IMAGE="${TIER_B_VIEWER_IMAGE:-${DOCKER_HUB_USER}/${IMAGE_NAME}:e2e-test}"
 
-SERVE_PORT="${TIER_B_SERVE_PORT:-$(_pick_port "${SERVE_PORT_BASE}")}"
-SIGNAL_PORT="${TIER_B_SIGNAL_PORT:-$(_pick_port "${SIGNAL_PORT_BASE}")}"
+SERVE_PORT="${TIER_B_SERVE_PORT:-${SERVE_PORT_DEFAULT}}"
+SIGNAL_PORT="${TIER_B_SIGNAL_PORT:-${SIGNAL_PORT_DEFAULT}}"
 
 # 0777: the artifact dir is bind-mounted into a container running as a
 # different uid than the runner, and evidence must not be lost to a mode bit.
@@ -458,7 +438,7 @@ fi
 # producer is deliberately not --rm and is removed only by the EXIT/INT/TERM
 # trap, so a SIGKILLed run (runner reboot, docker daemon restart, the GHA hard
 # kill after the grace period, the job's own timeout-minutes) leaves a Kit
-# container alive holding `--gpus all` and the host network. INSTANCE is
+# container alive holding `--gpus all` and its network namespace. INSTANCE is
 # GITHUB_RUN_ID, which differs on every run, so the per-instance pre-clean
 # below walks straight past it and nothing else in the repo removes it either
 # -- the workflow's pre-checkout step only deletes .tier-b-artifacts. The next
@@ -505,8 +485,10 @@ _reap_orphans
 _drop "${VIEWER_NAME}"
 _drop "${PRODUCER_NAME}"
 
-# --network=host: Kit's WebRTC listen ports must be the host's, and the browser
-# container shares that namespace so it reaches the producer on 127.0.0.1.
+# No --network=host and no published port (owv#167): Kit listens inside the
+# producer's own namespace, invisible to every other job on this host. The
+# browser container joins that namespace (--network container:<producer>) so it
+# reaches Kit on 127.0.0.1.
 # --gpus all: NVENC encodes the frames; without it the producer has no picture
 # to send.
 # --shm-size=2g, and deliberately NOT --ipc=host. Kit boots fine on the
@@ -547,7 +529,7 @@ _drop "${PRODUCER_NAME}"
 # a workaround for isaac#244, a mode bit on a directory baked into the old
 # producer image; nothing here needs root any more.
 log "starting producer ${PRODUCER_NAME}"
-producer_args=(-d --name "${PRODUCER_NAME}" --network=host --shm-size=2g --gpus all
+producer_args=(-d --name "${PRODUCER_NAME}" --shm-size=2g --gpus all
   --entrypoint /isaac-sim/python.sh)
 if [ -n "${PRODUCER_USER}" ]; then
   producer_args+=(--user "${PRODUCER_USER}")
@@ -615,8 +597,9 @@ fi
 log "producer is streaming; handing over to the browser"
 
 # One container is both the viewer and the browser: e2e-test is FROM runtime,
-# so it carries the real dist AND Playwright/Chromium. Host network so the page
-# it serves and the producer it dials are both on 127.0.0.1.
+# so it carries the real dist AND Playwright/Chromium. Joined to the producer's
+# namespace so the page it serves and the producer it dials are both on
+# 127.0.0.1.
 # Remove any attestation that exists BEFORE the browser runs. The workflow's
 # pre-clean happens before checkout, and the driver only mkdir -p's this
 # directory -- so a step that plants a well-formed attestation early would
@@ -630,7 +613,7 @@ rm -f "${ARTIFACT_DIR}/tier-b-attestation.json"
 rc=0
 docker run --rm \
   --name "${VIEWER_NAME}" \
-  --network=host \
+  --network "container:${PRODUCER_NAME}" \
   -e SIGNALING_SERVER="${PUBLIC_IP}" \
   -e SIGNALING_PORT="${SIGNAL_PORT}" \
   -e SERVE_PORT="${SERVE_PORT}" \

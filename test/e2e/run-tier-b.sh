@@ -3,8 +3,8 @@
 # Tier B visual acceptance (#48) -- in-container runner.
 #
 # Runs INSIDE the Dockerfile `e2e-test` stage, but at container RUNTIME (not as
-# a build RUN like run-in-image.sh): the assertion needs a live Kit producer on
-# the host network, which no `docker build` can reach. `e2e-test` is FROM
+# a build RUN like run-in-image.sh): the assertion needs a live Kit producer in
+# the producer's network namespace (joined via `--network container:<producer>`), which no `docker build` can reach. `e2e-test` is FROM
 # runtime, so this container already carries BOTH the real served dist and
 # Playwright + Chromium -- one container is the viewer AND the browser, which
 # is also why nothing here has to cross a container boundary to reach the page.
