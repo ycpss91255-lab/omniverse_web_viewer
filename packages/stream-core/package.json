@@ -9,7 +9,7 @@
     ".": "./src/index.js"
   },
   "scripts": {
-    "test": "node --test \"test/*.test.js\"",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=90 \"test/*.test.js\"",
     "lint": "eslint . --ext .ts,.js --max-warnings 0"
   },
   "peerDependencies": {

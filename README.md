@@ -34,10 +34,10 @@ The deployable stage is the lean `runtime` image (built dists + `serve` only, no
 
 ```bash
 # 1. Build (one-time)
-just build
+just docker build
 
 # 2. Run the lean runtime (default: 127.0.0.1:49100, serve on 5173)
-just run -t runtime -d
+just docker run -t runtime -d
 
 # 3. Open Chrome -> http://<host-ip>:5173
 #    stream-only (default): auto-connects into the full-screen stream, no click
@@ -84,7 +84,7 @@ Release candidates are published as well, since the rc is what gets verified bef
 
 Publishing happens **on a tag only** (plus a maintainer-only manual dispatch for a republish). A pull request or a `main` push publishes nothing. There is deliberately no `:latest`: pin a version, so a later release — or an rc — can never silently replace what you are running.
 
-The published image is the lean `runtime` stage, built for `linux/amd64` (the one platform CI builds and gates). For other architectures, build locally with `just build`.
+The published image is the lean `runtime` stage, built for `linux/amd64` (the one platform CI builds and gates). For other architectures, build locally with `just docker build`.
 
 ```bash
 docker run --rm -d --name owv \
@@ -147,7 +147,7 @@ Per-instance port delivery rides the `.env` mechanism: each instance's `SIGNALIN
 
 See [TEST.md](doc/test/TEST.md) for details.
 
-On top of the per-PR gates, a `tier-b-visual-e2e` job on a self-hosted GPU runner — run on every PR that changes anything other than documentation (from this repo's own branches, never a fork), on every merge queue entry selected the same way (`main` merges only through the merge queue, #109), on every push to `main` and on every tag; there is no nightly schedule (#106) — boots a real Kit producer and asserts in a headless browser that the `stream-only` viewer really renders a picture — a connected `RTCPeerConnection`, a remote track, `videoWidth > 0` and a sampled frame that is not black — so "there is a picture" is proven by CI instead of by someone looking at the page.
+On top of the per-PR gates, a `tier-b-visual-e2e` job on a self-hosted GPU runner — run on every merge queue entry that changes anything other than documentation (`main` merges only through the merge queue, #109), on every push to `main` and on every tag, but not on pull requests (an org tier-4 system integration test, #142); there is no nightly schedule (#106) — boots a real Kit producer and asserts in a headless browser that the `stream-only` viewer really renders a picture — a connected `RTCPeerConnection`, a remote track, `videoWidth > 0` and a sampled frame that is not black — so "there is a picture" is proven by CI instead of by someone looking at the page.
 
 That job is also the release gate: no version publishes without it passing on the commit being released, with no override and no `continue-on-error`, so an unavailable GPU runner blocks the release. That wiring is itself under test — `release_gate_workflow.bats` reads `.github/workflows/main.yaml` and fails when any of the gate's `if:` / `needs:` structure is removed, and it proves each assertion can fail by re-running the checker against a workflow copy with that one property deleted. That check reads job level, step level and a set of publishing jobs derived from the file rather than a list of names; for the two jobs whose work IS one named driver (`tier-b-visual-e2e`, `verify-tag-shape`) it asserts that exact command runs, unconditionally, with nothing else in the job invoking the same script in another spelling — because a gate job that runs but does nothing still reports `success`, and that is all a `needs:` can see. That pin is on the INVOCATION and not on the string: `shell:`, `working-directory:` and `env:` are refused on a step that runs one of those drivers, and `defaults.run` is refused on those jobs and at workflow level, because `shell: cat {0}` PRINTS the pinned command instead of running it and a `TIER_B_*` variable decides what it looks at — neither of which edits the line a reviewer reads. The `devel-test` stage also copies `.github/workflows/` rather than one file by name, and a case asserts exactly which files are in it, so a second workflow that publishes is a red test rather than a silence; the checker itself still reads only the workflow it is given. It reads the workflow as YAML rather than pattern-matching its text (`script/ci/check_release_gates.py` parses `.github/workflows/main.yaml` with a real parser, after a reviewer walked two earlier text-matching versions past their own assertions), and it compares expressions case-INSENSITIVELY, after `if: ALWAYS()` walked a case-sensitive version past the entire invariant. It is deliberately a narrow gate; the canonical list of what it cannot see is the header of `script/ci/check_release_gates.py`, kept there in one place instead of restated here. The one limit worth repeating in a README is not about the checker at all: branch protection and required status checks are repo settings, and nothing in this repo checks them.
 
@@ -156,7 +156,7 @@ The same job also runs on **every tag push**, and both the GitHub Release and th
 On a GPU host you can run the same acceptance locally:
 
 ```bash
-just build -t e2e-test               # viewer + browser in one image
+just docker build -t e2e-test        # viewer + browser in one image
 bash script/ci/tier_b_visual_e2e.sh  # boots the producer, drives the browser
 ```
 
