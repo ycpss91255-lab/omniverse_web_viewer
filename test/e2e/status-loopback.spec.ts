@@ -487,7 +487,30 @@ test('an unrecovered stall escalates to a distinct terminal state, which a real 
   await expectFramesFlowing(page);
 
   await expect(status).toBeHidden({ timeout: RECOVERABLE_TIMEOUT_MS });
-  expect(await statusDisplay(page)).toBe('none');
+  // Held, not looked at once (#113). This used to be a single
+  // `statusDisplay` read right after `toBeHidden`, and on a loaded machine it
+  // once read `block` -- the readout had come back between two assertions a
+  // few milliseconds apart. That is not a race in the test: nothing in the spec
+  // runs between them, so the page itself showed the readout again after
+  // hiding it. The likeliest source predates #101: the verdict came from a
+  // 15 s timer and the library was still dialing this dead host when the new
+  // picture arrived, so a session-start retry could land just after the
+  // un-latch and repaint `connecting to ...` before the next frame was
+  // sampled. (Inferred from the code, not reproduced; recorded against this
+  // branch, eight runs on two hosts, the readout stayed hidden.) A single read
+  // catches such a flash only by luck; sampling a window several watchdog
+  // polls long catches it whenever it happens, which is the opposite of
+  // relaxing the check into "eventually hidden".
+  const holdUntil = Date.now() + 3_000;
+  const reappeared: string[] = [];
+  while (Date.now() < holdUntil) {
+    if ((await statusDisplay(page)) !== 'none') {
+      const text = JSON.stringify((await status.textContent()) ?? '');
+      reappeared.push(`${Math.round(await pageNow(page))} ms ${text}`);
+    }
+    await page.waitForTimeout(100);
+  }
+  expect(reappeared, 'the readout came back over a picture that was playing').toEqual([]);
 });
 
 // The v0.3.0-rc2 failure, at browser level, and what #101 found underneath it.
