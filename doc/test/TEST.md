@@ -236,6 +236,31 @@ CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`ch
 | `pycov: the report fails below the threshold` | 門檻是真的：資料不足時 report 以 exit 2 失敗 |
 | `pycov: every script under /ci is in the denominator, run or not` | 沒跑到的檔案以 0% 算進分母，不會因為沒人測就消失 |
 
+## test/bats/smoke/devel-test/coverage_gate_wiring.bats (18)
+
+兩個 line coverage 關卡（#85）的**接線**結構鎖。`python_coverage_gate.bats` 證明 rcfile 與 hook 有用，但沒證明 build 有用到它們；這裡讀 `/lint/Dockerfile` 與 `/coverage/stream-core.package.json`（devel-test 安裝的那兩份），比照 `release_gate_workflow.bats` 的做法：每個性質證兩次，出貨的檔案必須成立，拿掉那一項的副本必須被擋並點名；`_mutate` 的 sed 沒改到任何東西就直接失敗。接受案例把出貨檔案改成另一種等價寫法，檢查不是逐字比對。
+
+| Test | Description |
+|------|-------------|
+| `wiring: the shipped Dockerfile wires the Python coverage gate` | devel-test 裝了 `.pth` hook 與 rcfile，且有一個 RUN 在 `COVERAGE_PROCESS_START` 底下跑 bats 再 `coverage report` |
+| `wiring: python gate accepts an equivalent spelling of the RUN` | `coverage` 直接叫、`--rcfile <path>`、combine 不加 `-q` 都要收 |
+| `wiring: python gate refuses a bats run without COVERAGE_PROCESS_START` | 子行程量不到，關卡只剩空殼 |
+| `wiring: python gate refuses a RUN without coverage report` | 量了也不會讓 build 失敗 |
+| `wiring: python gate refuses a masked coverage report` | `\|\| true` 吃掉失敗 |
+| `wiring: python gate refuses a threshold override on the command line` | `--fail-under=0` 等於拿掉關卡 |
+| `wiring: python gate refuses ';' between the bats run and combine` | bats 失敗也會繼續往下 |
+| `wiring: python gate refuses a stage without the startup hook` | 沒有 `.pth`，子行程不啟動 coverage |
+| `wiring: the shipped files wire the JS coverage gate` | stream-core `test` script 開 coverage、門檻 >= 90、範圍 `src/`；`stream-only-build` 與 `example` 都不遮蔽地跑它；runtime 從 `stream-only-build` 建 |
+| `wiring: js gate accepts an equivalent spelling of flag and call` | `--test-coverage-lines 95`、`npm --workspace=stream-core test` 都要收 |
+| `wiring: js gate refuses a test script without --test-coverage-lines` | 只印表不擋 build |
+| `wiring: js gate refuses a threshold below 90` | 門檻被調低 |
+| `wiring: js gate refuses a test script without --experimental-test-coverage` | 沒開 coverage，門檻不生效 |
+| `wiring: js gate refuses an exclude that shrinks the denominator` | `--test-coverage-exclude` 把檔案移出分母 |
+| `wiring: js gate refuses a test script that masks its exit status` | package script 自己 `\|\| true` |
+| `wiring: js gate refuses stream-only-build without the stream-core tests` | 出貨的 bundle 不受關卡管 |
+| `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
+| `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
+
 ## test/bats/smoke/devel-test/release_gate_workflow.bats (191)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
@@ -391,13 +416,14 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 
 <!-- generated: catalogue sections -->
 
-## packages/stream-core/test/ (36, node --test)
+## packages/stream-core/test/ (37, node --test)
 
 The kernel's contract -- the ONLY package touching the NVIDIA streaming library (lazy import; tests run registry-free). The `test` script runs with `--experimental-test-coverage --test-coverage-lines=90` over `src/**` (#85), so a line-coverage drop below 90% fails the build stage that runs it.
 
 - `buildStreamConfig.test.js` (17): valid server+port config shape (DIRECT essentials incl. `remote-video`/`remote-audio` ids), string-port coercion, hostname accept; rejects empty/whitespace/sentinel/metachar server, non-numeric / non-integer / out-of-range port; media-port arg -- omitted when unset/null, pinned when valid int, string coerced, non-integer / out-of-range throw (D1); and the reconnect budget pinned at 6, which under ov-web-rtc 6.x is a real attempt budget spaced by `reconnectDelay` -- the product has to stay inside `TERMINAL_ESCALATION_MS` or the viewer calls the source gone while the library is still retrying (#98).
 - `manifest.test.js` (3): the library this package wraps, which nothing asserted before #98 -- `connectStream`'s `_connect` seam keeps the library off the test path so the specs run registry-free, which is the right trade for testing behaviour and exactly why the DECLARATION needs its own check. Peer declared, pinned to a 6.x range, and the renamed 5.x package absent from every dependency field.
 - `index.test.js` (2): the barrel the apps import as `stream-core` exports exactly `buildStreamConfig` / `buildStreamProps` / `connectStream` / `describeStreamError`, each the module implementation itself. Node counts only files a test loads, so without this the barrel sat outside the coverage denominator (#85).
+- `sources.test.js` (1): imports every `.js` under `src/`, listed off the directory rather than written down. Node's coverage counts only files a test process loads and `--test-coverage-include` filters that set without adding to it, so a new src file that neither the barrel nor a test imports would otherwise be missing from the denominator instead of counting at 0% (#85).
 - `connectStream.test.js` (4): `buildStreamProps` defaults all 5 lifecycle handlers to no-ops, preserves config fields, caller handler wins; `connectStream` hands the assembled cfg to an injected connector without loading `@nvidia`.
 - `describeStreamError.test.js` (10): the renderer for a failed connect. The shapes are read out of the shipped bundle, not invented -- twenty-two `throw{action,status,info:"..."}` sites (re-counted against 6.8.2 under #98, up from 18 in 5.6.0; 6.x also throws real `Error`s in 10 places, which makes the `message` case a live path) where `info` holds the only actionable sentence, which `String(e)` flattened to `[object Object]`. Covers: `info` surfaced whole (including multi-line), `Error.message`, a bare string, `message` as fallback, an object with neither serialised rather than stringified, a non-string `info` serialised, `null`/`undefined` given a stable sentence, a circular object, and a throwing getter -- the last two because this runs inside a `.catch()` on the boot path, so a renderer that throws leaves the viewer with no message at all
 

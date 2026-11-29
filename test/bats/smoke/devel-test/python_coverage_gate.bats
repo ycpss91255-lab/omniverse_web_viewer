@@ -10,6 +10,9 @@
 #   - 關卡：rcfile 真的會在低於門檻時讓 report 失敗，而且分母是 /ci 底下
 #     每一支 .py，沒跑到的檔案以 0% 算進去，不會因為沒人測就消失
 #
+# build 有沒有真的用到它們（RUN 的寫法、COPY 的位置）由
+# coverage_gate_wiring.bats 讀 Dockerfile 鎖住。
+#
 # 每個 case 用自己的 COVERAGE_FILE，不寫進外層關卡的資料目錄。rcfile 與
 # .pth 都是 devel-test 實際安裝的那一份，測試不自己寫設定。
 
