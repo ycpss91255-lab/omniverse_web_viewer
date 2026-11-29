@@ -586,6 +586,35 @@ _sibling_workflow() {
   assert_output --partial "[tier-b-pr-runs-by-scope]"
 }
 
+# ---------------------------------------------------------------------------
+# #109：main 一律經過 merge queue 合併，`gate` 是 queue 等待的 required check。
+
+# why: `[merge-queue-trigger]` -- 沒有 `merge_group:` 觸發時，queue 等不到
+# `gate`，每個排進佇列的 PR 都會卡到逾時
+@test "gates: a workflow without the merge_group trigger is caught" {
+  _mutate '/^  merge_group:$/,/^    types: \[checks_requested\]$/d'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[merge-queue-trigger]"
+}
+
+# why: `[tier-b-runs-in-merge-queue]` -- `gate` 把被跳過的 Tier B 算成通過，
+# 所以 Tier B 在 queue 裡不跑時，畫面壞掉的變更也會被合進 main
+@test "gates: Tier B not running in the merge queue is caught" {
+  _mutate "/^      || (github\.event_name == 'merge_group'\$/,/^          && needs\.changes\.outputs\.viewer == 'true')\$/d"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[tier-b-runs-in-merge-queue]"
+}
+
+# why: 運算元前後對調的事件判斷是同一件事，不能被當成違規
+@test "gates: the merge_group event test with its operands reversed is accepted" {
+  _mutate "s/^      || (github\.event_name == 'merge_group'\$/      || ('merge_group' == github.event_name/"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_success
+  assert_output --partial "holds the release invariant"
+}
+
 # why: 同一個判斷運算元前後對調是同一件事，不能被當成違規
 @test "gates: the PR guards with their operands reversed are accepted" {
   _mutate 's/github\.event\.pull_request\.head\.repo\.full_name == github\.repository)$/github.repository == github.event.pull_request.head.repo.full_name)/' \
