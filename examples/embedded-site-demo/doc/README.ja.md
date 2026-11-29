@@ -25,14 +25,14 @@ DIRECT 設定のファクトリ自体はこのサンプルには**ありませ�
 イメージをビルドし、動作中のストリームを指定して host ネットワークで実行します（`SIGNALING_SERVER` は Kit/Isaac ストリームを実行しているホストです）:
 
 ```bash
-just build -t example
-just run -t example -d
+just docker build -t example
+just docker run -t example -d
 # then open http://<host-ip>:8080
 ```
 
-エントリポイントは起動のたびに、`SIGNALING_SERVER` / `SIGNALING_PORT` / `MEDIA_PORT`（env）または `/etc/host.yaml`（`network.public_ip`）から `__OWV_SERVER__` / `__OWV_PORT__` / `__OWV_MEDIA_PORT__` を、ビルド済みバンドルへ差し込みます。`just run` はこれらを生成された `.env` から読み取ります -- `setup.conf` の `[environment]` を編集し、`./script/setup.sh apply` を再実行してください。
+エントリポイントは起動のたびに、`SIGNALING_SERVER` / `SIGNALING_PORT` / `MEDIA_PORT`（env）または `/etc/host.yaml`（`network.public_ip`）から `__OWV_SERVER__` / `__OWV_PORT__` / `__OWV_MEDIA_PORT__` を、ビルド済みバンドルへ差し込みます。`just docker run` はこれらを生成された `.env` から読み取ります -- `setup.toml` の `[environment]` を編集し、`./script/setup.sh apply` を再実行してください。
 
-その 2 つを変更せずに 1 回だけターゲットを指定したい場合は、コンテナを直接起動します（`just run` はデタッチモードで `-e` を転送しません）:
+その 2 つを変更せずに 1 回だけターゲットを指定したい場合は、コンテナを直接起動します（`just docker run` はデタッチモードで `-e` を転送しません）:
 
 ```bash
 docker run --rm -d --network=host \

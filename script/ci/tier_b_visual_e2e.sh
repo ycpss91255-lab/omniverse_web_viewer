@@ -307,7 +307,7 @@ log "viewer=${VIEWER_IMAGE}"
 log "artifacts=${ARTIFACT_DIR}"
 
 if ! docker image inspect "${VIEWER_IMAGE}" >/dev/null 2>&1; then
-  fail "viewer image ${VIEWER_IMAGE} is not present -- build it first (just build -t e2e-test)"
+  fail "viewer image ${VIEWER_IMAGE} is not present -- build it first (just docker build -t e2e-test)"
   exit 1
 fi
 
