@@ -627,6 +627,13 @@ COPY .base/dist/test/bats/smoke/shared/ /smoke_test/
 COPY .base/dist/test/bats/smoke/devel-test/ /smoke_test/
 COPY test/bats/smoke/devel-test/ /smoke_test/
 
+# The Tier B session warm-up (#126) is checked by tier_b_warmup.bats: its
+# unit tests under node --test, and the spec's wiring to it. Copied in the
+# repo's own layout so the test resolves visual_thresholds.json the same way
+# it does from a checkout.
+COPY test/e2e/tier-b-warmup.mjs test/e2e/tier-b-warmup.test.mjs test/e2e/tier-b-visual.spec.ts /tierb/test/e2e/
+COPY script/ci/visual_thresholds.json /tierb/script/ci/visual_thresholds.json
+
 # Example source is checked by example_demo.bats (contract + node --test);
 # the full example build (lint / vite / serve smoke) runs in the `example`
 # stage above.
@@ -704,3 +711,17 @@ RUN npm ci --no-audit --no-fund && \
 # single call rather than a giant inline script.
 USER "${USER}"
 RUN bash /e2e/run-in-image.sh
+
+# THE RUNTIME IMAGE'S OWN START COMMAND, run as Docker would run it (#115).
+# Everything above -- and runtime-test, and Tier B -- calls `/entrypoint.sh
+# serve ...` with its own arguments, so the `ENTRYPOINT` + `CMD` of the
+# `runtime` stage were executed by nothing: `${SERVE_PORT}` misspelled there
+# left every test green while the deployed container restarted forever. This
+# stage is FROM runtime, so the ENV the command reads is the image's own; the
+# script takes the command from this Dockerfile (a build step cannot read its
+# image config) and requires SERVE_PORT to serve the default app's index.html.
+# Last in the stage on purpose: copying the Dockerfile invalidates only these
+# two layers, not the Playwright install above.
+COPY --chmod=0755 script/ci/runtime_default_cmd_smoke.sh /smoke/runtime_default_cmd_smoke.sh
+COPY Dockerfile /smoke/Dockerfile
+RUN /smoke/runtime_default_cmd_smoke.sh /smoke/Dockerfile runtime

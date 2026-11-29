@@ -358,6 +358,63 @@ test('stalled frames announce the recoverable state, resumed frames clear it (#6
   expect(await statusDisplay(page)).toBe('none');
 });
 
+// #113. The streaming library nulls `#remote-video.srcObject` at the start of
+// every session-start attempt, so during a stall against this dead host the
+// element is EMPTIED roughly every 12 s, and its decoded-frame counter reads 0
+// again. The watchdog compared readings for inequality, so it took that reset
+// for frame progress and hid the `reconnecting` readout -- with no frame on
+// screen -- until five more still polls announced the stall a second time.
+// Recorded on every run of the escalation spec below, on two hosts: readout
+// shown at +5.2 s, element emptied at +10.7 s, readout gone at +11.2 s, back
+// at +16.2 s.
+//
+// The emptying is the LIBRARY's own: nothing here touches the element after
+// the stall, and the spec fails as vacuous if no `emptied` event arrives.
+test('an element the library empties during a stall does not read as a picture (#113)', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const status = page.locator('#stream-status');
+  await page.evaluate(() => {
+    const video = document.getElementById('remote-video') as HTMLVideoElement;
+    const emptied: number[] = [];
+    (window as unknown as { __OWV_EMPTIED__: number[] }).__OWV_EMPTIED__ = emptied;
+    video.addEventListener('emptied', () => emptied.push(performance.now()));
+  });
+  const emptiedCount = (): Promise<number> =>
+    page.evaluate(
+      () => (window as unknown as { __OWV_EMPTIED__: number[] }).__OWV_EMPTIED__.length,
+    );
+
+  await startLoopback(page);
+  await expectFramesFlowing(page);
+  await expect(status).toBeHidden();
+  await stallFrames(page);
+  await expect(status).toContainText(/reconnect/i, { timeout: RECOVERABLE_TIMEOUT_MS });
+
+  const before = await emptiedCount();
+  await expect
+    .poll(emptiedCount, {
+      message: 'the library never emptied the element during the stall, so this proved nothing',
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(before);
+
+  // Sampled, not looked at once: the defect was the readout DISAPPEARING one
+  // poll after the reset, so the hold spans several watchdog polls.
+  const holdUntil = Date.now() + 3_000;
+  const gone: string[] = [];
+  while (Date.now() < holdUntil) {
+    if ((await statusDisplay(page)) === 'none') {
+      gone.push(`${Math.round(await pageNow(page))} ms`);
+    }
+    await page.waitForTimeout(100);
+  }
+  expect(gone, 'the readout vanished over an element with no picture').toEqual([]);
+  await expect(status).toContainText(/reconnect/i);
+  await expect(status).not.toHaveClass(/error/);
+});
+
 test('an unrecovered stall escalates to a distinct terminal state, which a real stream then clears (#57, #58, #62, #73)', async ({
   page,
 }) => {
@@ -430,7 +487,32 @@ test('an unrecovered stall escalates to a distinct terminal state, which a real 
   await expectFramesFlowing(page);
 
   await expect(status).toBeHidden({ timeout: RECOVERABLE_TIMEOUT_MS });
-  expect(await statusDisplay(page)).toBe('none');
+  // Held, not looked at once (#113). This used to be a single
+  // `statusDisplay` read right after `toBeHidden`, and on a loaded machine it
+  // once read `block` -- the readout had come back between two assertions a
+  // few milliseconds apart. That is not a race in the test: nothing in the spec
+  // runs between them, so the page itself showed the readout again after
+  // hiding it. Its source is NOT identified. The flicker this issue did find
+  // (the spec above) is the readout vanishing during the stall, not coming
+  // back after the new stream; and that failure was seen after #101 had
+  // already merged, so it is not the old 15 s timer either. Recorded against
+  // the fix, eight runs on two hosts, this step stayed hidden -- which only
+  // says the flash is rare, not that it is gone. A single read catches such a
+  // flash only by luck and says nothing about it when it does; sampling a
+  // window several watchdog polls long catches it whenever it happens, and the
+  // failure names the page time and the text that was shown, which is what
+  // the next occurrence needs to be traced. That is the opposite of relaxing
+  // the check into "eventually hidden".
+  const holdUntil = Date.now() + 3_000;
+  const reappeared: string[] = [];
+  while (Date.now() < holdUntil) {
+    if ((await statusDisplay(page)) !== 'none') {
+      const text = JSON.stringify((await status.textContent()) ?? '');
+      reappeared.push(`${Math.round(await pageNow(page))} ms ${text}`);
+    }
+    await page.waitForTimeout(100);
+  }
+  expect(reappeared, 'the readout came back over a picture that was playing').toEqual([]);
 });
 
 // The v0.3.0-rc2 failure, at browser level, and what #101 found underneath it.

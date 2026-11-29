@@ -46,6 +46,9 @@ import { join } from 'node:path';
 // `with { type: 'json' }` 不能省：Node 的 ESM 載入器拒絕沒有 import attribute
 // 的 JSON 模組（`needs an import attribute of "type: json"`）。
 import visualThresholds from '../../script/ci/visual_thresholds.json' with { type: 'json' };
+// 哪一個 session 算可用，由 tier-b-warmup.mjs 決定，並由 tier-b-warmup.test.mjs
+// 以實際 run 的讀數驗證（#126）。
+import { isPicture, warmUpSession } from './tier-b-warmup.mjs';
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
 const ARTIFACT_DIR = process.env.OWV_ARTIFACT_DIR || '';
@@ -68,7 +71,13 @@ const FRAME_TIMEOUT_MS = 120_000;
 // family isaac#233 opened ("a Kit that boots, opens the signaling socket, and
 // then dies the moment a real client attaches"). Filed upstream; tracked in the
 // PR. So the single test below reloads -- each reload is a NEW session --
-// until frames actually flow, then asserts against that session.
+// until frames actually flow AND carry a picture, then asserts against that
+// session. Advancing frames alone are not enough (#126): a session that
+// delivered advancing BLACK frames was accepted, then died
+// (SERVER_DISCONNECTED; the producer logged NVST_R_BUSY when the viewer
+// reconnected), and the picture poll sampled 0x0 for 120 s with sessions still
+// in hand. The decision is in tier-b-warmup.mjs, unit-tested against that
+// run's readings.
 //
 // This CANNOT hide a real regression: a producer that never delivers a picture
 // exhausts the attempts and fails that test, which IS the whole gate. It only
@@ -292,30 +301,6 @@ function saveArtifact(name: string, body: string | Buffer): void {
 }
 
 
-/**
- * Wait until #remote-video is decoding frames that KEEP ADVANCING.
- *
- * "totalVideoFrames > 0" is not enough and the distinction is the whole point
- * of this issue: a session that delivers exactly one frame and then freezes
- * satisfies it, and a frozen frame is the false green Tier B exists to
- * eliminate. Observed here -- one decoded frame, then seven consecutive
- * byte-identical samples, then the session died. So this requires the counter
- * to move between two reads.
- */
-async function framesAdvancing(page: Page, windowMs: number): Promise<boolean> {
-  const deadline = Date.now() + windowMs;
-  let previous = await framesRendered(page);
-  while (Date.now() < deadline) {
-    await page.waitForTimeout(FRAME_PROGRESS_SAMPLE_MS);
-    const current = await framesRendered(page);
-    if (current > previous && previous > 0) {
-      return true;
-    }
-    previous = current;
-  }
-  return false;
-}
-
 // ONE test that owns ONE session from connect to teardown, deliberately.
 //
 // This started as five specs in a describe.serial sharing a page built in
@@ -354,20 +339,25 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
     // addInitScript re-runs on every navigation, so each attempt starts with a
     // clean recorder and everything asserted below belongs to the session that
     // actually carried a picture.
-    let flowing = false;
-    for (let attempt = 1; attempt <= MAX_SESSION_ATTEMPTS && !flowing; attempt += 1) {
-      await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-      flowing = await framesAdvancing(page, SESSION_ATTEMPT_TIMEOUT_MS);
+    const session = await warmUpSession({
+      maxAttempts: MAX_SESSION_ATTEMPTS,
+      attemptWindowMs: SESSION_ATTEMPT_TIMEOUT_MS,
+      thresholds: visualThresholds,
+      openSession: async () => {
+        await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+      },
+      observe: async () => {
+        await page.waitForTimeout(FRAME_PROGRESS_SAMPLE_MS);
+        return { frames: await framesRendered(page), stats: await sampleFrame(page) };
+      },
       // eslint-disable-next-line no-console
-      console.log(
-        `[tier-b] session attempt ${attempt}/${MAX_SESSION_ATTEMPTS}: ` +
-          `${flowing ? 'frames advancing' : 'no advancing frames, reloading'}`,
-      );
-    }
+      log: (line: string) => console.log(`[tier-b] ${line}`),
+    });
+    const flowing = session !== null;
     expect(
       flowing,
-      `no session delivered ADVANCING frames in ${MAX_SESSION_ATTEMPTS} attempts of ` +
-        `${SESSION_ATTEMPT_TIMEOUT_MS} ms -- the producer is not streaming a picture`,
+      `no session delivered ADVANCING frames carrying a picture in ${MAX_SESSION_ATTEMPTS} ` +
+        `attempts of ${SESSION_ATTEMPT_TIMEOUT_MS} ms -- the producer is not streaming a picture`,
     ).toBe(true);
 
     // --- 1. the library's peer connection reached `connected` --------------
@@ -434,7 +424,7 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
           stats = await sampleFrame(page);
           // eslint-disable-next-line no-console
           console.log(`[tier-b] sample: ${JSON.stringify(stats)}`);
-          return stats.meanLuma >= MIN_MEAN_LUMA && stats.maxLuma >= MIN_MAX_LUMA;
+          return isPicture(stats, visualThresholds);
         },
         {
           message:
