@@ -106,9 +106,10 @@ on:
 #
 # `ycpss91255-lab/base/...` reusable workflows stay on version TAGS
 # deliberately: they are first-party, the tags are ours, and the refs are the
-# subject of their own tracked decisions (#37, #67, base#915). Bumping a pin
-# means replacing both the SHA and the trailing version comment -- there is no
-# dependabot `github-actions` entry in this repo yet, so that is manual today.
+# subject of their own tracked decisions (#67, #80, #129, base#915). Bumping a
+# pin means replacing both the SHA and the trailing version comment -- there is
+# no dependabot `github-actions` entry in this repo yet, so that is manual
+# today.
 # ---------------------------------------------------------------------------
 
 jobs:
