@@ -72,6 +72,13 @@ function fakeStreamingVideoEl() {
     renderFrame() {
       frames += 1;
     },
+    // The element lost its media: what the streaming library does to
+    // #remote-video at the start of every session-start attempt (it nulls
+    // `srcObject`). Observed in the browser, not assumed -- the element fires
+    // `emptied` and its decoded-frame counter reads 0 again (#113).
+    emptyMedia() {
+      frames = 0;
+    },
   };
 }
 
@@ -1397,4 +1404,147 @@ test('both ceilings outlast the library\'s measured reconnect budget (#101)', ()
     TERMINAL_ESCALATION_MS > MEASURED_BLACKHOLE_BUDGET_MS,
     `loss ceiling ${TERMINAL_ESCALATION_MS} would cut the library's budget short`,
   );
+});
+
+// --- a counter that goes BACK is not a picture (issue #113) -----------------
+// The streaming library nulls `#remote-video.srcObject` at the start of every
+// session-start attempt, and the element's decoded-frame counter reads 0
+// again. The watchdog compared readings for inequality, so that reset counted
+// as frame progress: measured in the browser (status-loopback.spec.ts, the
+// escalation spec, 8 of 8 runs on two hosts), the `reconnecting` readout of a
+// stall disappeared ~0.5 s after the library's next attempt emptied the
+// element -- with no frame on screen -- and came back five polls later, when
+// the stall was counted again from scratch. Progress is what has ADVANCED past
+// a reading, not what differs from it.
+
+// Frames flowing, then a stall long enough to announce the recoverable state.
+function stallAfterFrames(statusEl, videoEl, clock) {
+  videoEl.renderFrame();
+  videoEl.emit('playing');
+  for (let i = 0; i < 3; i += 1) {
+    videoEl.renderFrame();
+    clock.fireEvery(FAKE_POLL_MS);
+  }
+  assert.equal(statusEl.classList.contains('hidden'), true);
+  pollTimes(clock, FAKE_SAMPLES);
+  assert.match(statusEl.textContent, /reconnect/i);
+  assert.equal(statusEl.classList.contains('hidden'), false);
+}
+
+function lossCeilings(clock) {
+  return clock.pending.filter((t) => t.ms === FAKE_DELAY_MS).map((t) => t.id);
+}
+
+test('an element emptied during a stall does not clear the recoverable readout (#113)', () => {
+  const statusEl = fakeStatusEl();
+  const clock = fakeClock();
+  const videoEl = fakeStreamingVideoEl();
+  createStatusController(statusEl, videoEl, silentLogger, watchdogOptions(clock));
+  stallAfterFrames(statusEl, videoEl, clock);
+  const ceiling = lossCeilings(clock);
+  assert.equal(ceiling.length, 1);
+
+  // The library's next attempt takes the media away. Nothing is on screen.
+  videoEl.emptyMedia();
+  pollTimes(clock, FAKE_SAMPLES * 2);
+
+  assert.equal(statusEl.classList.contains('hidden'), false);
+  assert.match(statusEl.textContent, /reconnect/i);
+  // And the loss is still the SAME loss: the ceiling armed when it was
+  // announced is the one still pending, not a fresh one pushed further out.
+  assert.deepEqual(lossCeilings(clock), ceiling);
+
+  // A real frame after the reset is still a picture, and still clears it.
+  videoEl.renderFrame();
+  clock.fireEvery(FAKE_POLL_MS);
+  assert.equal(statusEl.classList.contains('hidden'), true);
+  assert.deepEqual(lossCeilings(clock), []);
+});
+
+test('an element emptied after the verdict does not withdraw it, frames that follow do (#73, #113)', () => {
+  const statusEl = fakeStatusEl();
+  const clock = fakeClock();
+  const videoEl = fakeStreamingVideoEl();
+  createStatusController(statusEl, videoEl, silentLogger, watchdogOptions(clock));
+  stallAfterFrames(statusEl, videoEl, clock);
+  clock.fireEvery(FAKE_DELAY_MS);
+  assert.match(statusEl.textContent, /gone/i);
+  assert.equal(statusEl.classList.contains('error'), true);
+
+  // The latch is reopened by frames advancing past where it stood (#73). A
+  // reset is the opposite of that: the media went away.
+  videoEl.emptyMedia();
+  pollTimes(clock, FAKE_SAMPLES * 2);
+  assert.match(statusEl.textContent, /gone/i);
+  assert.equal(statusEl.classList.contains('error'), true);
+  assert.equal(statusEl.classList.contains('hidden'), false);
+
+  // A new stream counts up from the reset, and that IS observation.
+  videoEl.renderFrame();
+  clock.fireEvery(FAKE_POLL_MS);
+  assert.equal(statusEl.classList.contains('hidden'), true);
+  assert.equal(statusEl.classList.contains('error'), false);
+});
+
+// A counter BELOW the baseline is not always an emptied element: it is also
+// what a new stream reads once it is handed over and has decoded a few frames
+// of its own -- counted from 0, so below a latch taken on a longer-lived one.
+// Only a reset that is still at 0 is media that went away; anything past 0
+// after it has been decoded since, which is a picture. Without that, a new
+// stream's `playing` no longer withdraws the verdict (#73), and the watch takes
+// one extra poll to notice -- the red error stays over a picture that plays.
+function handNewStream(videoEl, frames) {
+  videoEl.emptyMedia();
+  for (let i = 0; i < frames; i += 1) {
+    videoEl.renderFrame();
+  }
+}
+
+test('a new stream\'s playing withdraws the verdict even while its count is below the latch (#73, #113)', () => {
+  const statusEl = fakeStatusEl();
+  const clock = fakeClock();
+  const videoEl = fakeStreamingVideoEl();
+  createStatusController(statusEl, videoEl, silentLogger, watchdogOptions(clock));
+  stallAfterFrames(statusEl, videoEl, clock);
+  clock.fireEvery(FAKE_DELAY_MS);
+  assert.match(statusEl.textContent, /gone/i);
+
+  // Latched at 4 decoded frames; the new stream has decoded 2 when it plays.
+  handNewStream(videoEl, 2);
+  videoEl.emit('playing');
+
+  assert.equal(statusEl.classList.contains('hidden'), true);
+  assert.equal(statusEl.classList.contains('error'), false);
+});
+
+test('the recovery watch withdraws the verdict on the first poll that sees a new stream below the latch (#73, #113)', () => {
+  const statusEl = fakeStatusEl();
+  const clock = fakeClock();
+  const videoEl = fakeStreamingVideoEl();
+  createStatusController(statusEl, videoEl, silentLogger, watchdogOptions(clock));
+  stallAfterFrames(statusEl, videoEl, clock);
+  clock.fireEvery(FAKE_DELAY_MS);
+  assert.match(statusEl.textContent, /gone/i);
+
+  // No video event this time: the poll is the only thing that can notice.
+  handNewStream(videoEl, 3);
+  clock.fireEvery(FAKE_POLL_MS);
+
+  assert.equal(statusEl.classList.contains('hidden'), true);
+  assert.equal(statusEl.classList.contains('error'), false);
+});
+
+test('the stall watch clears the readout on the first poll that sees a new stream below its baseline (#62, #113)', () => {
+  const statusEl = fakeStatusEl();
+  const clock = fakeClock();
+  const videoEl = fakeStreamingVideoEl();
+  createStatusController(statusEl, videoEl, silentLogger, watchdogOptions(clock));
+  stallAfterFrames(statusEl, videoEl, clock);
+
+  // The poll never saw the 0 in between: the new stream already reads 2 < 4.
+  handNewStream(videoEl, 2);
+  clock.fireEvery(FAKE_POLL_MS);
+
+  assert.equal(statusEl.classList.contains('hidden'), true);
+  assert.deepEqual(lossCeilings(clock), []);
 });
