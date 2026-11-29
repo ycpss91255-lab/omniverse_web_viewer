@@ -37,6 +37,7 @@ tbv_parse_peak() {
 # Sampler state, set by tbv_start_sampler and read by tbv_stop_sampler.
 TBV_SAMPLER_PID=""
 TBV_SAMPLE_FILE=""
+TBV_BASELINE=""
 
 # tbv_start_sampler OUTFILE
 #   Takes the baseline with one one-shot memory.used query, then starts
@@ -58,6 +59,7 @@ tbv_start_sampler() {
   esac
   printf '[tier-b] VRAM baseline: %s MiB\n' "${out}"
   TBV_SAMPLE_FILE="${outfile}"
+  TBV_BASELINE="${out}"
   nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 1 \
     >>"${outfile}" 2>/dev/null &
   TBV_SAMPLER_PID=$!
@@ -78,11 +80,11 @@ tbv_stop_sampler() {
   return 0
 }
 
-# tbv_report BASELINE FILE
+# tbv_report [BASELINE] FILE   (BASELINE defaults to the one tbv_start_sampler took)
 #   Prints the one-line VRAM report and, when $GITHUB_STEP_SUMMARY is set,
 #   appends a markdown table with the same fields to it. Always returns 0.
 tbv_report() {
-  local baseline="${1:-}"
+  local baseline="${1:-${TBV_BASELINE}}"
   local file="${2:-}"
   local peak info name total
   peak="$(tbv_parse_peak "${file}" 2>/dev/null)" || peak=""

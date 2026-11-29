@@ -122,7 +122,7 @@ Guards `script/ci/derive_image_tag.sh`, which decides the GHCR image tag for the
 | `a truncated version tag is refused` | `v0.3` is not MAJOR.MINOR.PATCH |
 | `a dispatch input that is not a version is refused` | Same validation on the escape-hatch path |
 
-## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (41)
+## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (42)
 
 Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. Its header says `Exit 0 = a real browser saw a real, non-black frame`, and the workflow's picture gate believes exactly that -- so exiting 0 without having asserted a picture is the one failure this script may never have. It could: `cleanup()` took `local rc=$?` and ended `exit "${rc}"` while trapped on `EXIT INT TERM`, and on a signal path `$?` is the last COMPLETED command (the boot-wait `sleep 5`, i.e. 0). No GPU, Kit or docker daemon is involved -- a stub `docker` on `PATH` answers just enough for the driver to reach its boot-wait loop and stay there, which is the state under test. The script is copied into the image at `/ci/`.
 
@@ -162,6 +162,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `a budget that is not whole seconds is refused before anything starts` | `10m` or `1.5` would otherwise reach shell arithmetic minutes into a run; both are refused before any container exists |
 | `a budget with leading zeros is read as decimal seconds` | `08`, `010` and `0900` are whole seconds; bash arithmetic would read them as octal and die on `08` / `0900` after the producer is already running, or read `010` as 8, so the driver normalises them to decimal first |
 | `in CI the producer's timestamped log is printed, folded` | On GitHub Actions the whole timestamped producer log goes into the job log inside `::group::`, on success too (the evidence upload runs only on failure, and the log is where the phase markers are confirmed); off CI there is no group syntax |
+| `the driver takes the VRAM baseline before the producer starts and reports the peak after teardown` | #175: the library is only worth anything if the driver calls it; baseline before the producer's `docker run`, report after teardown in the job log and in the step summary |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 

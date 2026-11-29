@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- CI：Tier B 量測並回報 VRAM 峰值（owv#175）。新增 `script/ci/tier_b_vram.sh`，把 `nvidia-smi --query-gpu=memory.used` 的取樣換算成「最高取樣減去 producer 啟動前的 baseline」（MiB），輸出一行含 baseline、最大值、GPU 型號與總容量的報告，並附加到 `$GITHUB_STEP_SUMMARY`，讓兩台 self-hosted runner 能做容量規劃。
+- CI：Tier B 量測並回報 VRAM 峰值（owv#175）。新增 `script/ci/tier_b_vram.sh`，把 `nvidia-smi --query-gpu=memory.used` 的取樣換算成「最高取樣減去 producer 啟動前的 baseline」（MiB），輸出一行含 baseline、最大值、GPU 型號與總容量的報告，並附加到 `$GITHUB_STEP_SUMMARY`，讓兩台 self-hosted runner 能做容量規劃。`tier_b_visual_e2e.sh` 在啟動 producer 前取 baseline 並開始取樣，teardown 之後補最後一筆、結束取樣並輸出報告；量測失敗只警告，不改變 Tier B 的結束狀態。
 
 ### Changed
 - CI：Tier B（`tier-b-visual-e2e`）不再在 PR 上跑，只在 merge queue（依變更範圍）、push 到 `main`、tag 與手動 dispatch 時跑（closes #142）。Tier B 接真的 Isaac Sim，依 org 規範屬於第 4 層系統整合測試（ycpss91255-lab/.github#55 / #56）：PR 上不跑，merge queue 跑，release 必須完成。#109 之後 main 只經過 merge queue 合併，queue 裡那一筆一定跑 Tier B，PR 上那一次是重複的，還佔用共用 GPU、遇過與 PR 內容無關的失敗（#120、#126）。`check_release_gates.py` 的 `tier-b-pr-runs-only-on-own-branches` / `tier-b-pr-runs-by-scope` 失去前提，改成 `tier-b-not-on-pull-request`：Tier B 條件的任何選項（含括號群組裡的 `||`）都不得要求 `pull_request` 事件；`tier-b-runs-in-merge-queue` 保留。`release_gate_workflow.bats` 刪掉前提消失的 3 個案例，新增 4 個（3 個 mutation、1 個接受案例）。
