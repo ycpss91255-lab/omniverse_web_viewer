@@ -41,12 +41,17 @@ setup() {
   STARTED="${TMP}/producer-started"
   ARGV_LOG="${TMP}/docker-argv.log"
   ATT_SRC="${TMP}/staged-attestation.json"
+  # The driver refuses to start without a scene file (#103). Its content is
+  # irrelevant here -- no Kit runs it -- only that it exists and where the
+  # driver mounts it.
+  SCENE_FIXTURE="${TMP}/scene.py"
   VERIFIER_IMAGES="${TMP}/verifier-images.log"
   # Recorded while python3 is still on PATH: the verifier emulator uses it in
   # place of the verifier image's interpreter, after a test removes python3.
   STUB_PYTHON="$(command -v python3 || true)"
 
   mkdir -p "${STUB_BIN}" "${ARTIFACTS}"
+  : >"${SCENE_FIXTURE}"
   _write_docker_stub
 }
 
@@ -108,6 +113,7 @@ _signal_driver() {
     OWV_STUB_STARTED="${STARTED}" \
     TIER_B_INSTANCE="${STUB_INSTANCE}" \
     TIER_B_PRODUCER_IMAGE="stub/producer:0.0.0" \
+    TIER_B_SCENE="${SCENE_FIXTURE}" \
     TIER_B_VIEWER_IMAGE="stub/viewer:e2e-test" \
     TIER_B_SERVE_PORT="5399" \
     TIER_B_SIGNAL_PORT="49399" \
@@ -153,7 +159,20 @@ _signal_driver() {
 @test "tier_b: the producer image is pinned by digest, not by a mutable tag" {
   run bash "${DRIVER}" --print-producer-image
   assert_success
-  assert_output --regexp '^ghcr\.io/.+@sha256:[0-9a-f]{64}$'
+  assert_output --regexp '^[a-z0-9.-]+/.+@sha256:[0-9a-f]{64}$'
+}
+
+# why: The viewer's contract is with NVIDIA's Kit, so Tier B runs NVIDIA's
+# official image rather than one the isaac repo assembles (#103). isaac
+# removes `isaac-stream-source` once nothing pulls it (isaac#432), so neither
+# the run nor the workflow's pull may name it
+@test "tier_b: the producer is NVIDIA's official Isaac Sim image, not an isaac-built one" {
+  run bash "${DRIVER}" --print-producer-image
+  assert_success
+  assert_output --regexp '^nvcr\.io/nvidia/isaac-sim@sha256:[0-9a-f]{64}$'
+
+  run grep -rn "ghcr\.io/[^ ]*isaac-stream-source" /workflows/ "${DRIVER}"
+  assert_failure
 }
 
 # why: A GitHub step timeout / job cancellation must not be readable as a
@@ -408,6 +427,7 @@ _run_driver_to_completion() {
     OWV_STUB_ATT_DST="${ARTIFACTS}/${ATTESTATION_NAME}" \
     TIER_B_INSTANCE="${STUB_INSTANCE}" \
     TIER_B_PRODUCER_IMAGE="stub/producer:0.0.0" \
+    TIER_B_SCENE="${SCENE_FIXTURE}" \
     TIER_B_VIEWER_IMAGE="stub/viewer:e2e-test" \
     TIER_B_SERVE_PORT="5399" \
     TIER_B_SIGNAL_PORT="49399" \
@@ -533,6 +553,109 @@ _write_attestation() {
   [ "$(printf '%s\n' "${viewer_argv}" | wc -l)" -eq 1 ]
   [[ "${viewer_argv}" == *"-e GITHUB_SHA=abc0000000000000000000000000000000000abc"* ]]
   [[ "${viewer_argv}" == *"-e GITHUB_RUN_ID=777"* ]]
+}
+
+# ---------------------------------------------------------------------------
+# THE SCENE (#103): this repo's file, run inside isaac's `stream` image.
+
+# _producer_argv -- the producer's `docker run` line, i.e. the first one the
+# driver emits (the viewer is the last).
+_producer_argv() {
+  head -n 1 "${ARGV_LOG}"
+}
+
+# why: The scene is this repo's file now, so the run must mount THAT file
+# read-only and hand it to the image's Python launcher AS THE ENTRYPOINT. The
+# official image's entrypoint is runheadless.sh, which treats a command as
+# extra Kit arguments: passed as a command alone, the scene never ran and
+# NVIDIA's full streaming app booted in its place
+@test "tier_b: the producer runs this repo's scene, mounted read-only" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion
+  [ "${status}" -eq 0 ]
+
+  run _producer_argv
+  assert_output --partial "-v ${SCENE_FIXTURE}:/owv/tier_b_producer.py:ro"
+  assert_output --partial "--entrypoint /isaac-sim/python.sh"
+  assert_output --regexp ' stub/producer:0\.0\.0 /owv/tier_b_producer\.py$'
+}
+
+# why: The official image's own user (isaac-sim) owns Kit's directories, so
+# nothing needs root; the old `--user 0:0` was a workaround for isaac#244 in
+# an image this repo no longer runs. An explicit override is still honoured
+@test "tier_b: the producer runs as the image's own user unless told otherwise" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion
+  [ "${status}" -eq 0 ]
+  run _producer_argv
+  refute_output --partial "--user"
+
+  : >"${ARGV_LOG}"
+  run _run_driver_to_completion TIER_B_PRODUCER_USER=0:0
+  [ "${status}" -eq 0 ]
+  run _producer_argv
+  assert_output --partial " --user 0:0 "
+}
+
+# why: --ipc=host shares the HOST's /dev/shm, where carb names its shared
+# memory by PID; container PIDs repeat, so a file another uid left behind
+# stopped Kit from booting (`Failed to create shared memory named
+# carb-RStringInternals-14`). A private IPC namespace with room for the media
+# pipeline (which allocates on client attach) has neither problem
+@test "tier_b: the producer gets a private, sized /dev/shm, not the host's" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion
+  [ "${status}" -eq 0 ]
+  run _producer_argv
+  assert_output --partial "--shm-size=2g"
+  refute_output --partial "--ipc=host"
+}
+
+# why: The official image refuses to start without ACCEPT_EULA=Y (approved by
+# the repo owner, 2026-11-21). PRIVACY_CONSENT opts in to data collection and
+# must stay off: nothing here needs it
+@test "tier_b: the producer accepts the EULA and does not opt in to data collection" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion
+  [ "${status}" -eq 0 ]
+  run _producer_argv
+  assert_output --partial "-e ACCEPT_EULA=Y"
+  refute_output --partial "PRIVACY_CONSENT"
+}
+
+# why: A missing scene must stop the run before any container exists. Handed
+# to docker, a missing bind-mount source is silently CREATED as an empty
+# directory, and the failure surfaces minutes later as Kit refusing to run it
+@test "tier_b: a missing scene fails before any container starts" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion TIER_B_SCENE="${TMP}/no-such-scene.py"
+  [ "${status}" -ne 0 ]
+  [ ! -e "${STARTED}" ]
+  grep -qF "${TMP}/no-such-scene.py" "${DRIVER_LOG}"
+}
+
+# why: Without an override the scene is the one this repo ships, resolved from
+# the checkout -- here the driver sits at /ci/, so the checkout root is / and
+# the file is absent, which also proves the default path is checked, not
+# assumed
+@test "tier_b: by default the scene is the repo's test/e2e/producer/tier_b_producer.py" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion TIER_B_SCENE=
+  [ "${status}" -ne 0 ]
+  [ ! -e "${STARTED}" ]
+  grep -qF "/test/e2e/producer/tier_b_producer.py is not a file" "${DRIVER_LOG}"
 }
 
 # An attestation planted before the run is not this run's evidence.
