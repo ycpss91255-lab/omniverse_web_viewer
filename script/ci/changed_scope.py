@@ -5,8 +5,9 @@
 $GITHUB_OUTPUT，其他 job 依它決定要不要跑。
 
 規則：
-  - 不是 pull_request（push 到 main、tag、手動 dispatch）-> 一律 true。
-  - pull_request：只要有任何一個變更的檔案不是文件，就是 true。文件指
+  - push 到 main、tag、手動 dispatch -> 一律 true。
+  - pull_request 與 merge_group（merge queue 裡的一筆，#109）：只要有任何
+    一個變更的檔案不是文件，就是 true。文件指
     `*.md`、`doc/` 底下、`LICENSE`。
   - 判斷不出來的情況一律 true：沒有任何變更檔案、拿不到 base / head。
     寧可多跑一次 GPU，也不要因為判斷失敗而什麼都不跑。
@@ -16,8 +17,8 @@ success，`gate` 會因此失敗，Tier B 則被跳過 -- 不會被誤判成「�
 
 環境變數：
   EVENT_NAME  github.event_name
-  BASE_SHA    github.event.pull_request.base.sha（pull_request 才有）
-  HEAD_SHA    github.event.pull_request.head.sha（pull_request 才有）
+  BASE_SHA    pull_request.base.sha 或 merge_group.base_sha
+  HEAD_SHA    pull_request.head.sha 或 merge_group.head_sha
 """
 
 import os
@@ -27,6 +28,8 @@ import sys
 DOC_SUFFIXES = (".md",)
 DOC_PREFIXES = ("doc/",)
 DOC_FILES = ("LICENSE",)
+# 依變更範圍選擇的事件；其他事件一律全跑。
+SCOPED_EVENTS = ("pull_request", "merge_group")
 
 
 def is_doc(path):
@@ -39,7 +42,7 @@ def is_doc(path):
 
 
 def changed_files(base, head):
-    """Files changed between the PR's merge base and head."""
+    """Files changed between the merge base of BASE and HEAD, and HEAD."""
     out = subprocess.run(
         ["git", "diff", "--name-only", f"{base}...{head}"],
         check=True,
@@ -51,7 +54,7 @@ def changed_files(base, head):
 
 def viewer_selected(event, base, head):
     """Whether the build and Tier B must run for this event."""
-    if event != "pull_request":
+    if event not in SCOPED_EVENTS:
         return True
     if not base or not head:
         return True
