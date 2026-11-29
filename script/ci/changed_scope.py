@@ -12,6 +12,9 @@ $GITHUB_OUTPUT，其他 job 依它決定要不要跑。
   - 判斷不出來的情況一律 true：沒有任何變更檔案、拿不到 base / head。
     寧可多跑一次 GPU，也不要因為判斷失敗而什麼都不跑。
 
+pull_request 上這個值只決定 build：Tier B 不在 PR 上跑（#142，org 第 4 層
+規範），它的範圍判斷只在 merge_group 上生效。
+
 只有一種情況會讓 job 失敗：`git diff` 本身失敗。那時候 `changes` 不是
 success，`gate` 會因此失敗，Tier B 則被跳過 -- 不會被誤判成「通過」。
 
