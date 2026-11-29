@@ -3,9 +3,10 @@
 # tier_b_visual_e2e.sh -- Tier B visual acceptance driver (#48).
 #
 # Proves, without a human in front of a browser, that a REAL Kit producer's
-# picture reaches the viewer: boots the pinned deterministic producer image
-# (ghcr.io/ycpss91255-lab/isaac-stream-source, isaac#223 / isaac PR #243),
-# waits for its WebRTC streaming server, then runs the `e2e-test` image against
+# picture reaches the viewer: boots NVIDIA's official Isaac Sim image, pinned
+# by digest, running THIS repo's deterministic scene
+# (test/e2e/producer/tier_b_producer.py, #103) bind-mounted read-only, waits
+# for the scene to report ready, then runs the `e2e-test` image against
 # it. That container serves the REAL stream-only dist through the production
 # entrypoint and drives headless Chromium at it (test/e2e/run-tier-b.sh ->
 # tier-b-visual.spec.ts), asserting a connected RTCPeerConnection, a remote
@@ -31,21 +32,27 @@
 #     dev/demo stacks have historically held (5173/49100, 5174/49200);
 #   - nothing here touches a compose project, an image tag or a shared name.
 #
-# UPSTREAM DEFECT WORKAROUND (isaac#244): in the published `:0.0.1` image
-# `COPY --chmod=0644` also applied 0644 to the parent directory it created, so
-# `/opt/isaac-producer` has no execute bit and the non-root image USER cannot
-# traverse it -- the container exits 1 with `[Errno 13] Permission denied`
-# reading its own baked driver. Running as root traverses regardless of the
-# directory mode; verified working end to end on an RTX 5090. Overridable via
-# TIER_B_PRODUCER_USER, so set it empty once a fixed tag is published.
+# THE SCENE IS OURS, THE KIT IS NVIDIA'S (#103). The scene used to be baked
+# into an image the isaac repo published (`isaac-stream-source`, its
+# `producer` stage); isaac now provides an environment only and each consumer
+# brings its own scene (isaac#426 / isaac#432). This repo goes one step
+# further and does not run isaac's image at all: the viewer's contract is
+# with NVIDIA's Kit, so the producer is the unmodified official image and the
+# scene starts its stream the way NVIDIA's own livestream example does. A
+# defect in how the isaac repo assembles Kit can then neither hide a viewer
+# bug nor be mistaken for one.
 #
 # Usage:
 #   tier_b_visual_e2e.sh                          run the acceptance
 #   tier_b_visual_e2e.sh --print-producer-image   print the pinned producer ref
 #
 # Env knobs (all optional):
-#   TIER_B_PRODUCER_IMAGE  producer image (default: 0.0.2 pinned BY DIGEST)
-#   TIER_B_PRODUCER_USER   --user for the producer (default: 0:0, isaac#244)
+#   TIER_B_PRODUCER_IMAGE  Isaac Sim image (default: the official
+#                          nvcr.io/nvidia/isaac-sim:6.2.0.1, pinned BY DIGEST)
+#   TIER_B_PRODUCER_USER   --user for the producer (default: empty, i.e. the
+#                          image's own user)
+#   TIER_B_SCENE           the scene script to mount (default:
+#                          <repo>/test/e2e/producer/tier_b_producer.py)
 #   TIER_B_VIEWER_IMAGE    e2e-test image (default: from .env.generated)
 #   TIER_B_INSTANCE        instance scope (default: GITHUB_RUN_ID, else $$)
 #   TIER_B_SERVE_PORT      static server port (default: first free from 5399)
@@ -64,23 +71,21 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-# PINNED BY DIGEST, not by the mutable `:0.0.2` tag.
+# PINNED BY DIGEST, not by the mutable `:6.2.0.1` tag.
 #
-# This container is the strongest thing this repo runs: root (isaac#244, see
-# below), `--network=host --ipc=host --gpus all`, on a PERSISTENT self-hosted
-# GPU runner. The busybox in the same workflow job is pinned by digest and
-# .github/workflows/main.yaml states the reason ("runs as root with the
-# workspace bind-mounted, BEFORE checkout, on a persistent self-hosted GPU
-# host"); the same file separately states that "GHCR tags are MUTABLE". The
-# producer was the one container left resolving through a tag, and isaac#244 is
-# an OPEN defect in that image, so a re-push under the same tag is likely
-# rather than hypothetical.
+# This container runs with `--network=host --gpus all` on a PERSISTENT
+# self-hosted GPU runner. The busybox in the same workflow job is pinned by
+# digest and .github/workflows/main.yaml states the reason ("runs as root with
+# the workspace bind-mounted, BEFORE checkout, on a persistent self-hosted GPU
+# host"); the same file separately states that registry tags are MUTABLE. A
+# version tag on nvcr.io is no different.
 #
-# The digest below is the current `:0.0.2` OCI index digest, re-resolved from
-# the registry (`docker buildx imagetools inspect`). Moving the pin is a
+# The digest is the `nvcr.io/nvidia/isaac-sim:6.2.0.1` OCI index digest,
+# resolved from the registry (`docker buildx imagetools inspect`); 6.2.0.1 is
+# the Isaac Sim release the isaac repo builds on as well. Moving the pin is a
 # deliberate edit here (or a TIER_B_PRODUCER_IMAGE override for a one-off), not
 # something a registry push can do on our behalf.
-PRODUCER_IMAGE_DEFAULT="ghcr.io/ycpss91255-lab/isaac-stream-source@sha256:cb765323fcfa05a86fbc194c37fa37362f4d8879af0136d9218679010b654bb5"
+PRODUCER_IMAGE_DEFAULT="nvcr.io/nvidia/isaac-sim@sha256:72d85e83fe76ac0dbe3cf6e77523c9ee9664db02c2e0fc92be35ee3c16cf3402"
 PRODUCER_IMAGE="${TIER_B_PRODUCER_IMAGE:-${PRODUCER_IMAGE_DEFAULT}}"
 
 # The image the attestation verifier runs in (#124): the official
@@ -109,7 +114,11 @@ if [ "${1:-}" = "--print-producer-image" ]; then
   printf '%s\n' "${PRODUCER_IMAGE}"
   exit 0
 fi
-PRODUCER_USER="${TIER_B_PRODUCER_USER-0:0}"
+PRODUCER_USER="${TIER_B_PRODUCER_USER-}"
+# The scene this repo owns (#103), and where it appears in the container. The
+# in-container path is fixed: it is what the producer's command names.
+SCENE="${TIER_B_SCENE:-${REPO_ROOT}/test/e2e/producer/tier_b_producer.py}"
+SCENE_IN_CONTAINER="/owv/tier_b_producer.py"
 INSTANCE="${TIER_B_INSTANCE:-${GITHUB_RUN_ID:-$$}}"
 PUBLIC_IP="${TIER_B_PUBLIC_IP:-127.0.0.1}"
 BOOT_TIMEOUT="${TIER_B_BOOT_TIMEOUT:-900}"
@@ -122,7 +131,11 @@ PRODUCER_NAME="${NAME_PREFIX}-producer"
 VIEWER_NAME="${NAME_PREFIX}-viewer"
 VERIFIER_NAME="${NAME_PREFIX}-verifier"
 
-# The producer's own scene-ready marker, read from OUR container's log only.
+# The scene's ready line, read from OUR container's log only. The scene
+# (tier_b_producer.py) prints exactly this as READY_MARKER, and
+# tier_b_producer.bats fails if the two strings ever disagree -- a renamed line
+# on one side would otherwise be a boot timeout with nothing in the log to say
+# why.
 #
 # NOT a host port probe: the container runs --network=host, so `ss :PORT` would
 # also match an unrelated Kit left running here (a false pass), and the
@@ -303,8 +316,19 @@ chmod 0777 "${ARTIFACT_DIR}" 2>/dev/null || true
 
 log "instance=${INSTANCE} serve=${SERVE_PORT} signaling=${SIGNAL_PORT} public_ip=${PUBLIC_IP}"
 log "producer=${PRODUCER_IMAGE}"
+log "scene=${SCENE}"
 log "viewer=${VIEWER_IMAGE}"
 log "artifacts=${ARTIFACT_DIR}"
+
+# Before any container exists. A missing scene would otherwise reach docker as
+# a bind mount of a path that does not exist, which docker satisfies by
+# CREATING an empty directory there -- and Kit would then fail to run a
+# directory, minutes into the boot budget, in a log that never mentions this
+# repo.
+if [ ! -f "${SCENE}" ]; then
+  fail "scene ${SCENE} is not a file -- the producer has nothing to run (#103)"
+  exit 1
+fi
 
 if ! docker image inspect "${VIEWER_IMAGE}" >/dev/null 2>&1; then
   fail "viewer image ${VIEWER_IMAGE} is not present -- build it first (just build -t e2e-test)"
@@ -366,33 +390,56 @@ _drop "${PRODUCER_NAME}"
 # container shares that namespace so it reaches the producer on 127.0.0.1.
 # --gpus all: NVENC encodes the frames; without it the producer has no picture
 # to send.
-# --ipc=host: NOT optional, and not in the producer image's documented start
-# command. Kit boots fine on the default private 64 MB /dev/shm, but the
-# streaming media pipeline allocates shared memory when a client ATTACHES, so
-# the failure only appears once a browser connects -- which is precisely what
-# Tier B does and Tier A does not. Observed here before this flag: connect,
-# remote track, decoded frames, then `Stream disconnected from server,
-# FrameGrabFailed.` about 16 s in, the session gone and every sampled frame
-# black. isaac#233 records the same signature from the other side (a hand-built
-# stream container missing --ipc=host, Kit SIGKILLed on first client connect);
-# the isaac repo itself sets `ipc = host` in setup.toml, which is
-# why its own compose-run stacks never hit this and a bare `docker run` does.
+# --shm-size=2g, and deliberately NOT --ipc=host. Kit boots fine on the
+# default private 64 MB /dev/shm, but the streaming media pipeline allocates
+# shared memory when a client ATTACHES, so a small /dev/shm only fails once a
+# browser connects -- which is precisely what Tier B does and Tier A does not
+# (observed here: connect, remote track, decoded frames, then `Stream
+# disconnected from server, FrameGrabFailed.` about 16 s in; isaac#233 records
+# the same signature). This used to be solved with --ipc=host, which shares the
+# HOST's /dev/shm -- and carb names its shared memory by PID
+# (`carb-RStringInternals-<pid>`). Container PIDs are small and repeat, the
+# host's /dev/shm is sticky, and this runner's held about 1600 such files from
+# four different uids. Once the producer stopped running as root, it collided
+# with one of them on its first boot (`Failed to create shared memory named
+# carb-RStringInternals-14`, left by an earlier root Kit) and never started. A
+# private IPC namespace with room for the media pipeline has neither problem,
+# and keeps one more thing on the shared host out of reach.
 #
 # Deliberately NOT --rm: the container's log is the only diagnosis a nightly
 # failure leaves behind, and --rm would take it with the container the moment
 # a crashed producer stopped. `cleanup` removes it by its instance-scoped name
 # instead, after saving the log.
+#
+# The scene is mounted READ-ONLY and run by the image's own Python launcher,
+# named as the ENTRYPOINT. The official image's entrypoint is
+# /isaac-sim/runheadless.sh, which boots NVIDIA's full streaming app and takes
+# a command as extra Kit arguments -- so passing the scene as a command alone
+# ran NVIDIA's app instead of ours and never printed the ready line.
+#
+# ACCEPT_EULA=Y: the official image refuses to start without it. Accepting the
+# NVIDIA Isaac Sim Additional Software and Materials License for this job was
+# approved by the repo owner (2026-11-21); the isaac repo sets the same value.
+# PRIVACY_CONSENT is deliberately NOT set: it opts in to data collection, and
+# nothing here needs it.
+#
+# As the image's own user (isaac-sim, which owns /isaac-sim/kit, so Kit can
+# write its caches without any mounts). The `--user 0:0` this used to pass was
+# a workaround for isaac#244, a mode bit on a directory baked into the old
+# producer image; nothing here needs root any more.
 log "starting producer ${PRODUCER_NAME}"
-producer_args=(-d --name "${PRODUCER_NAME}" --network=host --ipc=host --gpus all)
-# isaac#244: the published 0.0.1 image cannot read its own baked driver as the
-# non-root image USER. Empty value = run as the image's own user (post-fix).
+producer_args=(-d --name "${PRODUCER_NAME}" --network=host --shm-size=2g --gpus all
+  --entrypoint /isaac-sim/python.sh)
 if [ -n "${PRODUCER_USER}" ]; then
   producer_args+=(--user "${PRODUCER_USER}")
 fi
 docker run "${producer_args[@]}" \
+  -v "${SCENE}:${SCENE_IN_CONTAINER}:ro" \
+  -e ACCEPT_EULA=Y \
   -e PUBLIC_IP="${PUBLIC_IP}" \
   -e ISAAC_SIGNAL_PORT="${SIGNAL_PORT}" \
-  "${PRODUCER_IMAGE}" >/dev/null
+  "${PRODUCER_IMAGE}" \
+  "${SCENE_IN_CONTAINER}" >/dev/null
 
 log "waiting up to ${BOOT_TIMEOUT}s for: ${READY_MARKER}"
 deadline=$((SECONDS + BOOT_TIMEOUT))
