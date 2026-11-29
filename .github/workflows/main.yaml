@@ -32,10 +32,10 @@ on:
     types: [checks_requested]
   # 沒有 `schedule`（#106，對齊 isaac#434）。Tier B 以前每晚跑一次，從
   # 2026-09-06 起每晚都紅、兩個多月沒有人處理（#104）：每晚跑的檢查沒有發揮
-  # 作用。現在改成依變更範圍在 PR 上跑（`changes` job），push 到 main 和 tag
-  # 一律全跑。也沒有觸發層的 `paths:` / `paths-ignore:`：整個 workflow 被觸發
-  # 層略過時，PR 上的狀態會永遠停在 pending。check_release_gates.py 會擋住這
-  # 三個鍵再次出現。
+  # 作用。現在改成依變更範圍在 merge queue 跑（`changes` job；#142 起 PR 上
+  # 不跑），push 到 main 和 tag 一律全跑。也沒有觸發層的 `paths:` /
+  # `paths-ignore:`：整個 workflow 被觸發層略過時，PR 上的狀態會永遠停在
+  # pending。check_release_gates.py 會擋住這三個鍵再次出現。
   workflow_dispatch:
     inputs:
       run_tier_b:
@@ -558,16 +558,19 @@ jobs:
   # frame. Everything per-PR stops one step short of that (config dial against
   # a dead host; status states against a canvas the spec paints itself).
   #
-  # 什麼時候跑（#106，對齊 isaac#434；以前是每晚 + 發版路徑 + 手動）：
+  # 什麼時候跑（#106 拿掉每晚排程；#142 拿掉 PR）：
   #   - tag ref                 -> 發版路徑本身，一律跑
   #   - push 到 main            -> 一律跑
-  #   - PR，且 `changes` 選到 viewer（改到任何一個不是文件的檔案），且 PR 的
-  #     head 是本 repo 的分支 -> 跑。fork 來的 PR 永遠不跑：這個 job 在持久的
-  #     self-hosted GPU host 上執行 PR 分支裡的 Dockerfile 與腳本
+  #   - merge_group，且 `changes` 選到 viewer（改到任何一個不是文件的檔案）
+  #     -> 跑（#109）
   #   - workflow_dispatch 勾了 run_tier_b 或帶了 publish_image_tag -> 跑
-  # 以前 PR 上從來不跑，#88 的錯誤因此一路 merge 進 main，之後每晚都紅了兩個
-  # 多月（#104）。`runs-on: [self-hosted, gpu]` because no hosted runner has
-  # NVENC.
+  # pull_request 上不跑（#142）。Tier B 接真的 Isaac Sim，依 org 規範屬於
+  # 第 4 層系統整合測試（ycpss91255-lab/.github#55 / #56）：外部依賴不穩、
+  # 佔用共用的 GPU，PR 上不跑，merge queue 跑，release 必須完成。main 只經過
+  # merge queue 合併，而 queue 裡那一筆一定跑 Tier B，畫面壞掉的變更進不了
+  # main（#88 一路 merge 進 main 的那種情況因此不會再發生，#104）；PR 上
+  # 再跑一次只是重複，還會遇到與 PR 內容無關的失敗（#120、#126）。
+  # `runs-on: [self-hosted, gpu]` because no hosted runner has NVENC.
   #
   # 條件的形狀受 check_release_gates.py 約束：頂層只能有 `||`，而且其中一個
   # 選項必須是單純的 tag 判斷，所以「tag 一律跑」不會被其他條件的 `&&` 吃掉。
@@ -594,19 +597,19 @@ jobs:
   # The other cost is that this gate now depends on HOSTED jobs: a checkout
   # flake in any of the three needs ends it non-success and SKIPS this job. On
   # a tag ref that is reported by release-blocked-report, which is report-only:
-  # nothing needs it, so it cannot wave anything through. On a PR or a push to
-  # main the run is red anyway (`gate` fails on a `changes` that did not
-  # succeed).
+  # nothing needs it, so it cannot wave anything through. In the merge queue or
+  # on a push to main the run is red anyway (`gate` fails on a `changes` that
+  # did not succeed).
   #
   # concurrency 依 ref 分組（#106）：`owv-tier-b-visual-e2e-<ref>`。以前所有
   # 執行共用一個 group，而 GitHub 會把 group 裡「還在等待中」的成員直接取消
-  # （`cancel-in-progress: false` 只保護正在跑的那一個）。PR 上也跑 Tier B 之
-  # 後，排隊的人會多很多，共用 group 會讓一個在等 GPU 的 tag 被後來的 PR 擠掉。
-  # 依 ref 分組之後，只有同一個 ref 的新執行會取代舊的等待中執行（同一個 PR
-  # 的新 push；tag 不會被推兩次），tag 不再被別人擠掉。GPU 的排隊交給 runner
-  # 本身：一個 runner 一次只跑一個 job，isaac 的 GPU job 也是這樣排。driver
-  # 的容器名稱與 port 都依執行個體隔離（見 tier_b_visual_e2e.sh），兩個 runner
-  # 同時跑也不會互相拆掉。
+  # （`cancel-in-progress: false` 只保護正在跑的那一個），共用 group 會讓一個
+  # 在等 GPU 的 tag 被後來的執行（merge queue 的一筆、push 到 main）擠掉。
+  # 依 ref 分組之後，只有同一個 ref 的新執行會取代舊的等待中執行（tag 不會
+  # 被推兩次），tag 不再被別人擠掉。GPU 的排隊交給 runner 本身：一個 runner
+  # 一次只跑一個 job，isaac 的 GPU job 也是這樣排。driver 的容器名稱與 port
+  # 都依執行個體隔離（見 tier_b_visual_e2e.sh），兩個 runner 同時跑也不會互相
+  # 拆掉。
   #
   # 被取消的 Tier B 仍然是 fail-closed：call-release skips on a non-success
   # need and publish-image requires `result == 'success'`, so nothing unsafe
@@ -625,9 +628,6 @@ jobs:
     if: >-
       github.event_name == 'push'
       || startsWith(github.ref, 'refs/tags/')
-      || (github.event_name == 'pull_request'
-          && needs.changes.outputs.viewer == 'true'
-          && github.event.pull_request.head.repo.full_name == github.repository)
       || (github.event_name == 'merge_group'
           && needs.changes.outputs.viewer == 'true')
       || (github.event_name == 'workflow_dispatch'
@@ -686,7 +686,7 @@ jobs:
       # failure and a multi-GB pull does not eat the acceptance step's budget.
       #
       # The reference comes FROM the driver rather than being repeated here:
-      # the producer is pinned by DIGEST (it runs with `--network=host --gpus
+      # the producer is pinned by DIGEST (it runs with `--gpus
       # all` on this persistent shared GPU host, and registry tags are mutable
       # -- see the driver's own note and the busybox pin above), and a second
       # copy of that digest in this file is a

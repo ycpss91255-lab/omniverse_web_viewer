@@ -60,7 +60,8 @@ _scope() {
   assert_output "viewer=true"
 }
 
-# why: 只改文件的 PR 不 build、不佔 GPU -- 文件的三種形式都要認得
+# why: 只改文件的 PR 不 build -- 文件的三種形式都要認得（Tier B 不在 PR 上
+# 跑，#142）
 @test "scope: a PR touching only docs selects nothing" {
   head="$(_pr_with README.md doc/test/TEST.md LICENSE)"
   run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
@@ -113,7 +114,8 @@ _scope() {
   assert_output "viewer=true"
 }
 
-# why: 拿不到 base / head 時判斷不出來，寧可多跑一次 GPU
+# why: 拿不到 base / head 時判斷不出來，寧可多 build 一次（Tier B 不在 PR
+# 上跑，#142）
 @test "scope: a PR with no base or head selects the viewer" {
   run _scope EVENT_NAME=pull_request
   assert_success
