@@ -154,10 +154,12 @@
 // `reconnecting` readout vanished ~0.5 s after the library's next attempt
 // emptied the element -- nothing on screen -- and came back five polls later,
 // when the stall was counted again from scratch (and its ceiling re-armed). A
-// counter that went back is media that went AWAY. So a reading below the
-// baseline only moves the baseline down to it, and what counts as a picture is
-// a reading above it -- which a new stream handed to the element produces one
-// frame later.
+// counter that went back is media that went AWAY -- but only while it is still
+// at 0. The counter restarts from 0 for whatever media the element is given
+// next, so a reading below the baseline that is past 0 has been decoded since
+// the reset: a new stream, playing. What counts as a picture is therefore a
+// reading above the baseline, or one above 0 after a reset; a reset still at 0
+// only moves the baseline down to it.
 
 // display:none toggle lives in index.html CSS (`#stream-status.hidden`).
 const HIDDEN_CLASS = 'hidden';
@@ -283,6 +285,21 @@ function readFrameProgress(el) {
 }
 
 /**
+ * Has frame progress moved on from `baseline` (#62, #113)? A reading above it
+ * has. So has a reading BELOW it that is past 0: the counter restarts from 0
+ * whenever the element's media changes, so such a reading was decoded after a
+ * reset -- a new stream that is playing. A reset still at 0 is the element
+ * having lost its media, and an unchanged reading is a frozen picture; neither
+ * is a frame.
+ * @param {number} progress
+ * @param {number} baseline
+ * @returns {boolean}
+ */
+function advancedPast(progress, baseline) {
+  return progress > baseline || (progress < baseline && progress > 0);
+}
+
+/**
  * @param {{textContent: string, classList: {toggle: Function, add: Function,
  *   remove: Function}} | null} statusEl  the #stream-status element
  * @param {{addEventListener: Function} | null} videoEl  the #remote-video element
@@ -389,14 +406,15 @@ export function createStatusController(statusEl, videoEl, logger = console, opti
   // differs between its two callers is only WHICH reading they measure against.
   // No baseline (the element cannot report progress) or an unchanged reading is
   // not evidence, which is what keeps a stream that never delivers a frame
-  // exactly where it is -- and nor is a reading BELOW it (#113): the counter
-  // went back because the element lost its media, not because a frame arrived.
+  // exactly where it is -- and nor is a reset that is still at 0 (#113): the
+  // counter went back because the element lost its media, not because a frame
+  // arrived. See advancedPast for the rule itself.
   function framesMovedSince(baseline) {
     if (baseline === null) {
       return false;
     }
     const progress = readFrameProgress(videoEl);
-    return progress !== null && progress > baseline;
+    return progress !== null && advancedPast(progress, baseline);
   }
 
   // Evidence allowed to reopen the terminal state (#73): progress past where it
@@ -416,10 +434,10 @@ export function createStatusController(statusEl, videoEl, logger = console, opti
   // accepted deliberately. A retry landing in the gap between two frames sees
   // nothing move and is let through -- the next sample withdraws what it wrote
   // (see sampleFrameProgress). And an element whose counter RESETS -- handed a
-  // new stream, or having its media torn out from under it -- reads as NOT
-  // moving (#113), so a claim is let through over it; the next sample
-  // re-baselines, and a new stream that is really playing withdraws the claim
-  // one poll later through the same path.
+  // new stream, or having its media torn out from under it -- reads as moving
+  // once the new media has decoded a frame, and as NOT moving while it is still
+  // at 0 (#113), so a claim is let through over an emptied element; the next
+  // sample re-baselines on the reset.
   function framesAdvancingNow() {
     return framesMovedSince(lastProgress);
   }
@@ -602,9 +620,9 @@ export function createStatusController(statusEl, videoEl, logger = console, opti
       // has moved. hide() re-checks it and un-latches on it; armWatchdog() then
       // re-baselines the ordinary stall watch on the stream that is now
       // running. A picture that stays frozen just keeps the watch going, and
-      // one whose counter went BACK (the element was emptied, #113) only moves
-      // the baseline: what reopens the latch is frames past that.
-      if (progress > terminalProgress) {
+      // an element emptied to 0 (#113) only moves the baseline: what reopens
+      // the latch is frames decoded after that.
+      if (advancedPast(progress, terminalProgress)) {
         hide();
         armWatchdog();
       } else {
@@ -613,13 +631,7 @@ export function createStatusController(statusEl, videoEl, logger = console, opti
       }
       return;
     }
-    if (progress < lastProgress) {
-      // The element lost its media (#113) -- the library empties it at every
-      // session-start attempt. Not a frame: the baseline moves down to the
-      // reset, and the sample counts as still, like any other without a frame.
-      lastProgress = progress;
-    }
-    if (progress > lastProgress) {
+    if (advancedPast(progress, lastProgress)) {
       lastProgress = progress;
       stillSamples = 0;
       // The picture moved, so whatever the readout says is out of date: a loss
@@ -630,10 +642,16 @@ export function createStatusController(statusEl, videoEl, logger = console, opti
       // not re-fire while frames simply keep arriving, which is exactly how a
       // spurious window used to survive all the way to a false verdict.
       hide();
-    } else if (!lossAnnounced) {
-      stillSamples += 1;
-      if (stillSamples >= stallSamples) {
-        stopped();
+    } else {
+      // Unchanged, or the element lost its media (#113) -- the library empties
+      // it at every session-start attempt. Not a frame either way: a reset
+      // only moves the baseline down to it, and the sample counts as still.
+      lastProgress = progress;
+      if (!lossAnnounced) {
+        stillSamples += 1;
+        if (stillSamples >= stallSamples) {
+          stopped();
+        }
       }
     }
     scheduleSample();
