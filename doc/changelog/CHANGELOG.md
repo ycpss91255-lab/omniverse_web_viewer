@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- CI：PR / merge queue 接上 base subtree 的 `check_commit_attribution.sh`，範圍內任一 commit 帶 AI 署名即失敗（owv#162）。`main.yaml` 新增 `commit-attribution` job（`fetch-depth: 0`，EVENT_NAME / BASE_SHA / HEAD_SHA 與 `changes` 相同）並列入 `gate.needs`，失敗會讓 `gate` 失敗。devel-test stage 取得該腳本（複製到 `/base-ci/`），並新增 `ci_commit_attribution.bats`：用真實暫存 git repo 驗證帶署名 trailer 的範圍會失敗並指名 sha，且 `main.yaml` 確實接線。
+- CI：PR / merge queue 接上 base subtree 的 `check_commit_attribution.sh`，範圍內任一 commit 帶 AI 署名即失敗（owv#162）。`main.yaml` 新增 `commit-attribution` job（`fetch-depth: 0`，EVENT_NAME / BASE_SHA / HEAD_SHA 與 `changes` 相同）並列入 `gate.needs`，失敗會讓 `gate` 失敗。devel-test stage 取得該腳本（複製到 `/base-ci/`），並新增 `ci_commit_attribution.bats`：用真實暫存 git repo 驗證無 AI 署名的範圍（含人工簽署 trailer）會通過、push 事件會通過並輸出通知，以及範圍內即使只有中間的 commit 帶 AI 署名也會失敗並指名該 sha，並確認 `main.yaml` 確實接線。
 
 ### Changed
 - Docs：README 與 embedded-site-demo README（四種語言）裡的操作指令改成 base 升級後的寫法：`just build` / `just run` 改為 `just docker build` / `just docker run`（含 `-t runtime`、`-t example`、`-t e2e-test`），embedded-site-demo 的三份翻譯把 `setup.conf` 改為 `setup.toml`；`script/ci/tier_b_visual_e2e.sh` 找不到 viewer image 時的提示也改成 `just docker build -t e2e-test`。舊名稱照著打會直接失敗（`just build` 已不存在，只剩 `docker` 等 namespace）。CHANGELOG 的歷史條目與註解中描述 0.3.0 當時量測的段落維持原樣（closes #114）。

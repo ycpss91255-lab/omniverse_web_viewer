@@ -280,13 +280,17 @@ CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`ch
 | `gate: an unknown result fails` | 新的狀態值不能被當成通過 |
 | `gate: unreadable or empty needs fail` | |
 
-## test/bats/smoke/devel-test/ci_commit_attribution.bats (2)
+## test/bats/smoke/devel-test/ci_commit_attribution.bats (6)
 
 PR / merge queue 的 commit 署名檢查（#162）。直接執行 base subtree 的 `check_commit_attribution.sh`，對象是真的暫存 git repo 與真的 commit range；腳本由 devel-test stage 複製到 `/base-ci/`。
 
 | Test | Description |
 |------|-------------|
 | `check_commit_attribution.sh: PR 範圍內有署名 trailer 的 commit 會失敗並指名 sha (#162)` | 核心情境：範圍內有帶署名 trailer 的 commit 必須非 0 並印出該 sha |
+| `check_commit_attribution.sh: PR 範圍內只有一筆一般 commit 時會通過 (#162)` | 一般 commit 應通過，回報檢查了一筆 commit，且不輸出錯誤 |
+| `check_commit_attribution.sh: PR 範圍內兩筆 commit 含人工簽署 trailer 時會通過 (#162)` | 兩筆 commit 中有一筆帶人工簽署 trailer 時應通過，回報兩筆且不輸出錯誤 |
+| `check_commit_attribution.sh: push 有署名 trailer 時會通過並輸出通知 (#162)` | push 範圍含 AI 署名時仍應通過並輸出通知 |
+| `check_commit_attribution.sh: PR 範圍中間的署名 trailer 會失敗並指名 sha (#162)` | HEAD 無 AI 署名時，仍須因範圍中間的 AI 署名而失敗並印出該筆 sha |
 | `main.yaml: commit-attribution job 接上 base 腳本並列入 gate.needs (#162)` | 解析 main.yaml：job 唯一 run 為 base 腳本、fetch-depth 為 0、env 與 `changes` 相同，且列入 `gate.needs` |
 
 ## test/bats/smoke/devel-test/release_gate_workflow.bats (194)

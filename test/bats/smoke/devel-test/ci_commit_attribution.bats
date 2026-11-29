@@ -46,6 +46,80 @@ _addr() { printf '%s@%s.%s' "noreply" "anthropic" "com"; }
   assert_output --partial "::error::commit ${_sha}"
 }
 
+# why: 確認沒有 trailer 的一般 commit 會通過，且成功摘要只計入範圍內的一筆 commit。
+@test "check_commit_attribution.sh: PR 範圍內只有一筆一般 commit 時會通過 (#162)" {
+  git -C "${REPO}" commit -q --allow-empty -m "feat: plain message"
+  local _head
+  _head="$(git -C "${REPO}" rev-parse HEAD)"
+
+  cd "${REPO}"
+  export EVENT_NAME=pull_request
+  export BASE_SHA="${BASE}"
+  export HEAD_SHA="${_head}"
+  run bash "${CHECK}"
+
+  assert_equal "${status}" 0
+  assert_output --partial "no AI attribution in 1 commit(s)"
+  refute_output --partial "::error::"
+}
+
+# why: 人工簽署 trailer 應通過，成功摘要應計入範圍內的兩筆 commit。
+@test "check_commit_attribution.sh: PR 範圍內兩筆 commit 含人工簽署 trailer 時會通過 (#162)" {
+  git -C "${REPO}" commit -q --allow-empty -m "feat: plain message"
+  git -C "${REPO}" commit -q --allow-empty \
+    -m "feat: signed off" -m "Signed-off-by: t <t@example.com>"
+  local _head
+  _head="$(git -C "${REPO}" rev-parse HEAD)"
+
+  cd "${REPO}"
+  export EVENT_NAME=pull_request
+  export BASE_SHA="${BASE}"
+  export HEAD_SHA="${_head}"
+  run bash "${CHECK}"
+
+  assert_equal "${status}" 0
+  refute_output --partial "::error::"
+  assert_output --partial "no AI attribution in 2 commit(s)"
+}
+
+# why: push 不執行 PR 範圍檢查，即使給定的範圍包含帶 AI 署名的 commit。
+@test "check_commit_attribution.sh: push 有署名 trailer 時會通過並輸出通知 (#162)" {
+  git -C "${REPO}" commit -q --allow-empty \
+    -m "$(printf 'feat: x\n\n%s: %s X <%s>' "$(_cab)" "$(_model)" "$(_addr)")"
+  local _head
+  _head="$(git -C "${REPO}" rev-parse HEAD)"
+
+  cd "${REPO}"
+  export EVENT_NAME=push
+  export BASE_SHA="${BASE}"
+  export HEAD_SHA="${_head}"
+  run bash "${CHECK}"
+
+  assert_equal "${status}" 0
+  assert_output --partial "::notice::"
+}
+
+# why: HEAD 沒有 AI 署名時，仍要走訪完整範圍並指名中間帶署名的 commit。
+@test "check_commit_attribution.sh: PR 範圍中間的署名 trailer 會失敗並指名 sha (#162)" {
+  git -C "${REPO}" commit -q --allow-empty -m "feat: before"
+  git -C "${REPO}" commit -q --allow-empty \
+    -m "$(printf 'feat: x\n\n%s: %s X <%s>' "$(_cab)" "$(_model)" "$(_addr)")"
+  local _sha
+  _sha="$(git -C "${REPO}" rev-parse HEAD)"
+  git -C "${REPO}" commit -q --allow-empty -m "feat: after"
+  local _head
+  _head="$(git -C "${REPO}" rev-parse HEAD)"
+
+  cd "${REPO}"
+  export EVENT_NAME=pull_request
+  export BASE_SHA="${BASE}"
+  export HEAD_SHA="${_head}"
+  run bash "${CHECK}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "::error::commit ${_sha}"
+}
+
 # why: 腳本能擋不代表 CI 有接上。這案例解析 main.yaml（不是 regex 掃文字），
 # 要求：有一個 job 的唯一 run 就是 base 腳本、checkout 為 fetch-depth: 0、
 # env 的三個變數運算式與 `changes` job 同一 step 逐字相同（期望值取自
