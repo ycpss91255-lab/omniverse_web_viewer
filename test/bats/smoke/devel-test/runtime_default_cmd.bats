@@ -113,7 +113,7 @@ _mutate_stage() {
 # the same way, which also proves the smoke runs it rather than the CMD
 # alone.
 @test "a broken runtime ENTRYPOINT fails" {
-  _mutate_stage runtime 's|^ENTRYPOINT \["/entrypoint.sh"\]|ENTRYPOINT ["/entrypoint-missing.sh"]|'
+  _mutate_stage runtime 's|^ENTRYPOINT \["/usr/local/lib/base/entrypoint.sh"\]|ENTRYPOINT ["/entrypoint-missing.sh"]|'
   run "${SMOKE}" "${MUTANT}"
   assert_failure 1
   # It failed because the broken ENTRYPOINT was executed and died, which is
