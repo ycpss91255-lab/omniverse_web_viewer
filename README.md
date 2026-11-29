@@ -34,10 +34,10 @@ The deployable stage is the lean `runtime` image (built dists + `serve` only, no
 
 ```bash
 # 1. Build (one-time)
-just build
+just docker build
 
 # 2. Run the lean runtime (default: 127.0.0.1:49100, serve on 5173)
-just run -t runtime -d
+just docker run -t runtime -d
 
 # 3. Open Chrome -> http://<host-ip>:5173
 #    stream-only (default): auto-connects into the full-screen stream, no click
@@ -84,7 +84,7 @@ Release candidates are published as well, since the rc is what gets verified bef
 
 Publishing happens **on a tag only** (plus a maintainer-only manual dispatch for a republish). A pull request or a `main` push publishes nothing. There is deliberately no `:latest`: pin a version, so a later release — or an rc — can never silently replace what you are running.
 
-The published image is the lean `runtime` stage, built for `linux/amd64` (the one platform CI builds and gates). For other architectures, build locally with `just build`.
+The published image is the lean `runtime` stage, built for `linux/amd64` (the one platform CI builds and gates). For other architectures, build locally with `just docker build`.
 
 ```bash
 docker run --rm -d --name owv \
@@ -156,7 +156,7 @@ The same job also runs on **every tag push**, and both the GitHub Release and th
 On a GPU host you can run the same acceptance locally:
 
 ```bash
-just build -t e2e-test               # viewer + browser in one image
+just docker build -t e2e-test        # viewer + browser in one image
 bash script/ci/tier_b_visual_e2e.sh  # boots the producer, drives the browser
 ```
 
