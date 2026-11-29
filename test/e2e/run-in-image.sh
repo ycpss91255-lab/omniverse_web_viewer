@@ -21,8 +21,13 @@
 # A non-zero Playwright exit fails the build (RUN propagates the exit code).
 #
 # The entrypoint itself backgrounds nothing; it exec's the CMD. We therefore run
-# `entrypoint.sh serve ...` in the background here and capture its PID to stop it.
+# `<entrypoint> serve ...` in the background here and capture its PID to stop it.
 set -euo pipefail
+
+# The image's ENTRYPOINT: base's orchestrator, which sources the repo bringup
+# at /entrypoint.sh and then exec's its arguments (#77). Running /entrypoint.sh
+# directly would render the bundle and return WITHOUT starting serve.
+ENTRYPOINT="/usr/local/lib/base/entrypoint.sh"
 
 E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -91,7 +96,7 @@ run_mode() {
     env_kv+=("MEDIA_PORT=${media_port}")
   fi
 
-  env "${env_kv[@]}" /entrypoint.sh \
+  env "${env_kv[@]}" "${ENTRYPOINT}" \
     serve -s "/app/${mode}/dist" -l "${serve_port}" >/tmp/serve-"${mode}".log 2>&1 &
   server_pid="$!"
 
