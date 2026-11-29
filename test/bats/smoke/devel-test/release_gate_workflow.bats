@@ -543,7 +543,8 @@ _sibling_workflow() {
 }
 
 # ---------------------------------------------------------------------------
-# #106（對齊 isaac#434）：沒有每晚排程，Tier B 依變更範圍在 PR 上跑。
+# #106（對齊 isaac#434）：沒有每晚排程，範圍判斷放在 `changes` job。
+# #142：Tier B 不在 PR 上跑（org 第 4 層規範 .github#55 / #56）。
 
 # why: `[no-schedule-or-trigger-path-filter]` -- 每晚跑的檢查沒有發揮作用：
 # Tier B 從 2026-09-06 起每晚都紅，兩個多月沒有人處理（#104）
@@ -568,22 +569,32 @@ _sibling_workflow() {
   assert_output --partial "on.push.paths-ignore"
 }
 
-# why: `[tier-b-pr-runs-only-on-own-branches]` -- Tier B 在持久的 self-hosted
-# GPU host 上執行 PR 分支裡的 Dockerfile 與腳本，fork 來的 PR 不能跑
-@test "gates: Tier B on a PR without the fork guard is caught" {
-  _mutate 's/^          \&\& github\.event\.pull_request\.head\.repo\.full_name == github\.repository)$/          )/'
+# why: `[tier-b-not-on-pull-request]` -- Tier B 接真的 Isaac Sim，屬於 org
+# 第 4 層系統整合測試，PR 上不跑（.github#55 / #56）；merge queue 已經擋住
+# main，PR 上那一次只是重複佔用 GPU（#142）
+@test "gates: Tier B running on pull_request is caught" {
+  _mutate "s/^      || (github\.event_name == 'merge_group'\$/      || (github.event_name == 'pull_request'\n          \&\& needs.changes.outputs.viewer == 'true')\n&/"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
-  assert_output --partial "[tier-b-pr-runs-only-on-own-branches]"
+  assert_output --partial "[tier-b-not-on-pull-request]"
 }
 
-# why: `[tier-b-pr-runs-by-scope]` -- 只改文件的 PR 不能佔用 GPU，選不選由
-# `changes` job 決定
-@test "gates: Tier B on a PR without the scope selection is caught" {
-  _mutate "/^          && needs\.changes\.outputs\.viewer == 'true'\$/d"
+# why: `[tier-b-not-on-pull-request]` -- 運算元前後對調、不帶其他條件的單純
+# 事件判斷也是同一件事
+@test "gates: Tier B on pull_request with the event test reversed is caught" {
+  _mutate "s/^      || (github\.event_name == 'merge_group'\$/      || 'pull_request' == github.event_name\n&/"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
-  assert_output --partial "[tier-b-pr-runs-by-scope]"
+  assert_output --partial "[tier-b-not-on-pull-request]"
+}
+
+# why: `[tier-b-not-on-pull-request]` -- 包在括號群組裡的 `||` 也是一個讓 PR
+# 跑 Tier B 的選項，不能因為不在最外層就看不見
+@test "gates: Tier B on pull_request nested inside a grouped alternative is caught" {
+  _mutate "s/^      || (github\.event_name == 'merge_group'\$/      || ((github.event_name == 'merge_group' || github.event_name == 'pull_request')/"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[tier-b-not-on-pull-request]"
 }
 
 # ---------------------------------------------------------------------------
@@ -615,10 +626,15 @@ _sibling_workflow() {
   assert_output --partial "holds the release invariant"
 }
 
-# why: 同一個判斷運算元前後對調是同一件事，不能被當成違規
-@test "gates: the PR guards with their operands reversed are accepted" {
-  _mutate 's/github\.event\.pull_request\.head\.repo\.full_name == github\.repository)$/github.repository == github.event.pull_request.head.repo.full_name)/' \
-    "s/^          && needs\.changes\.outputs\.viewer == 'true'\$/          \&\& 'true' == needs.changes.outputs.viewer/"
+# why: 排除 pull_request 的判斷不是讓 PR 跑的選項，兩種寫法（運算元前後
+# 對調）都不能被當成違規；和上面的失敗案例成對，接受不會擴大成全部放行
+@test "gates: a test that excludes pull_request is accepted" {
+  _mutate "s/^      || (github\.event_name == 'merge_group'\$/      || (github.event_name == 'merge_group' \&\& github.event_name != 'pull_request'/"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_success
+  assert_output --partial "holds the release invariant"
+
+  _mutate "s/^      || (github\.event_name == 'merge_group'\$/      || (github.event_name == 'merge_group' \&\& 'pull_request' != github.event_name/"
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
