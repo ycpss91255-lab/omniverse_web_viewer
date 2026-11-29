@@ -108,3 +108,58 @@ FAKE
     refute_output --partial "VRAM peak:"
   done
 }
+
+# why: the sampler is the part that spans the run (AC3). It must be exactly
+# `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 1` in
+# the background (not a shell polling loop), already running when
+# tbv_start_sampler returns, followed by one more one-shot sample taken by
+# tbv_stop_sampler (teardown is when the memory is released, so the peak must
+# not depend on the loop's last tick), and gone after stop (a leaked
+# `-l 1` child would hang the CI step). `--query-compute-apps` is never used.
+# The fake answers by call shape: the 1st one-shot query is the baseline
+# (1111), later one-shots are the final sample (2222), `-l 1` streams 5555.
+# Not run under `run`: the sampler pid lives in the library's shell globals.
+@test "tier_b_vram: sampler is nvidia-smi -l 1 in the background, stop takes a final sample and kills it" {
+  cat >"${TMP}/bin/nvidia-smi" <<FAKE
+#!/usr/bin/env bash
+echo "\$*" >>"${TMP}/argv.log"
+case "\$*" in
+  *-l\ 1*)
+    echo "\$\$" >"${TMP}/sampler.pid"
+    echo 5555
+    while true; do sleep 1; done
+    ;;
+  *memory.used*)
+    n=\$(cat "${TMP}/oneshot.count" 2>/dev/null || echo 0)
+    n=\$((n + 1))
+    echo "\${n}" >"${TMP}/oneshot.count"
+    if [ "\${n}" -eq 1 ]; then echo 1111; else echo 2222; fi
+    ;;
+  *) exit 1 ;;
+esac
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+
+  tbv_start_sampler "${TMP}/samples.txt" >/dev/null 2>&1 </dev/null
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    [ -s "${TMP}/sampler.pid" ] && break
+    sleep 0.5
+  done
+  [ -s "${TMP}/sampler.pid" ]
+  local pid
+  pid="$(cat "${TMP}/sampler.pid")"
+  kill -0 "${pid}"
+
+  tbv_stop_sampler >/dev/null 2>&1 </dev/null
+  ! kill -0 "${pid}" 2>/dev/null
+
+  run grep -c -x -- '--query-gpu=memory.used --format=csv,noheader,nounits -l 1' "${TMP}/argv.log"
+  assert_output "1"
+  run grep -c -- 'compute-apps' "${TMP}/argv.log"
+  assert_output "0"
+  run tail -n 1 "${TMP}/samples.txt"
+  assert_output "2222"
+  run grep -c -x 5555 "${TMP}/samples.txt"
+  assert_output "1"
+}

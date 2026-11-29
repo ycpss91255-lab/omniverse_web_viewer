@@ -34,11 +34,18 @@ tbv_parse_peak() {
   printf '%s\n' "${peak}"
 }
 
+# Sampler state, set by tbv_start_sampler and read by tbv_stop_sampler.
+TBV_SAMPLER_PID=""
+TBV_SAMPLE_FILE=""
+
 # tbv_start_sampler OUTFILE
-#   Takes the baseline with one one-shot memory.used query. When nvidia-smi is
-#   missing, fails or prints something that is not a number, warns and
-#   returns 0: measuring never decides the gate.
+#   Takes the baseline with one one-shot memory.used query, then starts
+#   `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 1` in
+#   the background, appending to OUTFILE. When nvidia-smi is missing, fails or
+#   prints something that is not a number, warns and returns 0 without a
+#   sampler: measuring never decides the gate.
 tbv_start_sampler() {
+  local outfile="${1:?tbv_start_sampler: output file required}"
   local out
   out="$(nvidia-smi --query-gpu=memory.used \
     --format=csv,noheader,nounits 2>/dev/null | head -n 1)" || out=""
@@ -50,12 +57,24 @@ tbv_start_sampler() {
       ;;
   esac
   printf '[tier-b] VRAM baseline: %s MiB\n' "${out}"
+  TBV_SAMPLE_FILE="${outfile}"
+  nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 1 \
+    >>"${outfile}" 2>/dev/null &
+  TBV_SAMPLER_PID=$!
   return 0
 }
 
 # tbv_stop_sampler
-#   Stops sampling. Always returns 0.
+#   Takes one final one-shot sample (teardown is when the memory is released,
+#   so the peak must not depend on the loop's last tick), then kills the
+#   background sampler and waits for it. Idempotent. Always returns 0.
 tbv_stop_sampler() {
+  [ -n "${TBV_SAMPLER_PID}" ] || return 0
+  nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits \
+    >>"${TBV_SAMPLE_FILE}" 2>/dev/null || true
+  kill "${TBV_SAMPLER_PID}" 2>/dev/null || true
+  wait "${TBV_SAMPLER_PID}" 2>/dev/null || true
+  TBV_SAMPLER_PID=""
   return 0
 }
 
