@@ -1,0 +1,29 @@
+# Python line-coverage gate for script/ci/*.py (#85).
+#
+# The bats specs exercise the CI scripts the way production does -- as
+# `python3 /ci/<script>.py` subprocesses, including `python3 -I -B` -- so
+# coverage is collected per subprocess: owv_coverage.pth (installed into the
+# devel-test interpreter's dist-packages) calls coverage.process_startup(),
+# which is a no-op unless COVERAGE_PROCESS_START points at this file.
+#
+# THE DENOMINATOR IS EVERY .py UNDER /ci. `source` (not `include`) makes
+# coverage also report a file that no test ever ran, at 0%, so a new script
+# without tests lowers the number instead of being invisible. Nothing is
+# omitted, and no pragma is honoured beyond coverage's built-in defaults.
+
+[run]
+source = /ci
+data_file = /tmp/owv-pycov/.coverage
+parallel = True
+# A python3 that never touches /ci (`python3 -c 'import yaml'` in the specs)
+# still starts coverage through the .pth hook; it must stay silent, because
+# several specs assert on exact stderr.
+disable_warnings =
+    no-data-collected
+    module-not-imported
+    module-not-measured
+
+[report]
+fail_under = 90
+show_missing = True
+precision = 1
