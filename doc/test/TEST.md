@@ -166,6 +166,23 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | `GITHUB_SHA appears in success message` | Commit hash propagated to stdout |
 | `step summary is written on success` | `GITHUB_STEP_SUMMARY` file written |
 
+## test/bats/smoke/devel-test/runtime_default_cmd.bats (10)
+
+`script/ci/runtime_default_cmd_smoke.sh` 的覆蓋（#115）。這支腳本把 `runtime` stage 的 `ENTRYPOINT` + `CMD` 從 Dockerfile 讀出來、照 Docker 的方式執行，要求 `SERVE_PORT` 回的頁面就是所選 app 的 `index.html`。`e2e-test` stage（FROM runtime）用真的 image ENV 跑它；這裡證明它分辨得出壞掉的啟動指令。每個壞掉的 Dockerfile 都是從真的 `/lint/Dockerfile` 在單一 stage 內 sed 一行衍生，並檢查確實有改到。
+
+| Test | Description |
+|------|-------------|
+| `the shipped runtime CMD serves the default app with no override` | 不覆寫任何值，預設 app 在預設 port 上被 serve |
+| `the shipped runtime CMD follows an operator-selected app and port` | 第二種合法寫法：`VIEWER_UI_MODE=usd-viewer` + 另一個 `SERVE_PORT` |
+| `a runtime CMD reading a misspelled port variable fails (#115)` | issue 的重現：`${SERVE_PORTX}`，serve 回 `ARG_MISSING_REQUIRED_LONGARG` |
+| `a runtime CMD listening on a port other than SERVE_PORT fails` | 程序活著但 `SERVE_PORT` 沒人回應 |
+| `a runtime CMD that ignores VIEWER_UI_MODE fails` | 寫死 app 路徑，只有比對 `index.html` 抓得到 |
+| `a broken runtime ENTRYPOINT fails` | ENTRYPOINT 也是啟動指令的一半 |
+| `a broken CMD in another stage does not change the runtime verdict` | 改壞 `devel` 的 CMD 不影響結果，證明讀的是 `runtime` stage |
+| `a Dockerfile with no runtime stage is a usage error` | 沒有 runtime stage 是 exit 2，不是通過 |
+| `a shell-form runtime CMD is refused rather than guessed at` | 只接受單行 exec form，其他 exit 2 |
+| `a SERVE_PORT that is already answering is refused, not passed` | port 已被佔用時 serve 會換 port，不能拿別人的 200 當通過 |
+
 ## test/bats/smoke/devel-test/verify_tier_b_attestation.bats (30)
 
 Refusal-branch coverage for `script/ci/verify_tier_b_attestation.py`, the Python verifier that re-checks attestation numbers and binds them to the commit and run being published. The script exits 0 only when the attestation file contains valid JSON with every required field, correct bindings, and threshold-passing numbers. Missing file, unreadable file, malformed JSON, a missing or non-numeric field, a degenerate frame, a commit or run mismatch -- every one exits 1.
