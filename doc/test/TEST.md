@@ -13,6 +13,88 @@
 
 Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: `test/<tool>/<category>/<stage>/` at the multi-tool repo level, where the leaf names the Dockerfile stage the specs are built to run in, so the specs a stage owns are exactly the ones its `COPY` names. Each npm package still carries its own single-tool `test/`, and `test/e2e/` stays flat (one tool, one category, three suites split by Playwright project rather than by directory; its runners resolve self-relatively).
 
+## 測試層級對照（org 五層，ISTQB CTFL v4.0.1 §2.2.1）
+
+依 org 的測試分級規範（ycpss91255-lab/.github#56，五層定義；#55，三階段；正式規範在 ycpss91255-lab/software_factory#59）把 owv 現有的每一個 test suite 歸到一層。規範允許用對照表，不強制搬目錄，所以目錄維持上面的 tool-first 配置，層級只記在這張表。本節只做歸類，不改變任何 suite 的內容或執行方式（#141）。
+
+### 五層的名稱與判準
+
+| # | `--level` | 中文 | ISTQB 原名 | owv 的判準 |
+|---|---|---|---|---|
+| 1 | `unit` | 元件測試（單元測試） | Component testing (unit testing) | 只載入一支腳本或一個模組，其餘一律替身：`connectStream` 的 `_lib` seam、PATH 上的 stub `docker`、測試自建的暫存 git repo、固定輸入 |
+| 2 | `integration` | 元件整合測試 | Component integration testing | 兩個以上自家產物一起用真的（entrypoint 與建好的 dist、checker 與真的 `main.yaml`、README 與 `setup.toml`），但沒有把產品整個啟動起來 |
+| 3 | `e2e` | 系統測試 | System testing | 啟動建好的映像、照產品的方式 serve，對整個產品斷言；外部系統可以模擬（不存在的 signaling host、瀏覽器內的 WebRTC loopback），不依賴任何外部服務的即時狀態 |
+| 4 | `external` | 系統整合測試 | System integration testing | 接真的外部系統：真的 Kit producer（NVIDIA 的 Isaac Sim 映像）、真的 GPU runner |
+| 5 | `acceptance` | 驗收測試 | Acceptance testing | 使用者能不能用：維護者在真的 GPU 主機上開瀏覽器看到串流畫面。結果只代表那一臺機器 |
+
+**第 3、4 層的分界是外部依賴**（.github#56「界線說明」）：外部可以模擬就是第 3 層；只要接真的外部系統就是第 4 層。所以同樣是 Playwright，`config-dial` / `status-loopback` 在第 3 層，`tier-b-visual` 在第 4 層。靜態檢查（lint、byte-compile）與門檻（coverage）不是測試層級，另列一列。
+
+### 每個 suite 的層級
+
+| Suite | 層級 | 判斷依據 |
+|---|---|---|
+| `packages/stream-core/test/`（`node --test`） | 1 `unit` | NVIDIA streaming library 經 `_lib` seam 換成替身，registry-free；`manifest.test.js` 只讀 `package.json` |
+| `apps/stream-only/test/`（`node --test`） | 1 `unit` | `resolveTarget`、`streamStatus` 的輸入（target、frame 事件、library 回呼）由測試注入，不載入 NVIDIA streaming library、不需要 Vite；`manifest.test.js` 只讀兩個 manifest 比對 major |
+| `examples/embedded-site-demo/test/`（`node --test`，經 `example_demo.bats` 在映像內執行） | 1 `unit` | 只測 example 自己的 `resolveTarget` |
+| `derive_image_tag.bats` | 1 `unit` | 單一腳本 `derive_image_tag.sh`，輸入是 ref 表 |
+| `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
+| `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分；stage / camera / streaming 留給第 4 層 |
+| `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
+| `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
+| `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
+| `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
+| `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 `VIEWER_UI_MODE` 選擇；不 serve、不開瀏覽器，所以不是第 3 層 |
+| `readme_operator_claims.bats` | 2 `integration` | 四語 README 寫給使用者的設定範例，與 `setup.toml`、`setup.sh` 收集的文法之間的介面 |
+| `release_gate_workflow.bats` | 2 `integration` | `check_release_gates.py` 讀真的 `.github/workflows/main.yaml`，並對它的變體斷言；checker 與 workflow 兩個自家產物一起用真的。workflow 本身不被執行 |
+| base 提供的 specs（`.base/dist/test/bats/smoke/{shared,devel-test}/`：`entrypoint.bats`、`reproducibility.bats`、`display_env.bats`、`script_help.bats`） | 依 base 的分類 | base 擁有，與 owv 的 specs 在同一次 `bats /smoke_test/` 執行；層級由 base 的對照決定（base ADR-18 只採四層，見 software_factory#59 第 7 點），owv 不另行歸類 |
+| `runtime-test` stage（serve 兩個 dist + curl 200，加兩個 posture guard） | 3 `e2e` | 對要出貨的 `runtime` 映像本身斷言：serve 起得來、沒有 passwordless root、沒有 toolchain |
+| `config-dial.spec.ts`（Playwright，`e2e-test` stage） | 3 `e2e` | 映像內用正式 entrypoint render 後 serve 真的 dist，headless Chromium 對整個 app 斷言；signaling 是不存在的測試 host（`10.20.30.40:49177`），外部系統是模擬的 |
+| `status-loopback.spec.ts`（Playwright，`e2e-test` stage） | 3 `e2e` | 同上；media 來自瀏覽器內的 WebRTC loopback（canvas `captureStream()`），沒有 GPU / Isaac / Kit |
+| `tier-b-visual.spec.ts`（Tier B，`tier-b-visual-e2e` job） | 4 `external` | 接真的外部系統：NVIDIA 的 `nvcr.io/nvidia/isaac-sim` 映像（digest 釘住）在 self-hosted GPU runner 上當 producer，斷言真的畫面不是黑的 |
+| 人工 GPU 驗收 | 5 `acceptance` | 維護者在真的 GPU 主機上開瀏覽器確認：`stream-only` 開機直接進 stream、不用點、有畫面；`usd-viewer` landing 出得來、點進去有畫面。不在 CI 裡 |
+| 靜態檢查：ShellCheck（`devel-test`：`/lint/`、`/ci/*.sh`）、Hadolint（`devel-test`：`Dockerfile`）、eslint（`stream-only-build`：`stream-only`；`example` stage：`embedded-site-demo`）、`check_release_gates.py` 的 byte-compile（`release_gate_workflow.bats`） | 靜態檢查 | 不執行受測程式 |
+| coverage 門檻 | 門檻（目前沒有） | owv 現在沒有任何 coverage 門檻；#85 追蹤 JS 與 Python 90% 門檻，預定放在 `devel-test` stage 或 CI workflow |
+
+### 每一層在哪些階段執行（`main.yaml` 現況）
+
+`call-docker-build`（base 的 `build-worker.yaml`）build `devel-test`、`devel`、`runtime-test`、`runtime` 與 `extra_stages: e2e-test`，第 1–3 層與靜態檢查都是這些 stage 的 `RUN`，所以跟著同一個 job 執行。它依 `changes` job（`script/ci/changed_scope.py`）的 `viewer` 決定要不要跑：PR 與 merge queue 只要改到任何一個不是文件的檔案（`*.md`、`doc/`、`LICENSE` 以外）就跑；push 到 main、tag、手動 dispatch 一律跑。
+
+| 層級 | PR | merge queue（`merge_group`） | push 到 main | tag（`v*.*.*`、`-rcN`） |
+|---|---|---|---|---|
+| 靜態檢查 | 非文件變更時全部 | 非文件變更時全部 | 全部 | 全部 |
+| 1 `unit` | 非文件變更時全部 | 非文件變更時全部 | 全部 | 全部 |
+| 2 `integration` | 非文件變更時全部 | 非文件變更時全部 | 全部 | 全部 |
+| 3 `e2e` | 非文件變更時全部 | 非文件變更時全部 | 全部 | 全部 |
+| 4 `external`（Tier B） | 同 repo branch 的非文件變更 | 非文件變更 | 一律 | 一律，且是 `call-release` 與 `publish-image` 的硬性 `needs`（`require-picture-evidence` 再驗 attestation） |
+| 5 `acceptance` | 不跑 | 不跑 | 不跑 | 不在 CI；維護者在正式版 `vX.Y.Z` 前確認 |
+
+- 選擇的單位是整個 build，不是個別 suite：只要不是純文件變更，第 1–3 層就全量跑，沒有「只跑受影響的測試」。
+- merge queue 只等 `gate` 一個 check（`script/ci/gate_result.py`，#109）。
+- 手動 dispatch 跑第 1–3 層；第 4 層只在勾選 `run_tier_b` 或填了 `publish_image_tag` 時跑。
+- **即將改變**：#142 會讓 Tier B 不在 PR 上跑，只在 merge queue、push 到 main、tag、手動 dispatch 跑（第 4 層 PR 欄變成「不跑」）。#136 追蹤第 3 層缺少的「照部署方式啟動」：用 compose 起 `runtime` service（`env_file`、`init`、`restart` 等）目前沒有任何測試執行。
+
+### 指令對應
+
+| 指令 | 涵蓋 |
+|---|---|
+| `just docker build test` | build `devel-test` 目標，連帶 build `stream-only-build` 與 `usd-viewer-build`：靜態檢查（ShellCheck、Hadolint、`stream-only` 的 eslint）、第 1 層（stream-core、stream-only 的 `node --test`，全部 bats 第 1 層檔案，含 example 的 `node --test`）、第 2 層（bats 第 2 層檔案），以及 base 的 specs。**不含** `runtime-test`（第 3 層的 serve smoke 與 posture guard）與 `example` stage（example 的 eslint 與完整 build） |
+| `just docker build e2e-test` | build `e2e-test` 目標（`FROM runtime`，連帶 build `stream-only-build` 與 `usd-viewer-build`，所以包含其中的第 1 層 node 測試與 eslint）：第 3 層的 `config-dial` 與 `status-loopback`。**不含** bats 與 `runtime-test` |
+| （本機沒有） | `runtime-test`（第 3 層的 serve smoke 與兩個 posture guard）目前只在 CI 跑：`compose.yaml` 由 base 的 `setup.sh` 產生，沒有 `runtime-test` service（#136「另一項」） |
+| `script/ci/tier_b_visual_e2e.sh`（只在 CI 的 self-hosted GPU runner） | 第 4 層。不在本機跑：GPU 是共用的 CI runner |
+| 無 | 第 5 層是人工驗收 |
+
+org 統一介面 `test --changed` / `test --all` / `test --level <unit|integration|e2e|external|acceptance>`（.github#60）owv 尚未實作；要等 software_factory#59 的參考實作出來再對齊，到時以本節的層級作為 `--level` 的對應。
+
+### 與規範不一致的地方
+
+| 規範（.github#55、#56、software_factory#59） | owv 現況 | 理由 |
+|---|---|---|
+| PR 只跑受變更影響的第 1–3 層 | 非文件變更就全量跑 | 第 1–3 層全部是 Docker build 裡的 `RUN`，選擇單位是整個 build；目前沒有依 suite 選擇的函式，也就沒有本機與 CI 共用的 `test --changed`；等 software_factory#59 的參考實作再對齊 |
+| mutation、全量 coverage 門檻在 PR 上只對變更的程式碼 | 沒有 mutation；coverage 門檻還不存在。#85 預定把門檻放在 `devel-test` stage，那裡每個 PR 都跑全量 | #85 的驗收條件只寫門檻放在 `devel-test` stage 或 CI workflow、失敗擋 build，沒有依 diff 選擇；放在 build stage 時本機 `just docker build test` 與 CI 得到同一個結果。是否改成 PR 只檢查變更的程式碼，待 #85 實作時決定 |
+| 第 4 層不在 PR 上跑 | 同 repo branch 的非文件 PR 會跑 Tier B | 由 #106 照 isaac#434 加入；#142 已決定拿掉（owner 2026-11-29） |
+| 第 5 層「無法在 CI 跑的實機／GPU 驗收須有紀錄，否則不發布」 | 人工驗收沒有 CI 可檢查的紀錄；CI 只強制第 4 層的 attestation（`require-picture-evidence`） | 由正式版 `vX.Y.Z` 必須經 owner 明確同意的流程把關；紀錄方式尚未定 |
+| 靜態檢查涵蓋所有自家程式碼 | `packages/stream-core` 有 `lint` script，但沒有任何 stage 執行它；`example` stage（example 的 eslint）不在 CI 與 `just docker build test` 的路徑上 | 現況記錄，尚未處理 |
+
 <!-- generated: catalogue sections -->
 
 ## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (56)
