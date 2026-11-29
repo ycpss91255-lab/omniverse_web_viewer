@@ -119,6 +119,15 @@ _write_docker_stub() {
     '    echo "${status} ${restarts}"' \
     '    ;;' \
     '  exec)' \
+    '    case " $* " in' \
+    '      *" bash -s "*)' \
+    '        # serve_parentage 探針：記下 stdin 收到的內容與參數，狀態碼由 case 指定。' \
+    '        cat > "${state}/probe.stdin"' \
+    '        printf "%s\n" "$*" > "${state}/probe.argv"' \
+    '        echo "${STUB_PROBE_MSG:-}" >&2' \
+    '        exit "${STUB_PROBE_RC:-0}"' \
+    '        ;;' \
+    '    esac' \
     '    shift' \
     '    case "${1:-}" in' \
     '      printenv)' \
@@ -390,6 +399,23 @@ _assert_torn_down() {
   assert_failure 1
   assert_output --partial "SERVE_PORT"
   assert_output --partial "image default"
+  _assert_torn_down
+}
+
+# ------------------------------------------------------- serve 的父行程 --
+
+# why: serve 必須是 init 的直接子行程（owv#136）。腳本要把 serve_parentage.sh
+# 原樣從 stdin 餵進容器（docker exec -i ... bash -s -- <SERVE_PORT>），探針
+# 回非 0 時整個 smoke 要失敗並帶出探針的訊息；預期的 stdin 內容與 port 用
+# repo 的檔案與 setup 覆寫的字面值 5199，不從腳本抄。
+@test "runtime-boot: a failing serve_parentage probe fails the run and gets the repo script on stdin" {
+  _smoke STUB_PROBE_RC=1 STUB_PROBE_MSG="listener pid=42 PPid=7 parent comm=sh"
+  assert_failure 1
+  assert_output --partial "PPid=7"
+  run cmp "${STUB_STATE}/probe.stdin" /ci/serve_parentage.sh
+  assert_success
+  run grep -F -- "bash -s -- 5199" "${STUB_STATE}/probe.argv"
+  assert_success
   _assert_torn_down
 }
 

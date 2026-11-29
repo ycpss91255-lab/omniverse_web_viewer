@@ -435,6 +435,13 @@ if (( ${#mismatch[@]} > 0 )); then
   fail "the container's environment differs from setup.toml [environment] (a .env.local override on this machine also shows up here)"
 fi
 
+# ------------------------------------------- serve 是 init 的直接子行程 --
+# 掉了 exec 時中間會多一層 shell，HTTP 照樣回 200，只有行程樹看得出來（owv#136）。
+log "parentage: serve must be a direct child of the init on port ${address##*:}"
+probe_out="$(docker exec -i "${cid}" bash -s -- "${address##*:}" \
+  < "$(dirname "${BASH_SOURCE[0]}")/serve_parentage.sh" 2>&1)" \
+  || fail "serve is not a direct child of the init: ${probe_out}"
+
 # ------------------------------------------------------------ SIGTERM --
 log "SIGTERM: container must exit within ${stop_timeout_s}s"
 docker kill --signal TERM "${cid}" >/dev/null \
