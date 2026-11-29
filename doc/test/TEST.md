@@ -455,7 +455,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 
 - 出貨的 `/entrypoint.sh` 有 exec：serve 的父行程就是 init。
 
-## test/bats/smoke/devel-test/runtime_boot_smoke.bats (22)
+## test/bats/smoke/devel-test/runtime_boot_smoke.bats (23)
 
 `script/ci/runtime_boot_smoke.sh` 的判斷（#136，ycpss91255-lab/.github#56 第 3 層「系統測試」，做法對齊 isaac#461）。那支腳本照部署方式啟動 runtime：將出貨的 `setup.toml` 的 `[environment]` 暫時換成非 image 預設值 -> `setup.sh apply` -> `build.sh -t runtime` -> `run.sh -t runtime -d`（compose 的 `runtime` service，帶 `env_file`、`init`、`network_mode`、`restart: unless-stopped`），用這次專屬的 compose project 與 image 名稱，然後要求容器在等待期間每次都是 `running` 且 `RestartCount == 0`、`SERVE_PORT` 回 `VIEWER_UI_MODE` 選的 app 的 `index.html`、容器內每個鍵的值等於 `setup.toml` 的 `[environment]`、`SIGTERM` 後在時限內結束，最後一律收掉並還原 `setup.toml` 與 `.env.generated`。真的跑一次在 CI 的 `runtime-boot` job；這裡用假的 `docker` / `curl` 與假的 base wrapper 只測判斷。假的 docker 不讀 `setup.toml`，容器的值與 serve 的頁面由各個 case 另外指定，腳本要自己讀出預期值再比。
 
@@ -478,6 +478,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `a container value differing from setup.toml fails` | 說出是哪個鍵、兩邊各是什麼值 |
 | `a key missing from the container fails` | `setup.toml` 有、容器裡沒有 |
 | `a container left on the image defaults fails against the non-default values` | 容器仍使用 image ENV 預設值時，比對會失敗並列出差異 |
+| `an override equal to an image default is refused` | 覆寫值等於 built image 的 `Config.Env` 預設值時拒絕執行並指出鍵，否則比對分不出 `env_file` 有沒有生效 |
 | `a container that ignores SIGTERM fails` | 送 `docker kill --signal TERM` 後時限內沒結束 |
 | `an [environment] value that is not a TOML string is refused` | 讀不懂就拒絕，不猜 |
 | `a setup.toml with no env_N entries is refused` | 沒有東西可比，不能當成一致 |

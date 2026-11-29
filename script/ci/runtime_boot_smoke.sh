@@ -337,6 +337,19 @@ started=true
 ( cd "${repo_root}" && ./script/build.sh -t "${SERVICE}" ) \
   || fail "./script/build.sh -t ${SERVICE} exited $?"
 
+# 覆寫值若等於 image 的預設值，env_file 有沒有生效就分不出來（owv#136），
+# 所以拒絕執行並指出是哪個鍵。
+image_env="$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${image_ref}" 2>/dev/null)" \
+  || fail "cannot read Config.Env of image ${image_ref}"
+while IFS= read -r kv; do
+  [[ "${kv}" == *=* ]] || continue
+  name="${kv%%=*}"
+  [[ -n "${expected[${name}]+x}" ]] || continue
+  if [[ "${kv#*=}" == "${expected[${name}]}" ]]; then
+    fail "${name}: the override '${expected[${name}]}' equals the image default; the comparison could not tell setup.toml from the image"
+  fi
+done <<< "${image_env}"
+
 if [[ -n "${serve_port}" ]]; then
   address="$(serve_address "${serve_port}")" \
     || fail "SERVE_PORT='${serve_port}' in setup.toml is not a port or tcp://<host>:<port>"

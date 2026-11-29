@@ -129,6 +129,17 @@ _write_docker_stub() {
     '      *) exit 2 ;;' \
     '    esac' \
     '    ;;' \
+    '  image)' \
+    '    # docker image inspect：image 的 Config.Env 由 STUB_IMAGE_ENV（空白分隔）給，' \
+    '    # 指定 json 格式就回 JSON 陣列，其餘一行一個 KEY=VALUE。' \
+    '    if [ "$*" != "${*#*json}" ]; then' \
+    '      printf "["; sep=""' \
+    '      for kv in ${STUB_IMAGE_ENV:-}; do printf "%s\"%s\"" "${sep}" "${kv}"; sep=","; done' \
+    '      printf "]\n"' \
+    '    else' \
+    '      for kv in ${STUB_IMAGE_ENV:-}; do printf "%s\n" "${kv}"; done' \
+    '    fi' \
+    '    ;;' \
     '  kill) : > "${state}/killed" ;;' \
     '  compose | rm) : > "${state}/removed" ;;' \
     '  *) : ;;' \
@@ -368,6 +379,17 @@ _assert_torn_down() {
   assert_output --partial "SIGNALING_PORT: setup.toml has '49123', the container has '49100'"
   assert_output --partial "SERVE_PORT: setup.toml has '5199', the container has '5173'"
   assert_output --partial "VIEWER_UI_MODE: setup.toml has 'usd-viewer', the container has 'stream-only'"
+  _assert_torn_down
+}
+
+# why: 覆寫值若剛好等於 image 的預設值，比對就分不出 env_file 有沒有生效
+# （owv#136）。腳本要讀 built image 的 Config.Env，發現某個覆寫值和預設相同就
+# 拒絕執行，並說出是哪個鍵；預設值用字面值給，不從腳本抄。
+@test "runtime-boot: an override equal to an image default is refused" {
+  _smoke STUB_IMAGE_ENV="SERVE_PORT=5199 LANG=en_US.UTF-8"
+  assert_failure 1
+  assert_output --partial "SERVE_PORT"
+  assert_output --partial "image default"
   _assert_torn_down
 }
 
