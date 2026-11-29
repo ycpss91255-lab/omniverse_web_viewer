@@ -91,14 +91,14 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 
 ## test/bats/smoke/devel-test/readme_operator_claims.bats (4)
 
-The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. Not a doc-sync tool and not a spell check: the four READMEs each told the user to write `SIGNALING_SERVER = <host-ip>` under `[environment]` in `config/docker/setup.conf`, and the grammar is `env_N = KEY=VALUE` -- base's `setup.sh` collects only keys beginning `env_`, and one that does not is dropped with no warning and exit 0. Reproduced on a scratch copy before this spec was written: with the README's form `./script/setup.sh apply` exits 0 with zero warnings and the generated `compose.yaml` contains no `SIGNALING_SERVER` at all; with the `env_N` form it carries it. An operator following the primary override instruction got a viewer dialling `127.0.0.1`, HTTP 200, and no picture -- indistinguishable from a broken producer. It shipped for four versions because nothing in this repo reads a README. The `devel-test` stage `COPY`s the four READMEs and `setup.conf` to `/doc/`, below the lint RUNs for the same layer-invalidation reason the workflow COPY gives.
+The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. Not a doc-sync tool and not a spell check: the four READMEs each told the user to write `SIGNALING_SERVER = <host-ip>` under `[environment]` in `setup.toml`, and the grammar is `env_N = KEY=VALUE` -- base's `setup.sh` collects only keys beginning `env_`, and one that does not is dropped with no warning and exit 0. Reproduced on a scratch copy before this spec was written: with the README's form `./script/setup.sh apply` exits 0 with zero warnings and the generated `compose.yaml` contains no `SIGNALING_SERVER` at all; with the `env_N` form it carries it. An operator following the primary override instruction got a viewer dialling `127.0.0.1`, HTTP 200, and no picture -- indistinguishable from a broken producer. It shipped for four versions because nothing in this repo reads a README. The `devel-test` stage `COPY`s the four READMEs and `setup.toml` to `/doc/`, below the lint RUNs for the same layer-invalidation reason the workflow COPY gives.
 
 | Test | Description |
 |------|-------------|
-| `readme: the docs and setup.conf are both in the image` | The spec is worthless if its inputs are missing |
+| `readme: the docs and setup.toml are both in the image` | The spec is worthless if its inputs are missing |
 | `readme: the [environment] example uses the grammar setup.sh collects` | Every key in the fenced `[environment]` example must be `env_N`; asserts the block was non-empty, so an example that disappears is not a silent pass |
-| `readme: every variable the example names exists in setup.conf` | The README cannot name a variable the shipped `setup.conf` does not set |
-| `readme: setup.conf's own [environment] keys are all env_N` | The other direction: the file the README points at must itself hold the grammar |
+| `readme: every variable the example names exists in setup.toml` | The README cannot name a variable the shipped `setup.toml` does not set |
+| `readme: setup.toml's own [environment] keys are all env_N` | The other direction: the file the README points at must itself hold the grammar |
 
 ## test/bats/smoke/devel-test/derive_image_tag.bats (15)
 
@@ -122,7 +122,7 @@ Guards `script/ci/derive_image_tag.sh`, which decides the GHCR image tag for the
 | `a truncated version tag is refused` | `v0.3` is not MAJOR.MINOR.PATCH |
 | `a dispatch input that is not a version is refused` | Same validation on the escape-hatch path |
 
-## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (11)
+## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (20)
 
 Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. Its header says `Exit 0 = a real browser saw a real, non-black frame`, and the workflow's picture gate believes exactly that -- so exiting 0 without having asserted a picture is the one failure this script may never have. It could: `cleanup()` took `local rc=$?` and ended `exit "${rc}"` while trapped on `EXIT INT TERM`, and on a signal path `$?` is the last COMPLETED command (the boot-wait `sleep 5`, i.e. 0). No GPU, Kit or docker daemon is involved -- a stub `docker` on `PATH` answers just enough for the driver to reach its boot-wait loop and stay there, which is the state under test. The script is copied into the image at `/ci/`.
 
@@ -132,6 +132,15 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `SIGTERM exits non-zero, so a killed run cannot claim a picture` | A GitHub step timeout / job cancellation must not be readable as a verified picture (143) |
 | `SIGINT exits non-zero, so a killed run cannot claim a picture` | Same for an interrupt (130) |
 | `teardown runs exactly once on a signal path` | The signal handler and the EXIT handler used to be the same function, so its own `exit` re-entered it and `producer.log` was written twice |
+| `with no python3 on the host, a matching attestation is verified` | The GPU runner host has no python3; a real, matching attestation must still be verified there, inside a container, and exit 0 |
+| `with no python3 on the host, a different commit is still rejected` | Moving the verifier into a container must not open the gate: a commit that is not this run's is still refused with no host python3 |
+| `with no python3 on the host, a different run is still rejected` | Same for a run that is not this run -- asserted on the verifier's own refusal, since a run that never verified also exits non-zero |
+| `with no python3 on the host, a black frame is still rejected` | Same for a degenerate (black) frame, asserted on the verifier's refusal |
+| `with no python3 on the host, an unparseable attestation is rejected` | Same for an attestation that is not JSON at all, asserted on the verifier's refusal |
+| `a verifier image that cannot be pulled is a failure, not a pass` | The verifier image cannot be pulled (registry down, no network): nothing verified the picture, so the driver must exit non-zero |
+| `verifier output with an extra line is not a frame summary` | The summary is what publish-image is handed; a verifier container that exits 0 having printed more than the one summary line must not be read as a picture |
+| `verifier output that is not the summary shape is refused` | Same for a verifier container that exits 0 printing something that is not the summary shape at all |
+| `the verifier runs offline in a digest-pinned image with the commit and run passed in` | The verifier container is what decides the gate, so it must be the image the driver names (pinned by digest: GHCR/Hub tags are mutable), run offline, and handed the commit and run it binds the attestation to -- an unset GITHUB_SHA reads as "not applicable" to the verifier, so a missing `-e` would silently disable the commit check |
 
 ## test/bats/smoke/devel-test/require_attestation.bats (17)
 
@@ -426,7 +435,7 @@ Its own project because the loopback needs two Chromium switches (`--disable-fea
 
 ### `tier-b-visual.spec.ts` (1) -- project `chromium-tier-b`
 
-Tier B visual acceptance (#48): the gate that finally proves there is actually a picture, so a human never has to look at the browser again. The media comes from `ghcr.io/ycpss91255-docker/isaac-stream-source` pinned by DIGEST (`@sha256:cb765323...`, the current `:0.0.2` index digest; GHCR tags are mutable and that container runs as root with `--network=host --ipc=host --gpus all` on the persistent GPU runner, so the pin lives in `script/ci/tier_b_visual_e2e.sh` and moves only by a deliberate edit) (isaac#223 / isaac PR #243) -- a pinned Kit streaming experience rendering a deterministic scene (DomeLight + DistantLight over a 12x12 procedurally built checkerboard floor, fixed camera, RTX auto-exposure disabled) chosen precisely so a connecting browser always gets a non-black frame. A black frame here is a real failure, not scene luck.
+Tier B visual acceptance (#48): the gate that finally proves there is actually a picture, so a human never has to look at the browser again. The media comes from `ghcr.io/ycpss91255-lab/isaac-stream-source` pinned by DIGEST (`@sha256:cb765323...`, the current `:0.0.2` index digest; GHCR tags are mutable and that container runs as root with `--network=host --ipc=host --gpus all` on the persistent GPU runner, so the pin lives in `script/ci/tier_b_visual_e2e.sh` and moves only by a deliberate edit) (isaac#223 / isaac PR #243) -- a pinned Kit streaming experience rendering a deterministic scene (DomeLight + DistantLight over a 12x12 procedurally built checkerboard floor, fixed camera, RTX auto-exposure disabled) chosen precisely so a connecting browser always gets a non-black frame. A black frame here is a real failure, not scene luck.
 
 ONE test that owns ONE session, asserting five properties of it in order. It wraps `window.RTCPeerConnection` via `addInitScript` to observe the connection the streaming library owns and exposes nothing of.
 

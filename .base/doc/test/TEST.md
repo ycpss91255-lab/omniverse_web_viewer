@@ -1,1496 +1,623 @@
 # TEST.md
 
-Template self-tests: **1465 tests** total (1391 unit + 74 integration).
-
-> Counted scope is the `make -f Makefile.ci test` self-test suite —
-> what runs in the `Self Test` CI job. The 36 shared smoke tests under
-> `test/smoke/` are a separate suite that runs at Dockerfile `test`-stage
-> build time (via `./build.sh test`) inside both this repo and every
-> downstream repo, and are documented in [Smoke Tests](#smoke-tests)
-> below. They are **not** included in the 1080 figure because they are
-> build-time assertions, not self-tests.
-
-## Test Files
-
-### test/unit/lib_spec.bats (43)
-
-| Test | Description |
-|------|-------------|
-| `_lib.sh sets _LANG to 'en' when LANG is unset` | Default language |
-| `_lib.sh sets _LANG to 'zh-TW' for zh_TW.UTF-8` | Traditional Chinese |
-| `_lib.sh sets _LANG to 'zh-CN' for zh_CN.UTF-8` | Simplified Chinese |
-| `_lib.sh sets _LANG to 'zh-CN' for zh_SG (Singapore)` | Singapore variant |
-| `_lib.sh sets _LANG to 'ja' for ja_JP.UTF-8` | Japanese |
-| `_lib.sh honors SETUP_LANG override` | Env override |
-| `_lib.sh is idempotent when sourced twice` | Double-source guard |
-| `_load_env exports variables from a .env file` | Env loader works |
-| `_load_env errors when no path is given` | Required arg check |
-| `_compute_project_name with empty instance produces clean PROJECT_NAME` | Default instance |
-| `_compute_project_name with named instance suffixes both` | Named instance |
-| `_compute_project_name exports INSTANCE_SUFFIX so child processes see it` | Export propagation |
-| `_compose with DRY_RUN=true prints command instead of running` | DRY_RUN path |
-| `_compose without DRY_RUN tries to invoke docker compose (sanity)` | Real-call branch |
-| `_compose_project pre-fills -p / -f / --env-file from PROJECT_NAME and FILE_PATH` | Project wrapper |
-| `_sanitize_lang accepts en / zh-TW / zh-CN / ja unchanged` | Lang validator pass-through |
-| `_sanitize_lang warns and falls back to 'en' for unsupported values` | Unknown lang fallback |
-| `_sanitize_lang warns for the old bare 'zh' code (post zh→zh-TW rename)` | Legacy lang rejection |
-| `_dump_conf_section extracts keys from the named section` | INI section dump |
-| `_dump_conf_section stops at the next section header` | Section boundary |
-| `_dump_conf_section returns silent empty for missing file` | Missing file |
-| `_dump_conf_section returns silent empty for unknown section` | Missing section |
-| `_print_config_summary prints files, identity, all populated sections, resolved` | Full config dump |
-| `_print_config_summary prints Variables block mapping setup.conf placeholders to detected values` | Variables block populated |
-| `_print_config_summary Variables block falls back to '-' for unset values` | Variables fallback |
-| `_print_config_summary hides sections that are empty in setup.conf` | Empty-section skip |
-| `_print_config_summary warns when setup.conf is missing` | Missing-conf hint |
-| `_print_config_summary warns when setup.conf exists but has no [section] headers` | #157 empty-conf hint on build/run summary |
-| `_print_config_summary wraps dividers + section headers in ANSI when FORCE_COLOR=1 (#309)` | Color migration via _log_plain |
-| `_print_config_summary omits ANSI when NO_COLOR=1 overrides FORCE_COLOR=1 (#309)` | NO_COLOR precedence on summary |
-
-### test/unit/log_spec.bats (52)
-
-OTel-aligned logger (#423, #438). Single-sink tty-detect dispatch,
-`LOG_FORMAT=auto|text|json` override, strict body enforcement (unregistered
-body = fatal), `display=` attribute for i18n text in text mode, UTC
-microsecond timestamps, `_log_plain` removed.
-
-| Category | Tests |
-|----------|-------|
-| Text output format (`LOG_FORMAT=text`): timestamp + aligned level + tag, multi-token join, attr=val skip, `display=` override | 10 |
-| Timestamp: UTC with microsecond precision in both text and JSON | 2 |
-| Stream routing: stdout for INFO/DEBUG, stderr for WARN/ERROR/FATAL | 2 |
-| Single-sink tty-detect dispatch (#438): non-TTY auto JSON, `LOG_FORMAT=text` force, `LOG_FORMAT=json` force, `LOG_FORMAT=auto` equiv | 5 |
-| JSON output: OTel fields, custom attributes, severity numbers, per-line structure | 4 |
-| TRACEPARENT in JSON: trace_id/span_id present/absent | 2 |
-| Strict body enforcement (#438): unregistered fatal, registered OK, empty OK, error names body + file | 4 |
-| Missing service rejected, `_log_fatal` does not auto-exit | 3 |
-| Scoped wrappers: `_log_with_trace` save/restore, `_log_with_span` trace_id | 4 |
-| `_log_plain` removed (#438) | 1 |
-| `_log_color_enabled`: TTY detect, FORCE_COLOR, NO_COLOR precedence | 3 |
-| FORCE_COLOR text: red bold ERROR, yellow WARN, NO_COLOR strips | 3 |
-| Event registry: registered/unregistered/comment detection | 3 |
-| lnav format file | 2 |
-
-### test/unit/setup_spec.bats (358)
-
-Covers core detection (user/hardware/docker/GPU/GUI), the INI parser
-(`_parse_ini_section` and its shared core `_ini_tokenize`), setup.conf
-section merging (`_load_setup_conf` with replace strategy), image_name
-rule engine via `[image] rules`,
-resolvers (`_resolve_gpu`, `_resolve_gui`), workspace path detection,
-conf hash computation, drift detection, `write_env` (now including
-runtime values + SETUP_* metadata), the `main()` CLI, and workspace
-writeback (first-time bootstrap / user-edit respect / opt-out).
-
-| Category | Tests |
-|----------|-------|
-| `detect_user_info` / `detect_hardware` / `detect_docker_hub_user` / `detect_gpu` / `detect_gui` | 11 |
-| `_is_ssh_x11` / `_setup_ssh_x11_cookie` (#321: 6 detection cases + cookie rewrite via stubbed xauth + warn on missing xauth + write_env XAUTHORITY override on/off) | 10 |
-| `_parse_ini_section` (section isolation, comments, trim, missing, dotted-section non-absorption, dotted section read, dup/reopened order) | 9 |
-| `_ini_tokenize` (per-entry owning section + header dedup, dotted keys verbatim) | 2 |
-| `_load_setup_conf` (SETUP_CONF env, per-repo, template, replace) | 4 |
-| `_get_conf_value` / `_get_conf_list_sorted` (incl. empty-value skip) | 5 |
-| `_resolve_gpu` / `_resolve_gui` | 7 |
-| `detect_image_name` (template default, per-repo rules, @default, order) | 7 |
-| `detect_ws_path` (strategies 1/2/3 + missing base_path) | 5 |
-| `_compute_conf_hash` | 2 |
-| `write_env` (all fields + SETUP_* metadata) | 1 |
-| `_check_setup_drift` (no-op, silent, conf drift, GPU drift) | 4 |
-| `main` (unknown arg, --base-path / --lang missing value) | 3 |
-| Subcommand dispatch (#49 Phase B-1: apply default / explicit, unknown subcmd, check-drift no-op / clean / drift / bad flag, end-to-end subprocess) | 9 |
-| Subcommand `set` / `show` / `list` (#49 Phase B-2: round-trip, validators reject gpu_count / mount / cgroup / env_kv / port, no .env regen, missing key/section, unknown section, list dump, end-to-end subprocess) | 22 |
-| Subcommand `add` / `remove` (#49 Phase B-3: empty-slot reuse, max+1 after gap, bootstrap on missing setup.conf, validator rejection, remove by key, remove by value, missing key, comment preservation, round-trip) | 17 |
-| Subcommand `reset` + BREAKING no-arg → help (#49 Phase B-4: --yes write, .bak archives, no .env regen, non-tty refusal, unknown flag, first-time bootstrap, no-arg prints help, legacy flag-only errors) | 8 |
-| `_msg` / `_detect_lang` i18n | 6 |
-| `[build]` apt_mirror (empty fallback, override) | 2 |
-| Workspace writeback (first-time, respect user edit, opt-out) | 3 |
-| Per-repo setup.conf missing / empty WARN (#150 / #186: missing → WARN, empty → WARN, partial → silent, zh-TW lang) | 4 |
-| Per-repo setup.conf WARN on check-drift path (#157 / #186: missing → WARN, empty → WARN, partial → silent, zh-TW lang) | 4 |
-| `[additional_contexts]` parsing + compose emission (#199: omitted by default, devel/test block, runtime block, numeric sort, empty-slot skip, _setup_known_section) | 6 |
-| Per-section setup.conf parameter end-to-end coverage (#202: [deploy] gpu_mode/count/capabilities/runtime, [gui] mode, [network] mode/ipc/pid/network_name/port_*, [resources] shm_size, [environment] env_*, [tmpfs] tmpfs_*, [devices] device_*/cgroup_rule_*, [volumes] mount_2..N, [security] privileged) | 28 |
-| `_validate_stage_name` (#215: format / baseline / reserved exit codes; #493: accepts devel-test as emittable) | 5 |
-| `_parse_dockerfile_stages` (#215: extract, dedup, file-order, missing file, lowercase `as` rejection; #493: devel-test promoted out of baseline) | 7 |
-| `_compute_dockerfile_hash` (#215: stable / add / remove / non-FROM-AS edits / missing) | 5 |
-| `auto-emit` end-to-end (#215: #108 runtime regression, multi-stage emit, target/image/container_name shape, no-extras, baseline collision, reserved tag latest/v0, invalid format WARN+skip, SETUP_DOCKERFILE_HASH, drift on add, drift on remove) | 11 |
-| Per-stage overrides #220 helpers (`_parse_stage_sections`, `_load_stage_overrides`, `_validate_stage_override_key` allowlist, `_resolve_stage_scalar`, `_resolve_stage_list` append/replace + ordering + meta-key skip) | 20 |
-| Per-stage overrides #220 compose emit integration (zero-diff regression for stages w/o overrides, `gui.mode=off` strips X11, `network.mode=bridge` per-stage + ports, `volumes.mount_inherit=false` replaces, orphan `[stage:foo]` WARN, disallowed override-key WARN, `[stage:sys]` hard-error; #493: `[stage:devel-test]` GPU control surface on the test service) | 8 |
-| #285 `--quiet` / `-q` flag + success confirmation lines on set / add / remove / reset / apply (default-on confirmation with file: + next: hint on the 4 mutating subcommands; reset's existing `reset_done` line gated on `_quiet`; apply's existing 2-line summary gated on `_quiet`; mutation still writes to setup.conf under `--quiet`) | 11 |
-| #328 `[logging]` CLI orphan fix (`_setup_known_section` recognises `logging` + `logging.<svc>`; rightmost-dot spec parsing for `logging.<svc>.<key>`; `set/show/remove` round-trip on global + per-service keys; validators surface as `Invalid value` errors; whole-section `show logging` lists all 4 keys; per-service editing reaches devel / test / runtime through CLI subcommands) | 9 |
-| #338 apply CLI flags (`--gui auto|force|off` per-invocation override via print-resolved diff vs setup.conf; `--gui=force` short-form; invalid `--gui bogus` rejected; `--print-resolved` dumps key=value without writing `.env` / `compose.yaml`; `--no-x11-cookie` sets `X11_COOKIE_SKIP=1` in the dump; default `X11_COOKIE_SKIP=0`; `SETUP_GUI` env var overrides setup.conf when no CLI flag; CLI `--gui` wins over `SETUP_GUI` env var) | 9 |
-| #502 A2 file roles (`apply` writes the `.env.generated` cache, scaffolds the `.env` workload overlay when absent, never overwrites an existing overlay, `_scaffold_env_overlay` idempotent, legacy `.env` cache migrated to `.env.generated` + backed up, devel service emits `env_file: - .env`) | 6 |
-| #503 `_generate_runtime_dockerfile` ENV-bake primitive (injects `ENV` after `FROM ... AS runtime`, expands cross-refs, returns 1 with no runtime stage / empty `[environment]`) | 4 |
-| #504 `config/app/` dev bind-mount (`apply` binds `./config/app:/opt/app/config` when the dir is present, omits it when absent) | 2 |
-
-### test/unit/tui_spec.bats (124)
-
-Pure-logic unit tests for the TUI support libraries (`_tui_conf.sh`).
-No dialog/whiptail invocations here — strictly validators, mount-string
-parsers, and setup.conf round-trip.
-
-| Category | Tests |
-|----------|-------|
-| `_validate_mount` (valid forms, env-var expansion, reject missing/extra colons, invalid mode) | 8 |
-| `_validate_gpu_count` ('all', positive int, reject 0/negative/non-numeric/empty) | 6 |
-| `_validate_enum` (match, non-match, empty) | 3 |
-| `_mount_host_path` (plain, with mode, with env-var host) | 3 |
-| `_load_setup_conf_full` + `_write_setup_conf` (section order, kv, comment preservation, untouched keys, round-trip, dst==tpl regression #187) | 6 |
-| `_upsert_conf_value` (updates existing, leaves other sections untouched) | 2 |
-| `_edit_image_rule __remove` index compaction (#177) — first / middle / last / sole rule | 4 |
-| `_validate_additional_context` (#199: relative paths, BuildKit schemes, name punctuation, reject empty / missing pieces, reject invalid name shapes) | 5 |
-| Per-stage `[stage:NAME]` round-trip (#220: namespaced load, append new section, multi-section append, round-trip, in-place update of existing section) | 5 |
-| `_validate_log_*` (#328: driver name shape, max_size num+unit, max_file positive int, compress boolean; covers happy paths + rejection of empty / whitespace / wrong unit / decimals / case mismatches) | 7 |
-| `_edit_section_lifecycle` (#514: restart radiolist writes simple policy + default no; on-failure:N assembly; empty-N -> bare on-failure; invalid-N re-prompt then accept) | 5 |
-| `_edit_section_deploy` legacy runtime->gpu_runtime migration (#517: suggest msgbox when legacy [deploy] runtime present; silent when gpu_runtime already used; writes canonical gpu_runtime key) | 3 |
-| `_show_runtime_env_info` (#497: info-only msgbox points at the .env overlay; writes no override) | 1 |
-
-### test/unit/tui_backend_spec.bats (28)
-
-Backend detection and wrapper-level arg forwarding. Uses a stub
-`dialog` / `whiptail` binary installed on PATH that logs argv and echoes
-a canned response; exercised with `TUI_STUB_RESPONSE` / `TUI_STUB_EXIT`.
-
-| Category | Tests |
-|----------|-------|
-| `_backend_detect` (prefers dialog, falls back to whiptail, prints install hint when neither) | 3 |
-| `_tui_guard` (rejects empty backend) | 1 |
-| `_tui_inputbox` (forwards title/prompt/initial, returns canned response, propagates non-zero on cancel) | 2 |
-| `_tui_menu` (computes item count, forwards tag/label pairs; `TUI_EXTRA_LABEL` no-op after #178; `--no-tags`, `--ok-label`) | 1 |
-| `_tui_radiolist` (forwards tag/label/state triples) | 1 |
-| `_tui_checklist` (passes `--separate-output`) | 1 |
-| `_tui_msgbox` / `_tui_yesno` (correct flags, propagates exit code) | 2 |
-| whiptail flag-spelling translation (#136: `--ok-button` / `--cancel-button` instead of `--*-label`, no `--extra-button`) + Save-button unification (#178: dialog also drops `--extra-button`) | 6 |
-
-### test/unit/tui_flow.bats (100)
-
-Interactive-flow tests for `setup_tui.sh` (#189). Sources `setup_tui.sh`
-directly and overrides `_tui_menu` / `_tui_select` / `_tui_inputbox` /
-`_tui_yesno` / `_tui_msgbox` / `_tui_radiolist` / `_tui_checklist` with
-file-backed stubs (queue lines popped via `head -n 1` + `sed -i 1d` so
-state survives the `$(...)` subshell calls). Each case scripts the
-user's click path, calls one section editor, and asserts on the
-resulting `_TUI_OVR_*` / `_TUI_REMOVED` / `_TUI_CURRENT` arrays — no
-real `dialog` / `whiptail` ever launches. Lifts `setup_tui.sh`
-per-file coverage from 18% to 83% by exercising the 5 high-value
-target areas the issue body called out.
-
-| Category | Tests |
-|----------|-------|
-| `_load_current` (repo-conf wins; falls back to template; both missing → silent return 0) | 3 |
-| `_render_main_menu` / `_render_advanced_menu` (#178 Save & Exit unification, Cancel/Esc returns 1, navigation into section editor) | 5 |
-| `_edit_image_rule` (#177 site: add string/prefix/suffix/basename/default, Cancel from radiolist or inputbox, `__remove`/`__move_up`/`__move_down`, dedupe drops duplicate slot) | 11 |
-| `_compact_image_rules_after_remove` (mid-list shift down, last drop, empty no-op, sparse-slot collapse) | 4 |
-| `_swap_image_rule` (both occupied / target empty / source empty / both empty / m<1) | 5 |
-| `_edit_list_section` via `_edit_section_environment` (env_ add/edit/remove, invalid → msgbox+retry, max+1 indexing, Cancel/Esc) | 7 |
-| `_edit_section_image` top-level dispatch (add max+1, click rule_N, Back) | 3 |
-| `_edit_section_network` (host+host+pid no shm prompt, bridge prompts name+ports, ipc=private prompts shm, empty network_name allowed) | 4 |
-| `_edit_section_deploy` (off short-circuits — only writes gpu_mode) | 1 |
-| Multi-section dispatch from main menu (network → host → save) | 1 |
-| Per-stage UI #220 (`_list_dockerfile_stages_available` from-Dockerfile + baseline filter, `_count_stage_overrides` OVR+CURRENT dedup + empty skip, `_edit_stage_gui` mode + __inherit, `_edit_stage_scalar` write + empty-clears, `_edit_stage_list` inherit toggle + add) | 10 |
-| Menu restructure #221 (i18n keys for main.runtime/mounts/features × 4 langs; `_render_runtime_menu` / `_render_mounts_menu` / `_render_features_menu` function existence; main-menu dispatch for image/build/runtime/mounts/features + bare network/deploy/gui/volumes/environment no longer dispatch from main; Runtime sub-menu dispatch for network/deploy/gui/environment + __back/Cancel; Mounts sub-menu dispatch for volumes/devices/tmpfs + __back/Cancel; Features sub-menu __back, per_stage enabled enters editor, per_stage hidden shows msgbox without entering editor; Advanced sub-menu image/build/devices/tmpfs entries removed, security still dispatches) | 31 |
-| #328 logging menu dispatch (Runtime menu's `logging` entry calls `_edit_section_logging`; `_edit_section_logging`'s top-level menu routes `global` to `_edit_logging_keys logging` and `devel` / `test` / `runtime` to `_edit_logging_keys logging.<svc>`) | 5 |
-
-### test/unit/build_worker_yaml_spec.bats (37)
-
-Structural assertions for `.github/workflows/build-worker.yaml` (#195
-+ #243 + #272 + #273 + #378 b1). Reusable workflows are not exec'd by
-these tests; instead grep patterns lock the YAML invariants —
-`context_path` / `dockerfile_path` inputs declared with the right
-defaults, all 4 `docker/build-push-action` steps (devel-test / devel /
-runtime-test / runtime after #243) forwarding those inputs, no
-leftover `context: .` / `file: ./Dockerfile` literals, the GHA-cache
-plumbing (#272: `cache_variant` input, `Compute cache scope` step;
-#378 b1: per-target scope suffix so a late-stage COPY change in one
-target no longer cascades into siblings' manifests), and the #273
-doc-only PR fast-pass (`path-filter` job; Phase 2 classifier is pure
-shell via `git diff --name-only base...head` + `case` glob, no
-`dorny/paths-filter` dependency; 6-path allowlist; compute-matrix +
-build gated on `code_changed`; docker-build aggregator short-circuits
-on doc-only PRs).
-
-| Category | Tests |
-|----------|-------|
-| `inputs.context_path` declared with `default: "."` | 1 |
-| `inputs.dockerfile_path` declared with `default: ""` | 1 |
-| 4 build steps reference `inputs.context_path` (#243 added runtime-test) | 1 |
-| 4 build steps reference `inputs.dockerfile_path` with `format()` fallback | 1 |
-| No leftover `context: .` literals | 1 |
-| No leftover `file: ./Dockerfile` literals | 1 |
-| Default values together preserve repo-root-Dockerfile callers | 1 |
-| User build-args use long form matching Dockerfile.example sys stage (#198: USER_NAME / USER_GROUP / USER_UID / USER_GID across 4 build steps + no short-form regression) | 5 |
-| `build_contexts` input forwards to docker/build-push-action `build-contexts:` (#207: input declared with empty default, 4 build steps forward, default preserves zero-diff) | 3 |
-| #243 stage rename + runtime-test smoke: `target: devel-test` (renamed from `test`), no leftover `target: test`, `target: runtime-test` exists, runtime-test gated on `inputs.build_runtime` (>=2 occurrences shared with runtime gate) | 4 |
-| #272 + #378 b1 GHA buildx cache: `cache_variant` input declared with empty default, `Compute cache scope` step emits `id: cache` + base key (no `-cache` suffix; per-target suffix appended at use site), 4 build steps use per-target `<base>-<target>-cache` scopes (cache-from + cache-to per target), no legacy shared-scope leftover (negative regression), 4 build steps preserve `mode=max`, default preserves zero-diff for single-call callers | 6 |
-| #273 doc-only PR fast-pass (Phase 1 + Phase 2 shell rewrite): `path-filter` job declared, classifier is pure shell (`git diff --name-only base...head` + `case` glob; no `dorny/paths-filter` dependency), reads EVENT_NAME / BASE_SHA / HEAD_SHA from env: keys so the case body stays portable, non-PR event short-circuits before git diff (BASE_SHA / HEAD_SHA empty on push / tag / workflow_dispatch), 6-path allowlist (`**/*.md`, `doc/**`, `LICENSE`, `.gitignore`, `.github/CODEOWNERS`, `.github/dependabot.yml`) in a single `case` arm, `compute-matrix` + `build` jobs gated on `code_changed == 'true'` (2 occurrences), `docker-build` aggregator handles `code_changed == 'false'` short-circuit + `needs: [path-filter, build]`, non-PR triggers always set `code_changed=true` | 8 |
-| #470 opt-in `free_disk_space` for large BASE_IMAGE repos: input declared `type: boolean` default `false`, step gated on `inputs.free_disk_space`, uses `jlumbroso/free-disk-space@...`, positioned before `Set up Docker Buildx` so the overlayfs snapshot dir has room | 4 |
-
-### test/unit/self_test_yaml_spec.bats (52)
-
-Structural assertions for `.github/workflows/self-test.yaml`. Locks
-eight cumulative invariants:
-
-1. **#305 actionlint gate** — `actionlint` job declared, runs
-   `rhysd/actionlint` via Docker pinned to an explicit version
-   (`x.y.z`); downstream jobs (`test`, `integration-e2e`,
-   `behavioural`) need it so the workflow-validator class of
-   regression that wedged v0.26.0-rc1 (refs #297) is caught early.
-
-2. **#317 P1 classifier + buildx GHA cache** — a `classify` job
-   emits `code_changed` + `behavioural_relevant` outputs from PR
-   diff against the doc-only allow-list (`doc/**` + `README.md` +
-   `LICENSE`) and behavioural block-list (entrypoint.sh + compose
-   + Dockerfile.example/.test-tools + wrappers + init/upgrade +
-   `test/behavioural/**` + `.github/workflows/**`); the `test` job
-   always runs (required check) but short-circuits to SUCCESS on
-   doc-only PRs; `integration-e2e` and `behavioural` gate via
-   job-level `if:`; all three test-tools image builds use
-   `docker/build-push-action` with shared `scope=test-tools` GHA
-   cache.
-
-3. **#317 P1 follow-up classifier hardening** — `classify` job is
-   fail-open: `set -uo pipefail` (no `-e`) so transient diff/fetch
-   errors don't crash the job and wedge every PR via the Q4
-   fail-closed chain. Explicit `git fetch origin` of the base ref
-   with `--depth=200` before diff so fork PRs (where
-   `actions/checkout@v6 fetch-depth: 0` only fetches the head
-   branch) don't trip on missing `origin/<base>`.
-
-4. **#317 P2 Obtain step + rolling tag fallback** — each of the 3
-   downstream jobs (`test`, `integration-e2e`, `behavioural`)
-   precedes its test-tools provisioning with an `Obtain` step
-   implementing the 3-layer fallback: PR touched
-   `dockerfile/Dockerfile.test-tools` -> rebuild local; else
-   `docker pull ghcr.io/ycpss91255-docker/test-tools:main` and
-   re-tag; else fall back to a from-source rebuild. For `test` +
-   `behavioural` (which `docker compose run` test-tools), the
-   buildx Build step gates on `steps.obtain.outputs.build_local
-   == 'true'` so the hot path skips it and the cold path reuses
-   P1's GHA cache. For `integration-e2e` (which `docker compose
-   build`, whose `FROM ${TEST_TOOLS_IMAGE}` resolves against the
-   host docker daemon), the buildx `driver: docker` override is
-   preserved and the rebuild fallback is inlined as plain
-   `docker build` — GHA cache is not available on this driver,
-   accepted because the hot path is `docker pull :main` and cold
-   path matches pre-P2 cost. `integration-e2e` additionally
-   passes `TEST_TOOLS_IMAGE: test-tools:local` to `./build.sh
-   test` so the wrapper script skips its own internal test-tools
-   build, reusing the image populated by the Obtain step.
-
-5. **#317 P3 behavioural conditional + block-list expansion** —
-   `behavioural` job's job-level `if:` tightens from
-   `code_changed == 'true'` (P1) to `behavioural_relevant ==
-   'true'` (the narrower output P1 already emitted but didn't
-   consume). PRs that change pure lint / unit-test paths
-   covered by `test` now skip the docker.sock-mounted compose
-   run, saving ~3-5 min per such PR. The behavioural block-list
-   in `classify` is extended with `script/docker/setup.sh` +
-   `script/docker/i18n.sh` + `script/docker/lib/**` +
-   `script/docker/prune.sh` (gotcha-5): each affects `.env` /
-   `compose.yaml` generation or wrapper behaviour that the
-   compose service exercises end-to-end, so they must invalidate
-   the behavioural-skip optimization.
-
-6. **#337 `ci-rollup` aggregator** — a single always-running
-   (`if: always()`) `ci-rollup` job sits downstream of every PR
-   check and collapses their results into one pass/fail signal that
-   branch protection can require. The verifier shell step consumes
-   every `${{ needs.<job>.result }}` and applies a 2-tier rule:
-   `actionlint` / `classify` / `test` must be `success`;
-   conditionally-gated jobs (`shellcheck` / `hadolint` /
-   `integration-e2e` / `behavioural`) may be `success` or `skipped`
-   (their job-level `if:` legitimately skips on doc-only / non-
-   behavioural PRs per #317 P1/P3, #376). Adding sub-jobs (#377)
-   to the rollup's `needs:` list becomes a workflow-internal
-   change with no branch-protection update required.
-
-7. **#376 ShellCheck + Hadolint dedicated jobs** — `shellcheck` runs
-   on plain ubuntu-latest with the pre-installed binary (no buildx,
-   no test-tools image, ~30s feedback on a regression) via
-   `ci.sh --shellcheck-only`. `hadolint` uses
-   `hadolint/hadolint-action@v3.1.0` to lint
-   `dockerfile/Dockerfile.example` + `dockerfile/Dockerfile.test-tools`
-   (both template-owned; downstream Dockerfile.example consumers
-   inherit the lint pass). Both gate on
-   `needs.classify.outputs.code_changed == 'true'` so doc-only PRs
-   SKIP them. Both join `ci-rollup`'s `needs:` list, and `release`
-   also gates on them so a tag with a lint regression doesn't publish
-   a Release.
-
-8. **#377 Bats unit/integration split + Kcov coverage move** — the
-   pre-#377 monolithic `test` job is fully removed and replaced by
-   three sibling jobs:
-   - `bats-unit` (matrix `shard: ['1/2', '2/2']`, `fail-fast: false`):
-     each shard runs a round-robin partition of `test/unit/*_spec.bats`
-     via `ci.sh --bats-unit-shard ${{ matrix.shard }}`. Parallel
-     execution drops PR wall-time from ~5min to ~2min.
-   - `bats-integration`: runs `test/integration/` via
-     `ci.sh --bats-integration`. Pulled out of the unit serial path
-     so each unit shard sees only its share.
-   - `coverage`: `if: github.event_name == 'push' && github.ref ==
-     'refs/heads/main'` — gated to main pushes only. Runs
-     `ci.sh --coverage` (full kcov pipeline) and uploads to Codecov.
-     **NOT in `ci-rollup`'s `needs:`** — coverage failure must not
-     block PR merge. PR-side coverage delta still works because
-     Codecov compares the PR head against the latest main coverage
-     blob.
-
-   `ci-rollup needs:` now `[actionlint, classify, shellcheck,
-   hadolint, bats-unit, bats-integration, integration-e2e,
-   behavioural]` (8 jobs) — every PR-check job. `release needs:`
-   updates from `[shellcheck, hadolint, test, integration-e2e,
-   behavioural]` → `[shellcheck, hadolint, bats-unit, bats-integration,
-   integration-e2e, behavioural]`. Post-#377 only `actionlint` +
-   `classify` are hard-mandatory in `ci-rollup`'s verifier (the
-   always-running `test` job no longer exists).
-
-| Category | Tests |
-|----------|-------|
-| `actionlint` job declared | 1 |
-| `actionlint` step uses `rhysd/actionlint:<pinned-version>` Docker image | 1 |
-| `classify` job declared with `code_changed` + `behavioural_relevant` outputs | 3 |
-| `classify` doc-only allow-list + behavioural block-list + non-PR default | 3 |
-| `bats-unit`/`bats-integration`/`integration-e2e`/`behavioural` declare `needs: [actionlint, classify]` | 4 |
-| `bats-unit`/`bats-integration` job-level `if: code_changed == 'true'` + no remaining monolithic `test:` job (#377) | 3 |
-| `integration-e2e` job-level `if: code_changed == 'true'` + `behavioural` job-level `if: behavioural_relevant == 'true'` (#317 P3 tightens) | 2 |
-| `bats-unit`/`bats-integration`/`behavioural` use `docker/build-push-action@v6` with `scope=test-tools` GHA cache | 3 |
-| `classify` fail-open (`set -uo pipefail`) + pre-fetch base ref (#317 gotcha-1/2) | 2 |
-| `bats-unit` Obtain step pulls `:main` with 3-layer fallback + Build step gated on `build_local` (#317 P2 + #377) | 2 |
-| `bats-integration` Obtain step + 3-layer fallback (#317 P2 + #377) | 1 |
-| `integration-e2e` Obtain step + `TEST_TOOLS_IMAGE` env passthrough + no `driver: docker` pin (#317 P2) | 2 |
-| `behavioural` Obtain step with 3-layer fallback (#317 P2) | 1 |
-| Obtain steps pre-fetch base ref (5 occurrences post-#377: classify + 4 jobs, #317 P2 reuses P1 gotcha-2 fix) | 1 |
-| `classify` behavioural block-list extends to `setup.sh` + `i18n.sh` + `lib/**` + `prune.sh` (#317 P3 gotcha-5) | 1 |
-| `ci-rollup` declared + `needs: [actionlint, classify, shellcheck, hadolint, bats-unit, bats-integration, integration-e2e, behavioural]` + `if: always()` (#337 + #376 + #377) | 3 |
-| `ci-rollup` does NOT need `coverage` (#377) | 1 |
-| `ci-rollup` verify step consumes every `needs.<job>.result` + SKIPPED treated as pass for conditional jobs + `success` required for hard-mandatory jobs (#337 + #376 + #377) | 3 |
-| `shellcheck` job declared + `needs: [actionlint, classify]` + `if: code_changed == 'true'` + runs `ci.sh --shellcheck-only` on plain ubuntu-latest with no buildx (#376) | 3 |
-| `hadolint` job declared + `needs: [actionlint, classify]` + `if: code_changed == 'true'` + lints both template-owned Dockerfiles via `hadolint-action` (#376) | 3 |
-| `bats-unit` declared + `strategy.matrix.shard: ['1/2', '2/2']` + `fail-fast: false` + invokes `ci.sh --bats-unit-shard ${{ matrix.shard }}` (#377) | 3 |
-| `bats-integration` declared + invokes `ci.sh --bats-integration` (#377) | 2 |
-| `coverage` declared + `if: github.event_name == 'push' && github.ref == 'refs/heads/main'` + runs `ci.sh --coverage` + uploads Codecov (#377) | 3 |
-| `release` job needs `[shellcheck, hadolint, bats-unit, bats-integration, integration-e2e, behavioural]` before publishing a tag (#376 + #377) | 1 |
-
-### test/unit/release_test_tools_yaml_spec.bats (10)
-
-Structural assertions for `.github/workflows/release-test-tools.yaml`.
-Locks the publish surface that downstream Dockerfile.example's `FROM
-${TEST_TOOLS_IMAGE} AS test-tools-stage` depends on. The workflow has
-three publish modes:
-
-1. **Tag push (`v*`)** — multi-arch `:<version>` + `:latest`. Cuts the
-   release downstream consumers pin via `inputs.test_tools_version`.
-2. **Main push** (#317 P2) — multi-arch `:main` rolling tag. Used by
-   self-test.yaml's Obtain step to skip from-source rebuilds. Paths
-   filter (gotcha 3) restricts to commits that touched
-   `dockerfile/Dockerfile.test-tools` or this workflow.
-3. **workflow_dispatch** — manual `:latest` republish, kept unfiltered
-   for bootstrap.
-
-Smoke step uses `steps.tags.outputs.smoke` so it always pulls the tag
-the current trigger produced (rather than statically pulling `:latest`,
-which would leave a freshly-pushed `:main` unverified).
-
-| Category | Tests |
-|----------|-------|
-| Triggers on `v*` tag push (existing) | 1 |
-| Triggers on main push (#317 P2) | 1 |
-| Main push trigger has `paths:` filter limiting to Dockerfile.test-tools + workflow self (#317 P2 gotcha-3) | 1 |
-| Triggers on `workflow_dispatch` (existing) | 1 |
-| Resolve tags step: 3 publish modes (`v*` + `main` + dispatch) emit correct tag sets and `smoke` output | 3 |
-| Smoke step pulls trigger's tag via `steps.tags.outputs.smoke` (#317 P2) | 1 |
-| Build step pushes multi-arch (amd64 + arm64) + declares `packages: write` permission | 2 |
-
-### test/unit/multi_distro_build_worker_yaml_spec.bats (16)
-
-Structural assertions for `.github/workflows/multi-distro-build-worker.yaml`
-(#325 B-1 dispatcher, extended to N-D matrix-mode via #344 in v0.32.0).
-The dispatcher fans a per-event `include`-shape matrix across
-`build-worker.yaml` matrix shards so multi-distro / multi-variant
-caller `main.yaml`s (`env/ros_distro`, `env/ros2_distro`,
-`app/ros1_bridge`) stop copy-pasting a
-`${{ github.event_name == 'pull_request' && ... || ... }}`
-expression. Three jobs:
-
-1. **`resolve-matrix`** — pure-shell selector emitting a `matrix`
-   JSON-array output (`include`-shape, each entry has `name` +
-   `build_args` plus arbitrary additional fields). `pull_request` ->
-   `pr_matrix` (subset); anything else (tag push, main push,
-   `workflow_dispatch`) -> `tag_matrix` (release validation matrix).
-
-2. **`call-build`** — strategy.matrix job invoking the local
-   `build-worker.yaml` per matrix cell. Derives per-shard
-   `image_name` as `<image_name>-<matrix.name>`, forwards
-   `matrix.build_args` verbatim as `build_args`, and shards buildx
-   GHA cache by name via `cache_variant: ${{ matrix.name }}`
-   (reuses #272's per-variant scope contract). `fail-fast: false`
-   so one shard's failure doesn't cancel siblings.
-
-3. **`ci-passed`** — rollup gate for branch protection. Matches the
-   existing `ci-passed` rollup naming used by env/ros_distro /
-   env/ros2_distro per CLAUDE.md's status-check table, so
-   downstream branch-protection contexts don't change on adoption.
-
-**BREAKING since v0.32.0 (#344)**: legacy 1D inputs `pr_distros` /
-`tag_distros` / `distro_input_name` / `extra_build_args` were removed;
-the 14 v0.29-era tests covering those inputs are replaced by 16 tests
-covering the new matrix-mode shape (incl. a negative assertion that
-the 1D inputs are gone).
-
-| Category | Tests |
-|----------|-------|
-| Declares `workflow_call` | 1 |
-| Required inputs: `pr_matrix`, `tag_matrix`, `image_name` | 1 |
-| Legacy 1D inputs gone (no `pr_distros` / `tag_distros` / `distro_input_name` / `extra_build_args`) | 1 |
-| `pr_matrix` description documents required `name` + `build_args` fields | 1 |
-| `tag_matrix` description documents required `name` + `build_args` fields | 1 |
-| Passthrough inputs mirror build-worker (build_runtime / test_tools_version / platforms / context_path / dockerfile_path / build_contexts) | 1 |
-| `resolve-matrix` emits `matrix` output (include-shape) | 1 |
-| `resolve-matrix` branches on `github.event_name == 'pull_request'` | 1 |
-| `call-build` `uses: ./.github/workflows/build-worker.yaml` | 1 |
-| `call-build` matrix `include: fromJSON(needs.resolve-matrix.outputs.matrix)` | 1 |
-| `call-build` per-shard `image_name: <image_name>-<matrix.name>` (hyphen) | 1 |
-| `call-build` forwards `build_args: ${{ matrix.build_args }}` verbatim | 1 |
-| `call-build` `cache_variant: ${{ matrix.name }}` (per-cell cache scope) | 1 |
-| `call-build` `fail-fast: false` | 1 |
-| `ci-passed` rollup depends on `call-build`, runs with `if: always()` | 1 |
-| `ci-passed` declares `name: ci-passed` to satisfy branch protection contract | 1 |
-
-### test/unit/build_sh_spec.bats (51)
-
-Unit tests for `build.sh` argument handling and control flow. Uses a
-sandbox tree mirroring the expected layout (build.sh + `template/` subtree
-with real `_lib.sh` / `i18n.sh`, mock `setup.sh`). `docker` is PATH-shimmed
-so the stub captures argv; `build.sh` is symlinked (not copied) so kcov
-attributes coverage to the real source file.
-
-Covers: `--help` (en/zh/zh-CN/ja), `--setup`/`-s`, auto-bootstrap on
-missing `.env` / `setup.conf` / `compose.yaml`, drift-check path when
-all three are present, bootstrap staying non-interactive (setup.sh
-direct, not `setup_tui.sh`), defensive guard when setup produces no
-`.env`, TARGETARCH build-arg forwarding, `--no-cache`, `--clean-tools`,
-positional `TARGET`, **`-t` / `--target TARGET` alias** (#280: short +
-long form, last-wins resolution against positional `[TARGET]` in both
-orderings, `-t` value-required guard, usage help mention), `--lang`
-argument validation, fallback `_detect_lang` branches (zh_TW/zh_CN/ja),
-real (non-dry-run) docker build invocation, **runtime log-line i18n**
-(bootstrap / drift-regen / err_no_env messages translate in all four
-languages via the local `_msg()` table; English remains the default),
-and **`-C` / `--chdir` flag** (docker_harness#53: pre-pass overrides
-FILE_PATH to redirect the wrapper to a different repo, both short and
-long form, value-required and directory-existence guards, usage help
-mention), and **`-v` / `--verbose` / `-vv` / `--very-verbose` flag**
-(#311: exports `BUILDKIT_PROGRESS=plain` so a hung `docker build`'s RUN
-step output is visible; `-vv` adds `set -x` on the wrapper itself;
-usage help mentions all four spellings).
-
-### test/unit/build_sh_prune_spec.bats (7)
-
-Unit tests for `build.sh`'s #387 post-build prune-predecessor logic.
-Separate spec so the docker stub can be tailored to image-inspect /
-images-filter / rmi semantics without bloating the default
-build_sh_spec stub (which only logs argv). Smart docker stub branches
-on `image inspect` (returns `DOCKER_INSPECT_PRE_ID` on the first call,
-`DOCKER_INSPECT_POST_ID` on the second — defaults to PRE_ID for the
-cache-hit case), `images --filter reference=<id>` (emits the
-`<none>:<none>` self-entry plus `DOCKER_IMAGES_OUTPUT` lines so the
-multi-tag-still-references case can be simulated), and `rmi` (appends
-the id to `DOCKER_RMI_LOG` so tests assert presence/absence).
-
-Covers: first-build path (`docker image inspect` exits 1 → no
-`_pre_build_id` → prune skipped, no rmi), cache-hit rebuild
-(`pre == post` → cache-hit guard returns early), successful displaced
-rebuild (`pre != post`, old id has no other tag → `docker rmi
-<old-id>` fires), multi-tag guard (old id still referenced elsewhere
-→ "skip prune: predecessor still tagged" log + no rmi), `--no-prune`
-opt-out (no inspect calls + no rmi even when ids would have moved),
-`--dry-run` (planned-action line `[dry-run] docker rmi <old-id-of ...
-if displaced>` visible + zero real rmi), and `--help` mentions the
-`--no-prune` flag.
-
-### test/unit/run_sh_spec.bats (65)
-
-Unit tests for `run.sh`. Mirrors the build_sh_spec.bats harness;
-`docker ps` reads from a controllable stub file so tests can simulate
-"container already running" scenarios.
-
-Covers: `--help` (en/zh/zh-CN/ja), `--setup`/`-s`, bootstrap on
-missing `.env` / `setup.conf` / `compose.yaml`, drift-check path,
-bootstrap staying non-interactive (setup.sh, not TUI), defensive guard
-when setup produces no `.env`, `--detach`, devel vs non-devel TARGET
-routing, `--instance`, already-running guard, Wayland xhost path,
-`--lang` / `--instance` argument validation, fallback `_detect_lang`
-branches, **runtime log-line i18n** (bootstrap + already-running
-error translate in all four languages via the local `_msg()` table),
-**#216/#429 auto-build gate** (image present → silent + no build,
-image absent → auto-delegates to `./build.sh TARGET`, non-devel target
-forwarded, build failure aborts run, per-target image inspect, `--build`
-invokes `./build.sh test` before compose up, `--build` after
-check-drift), and **`-C` / `--chdir`
-flag** (docker_harness#53: redirect FILE_PATH, short + long form,
-value-required and directory guards, usage help mention), and **`-v`
-/ `--verbose` / `-vv` / `--very-verbose` flag** (#311: same export +
-trace pattern as build.sh, parity across wrappers), and **#386
-foreground exit auto compose-down** (default-on for devel + one-shot
-non-devel targets, `--no-rm` opts out, `-d` suppresses the trap; the
-trap fires `down --remove-orphans` to mirror stop.sh and close the
-worktree-removed-before-stop network leak), and **#448 `--` CMD
-separator** (`--` stops flag parsing so CMD flags like `--target`
-don't collide; positional CMD also stops parsing; usage documents
-`--`).
-
-### test/unit/exec_sh_spec.bats (53)
-
-Unit tests for `exec.sh` argument parsing, the container-running
-precheck, and i18n. Sandbox tree mirrors build_sh_spec.bats;
-`docker ps` reads from a controllable stub file so tests can toggle
-"container running" state without a real docker daemon. `.env` is
-pre-seeded so `_load_env` / `_compute_project_name` succeed without a
-bootstrap step.
-
-Covers: `--help` (en/zh/zh-CN/ja), `--lang` / `--target` / `--instance`
-value validation, English-default not-running error, Chinese /
-Simplified Chinese / Japanese not-running error text, instance-specific
-vs default start hints, `--dry-run` bypassing the guard, compose exec
-routing when container is running, **`--` flag/CMD separator** (#289:
-standalone `--` consumed before CMD flows through to `docker compose
-exec`, lets a dash-leading CMD pass through, works after `-t TARGET`
-for run.sh parity, no-`--` positional path stays backward-compatible,
-`-h` usage mentions `--`), fallback `_detect_lang` branches when
-`template/` is absent, **`-C` / `--chdir` flag**
-(docker_harness#53: redirect FILE_PATH so .env / project name come
-from the alt repo, short + long form, value-required and directory
-guards, usage help mention), **`-v` / `--verbose` / `-vv` /
-`--very-verbose` flag** (#311: symmetry-only for exec since
-`docker exec` itself does not build, but flag is accepted and `-vv`
-enables wrapper trace), and **`-T` / `--no-tty` + `-i` / `--tty`
-TTY-mode flags + auto-detect of `bash|sh|dash|zsh|ash|ksh -c '...'`**
-(#382 Option 1+2: 17 assertions covering the no-CMD default (TTY),
-interactive binary default (TTY), 4 shell flavours with `-c` auto-add
-`-T`, `bash hello.sh` (no `-c`) keeps TTY, explicit `-T`/`--no-tty`
-forces no-TTY, explicit `-i`/`--tty` overrides heuristic, last-wins
-precedence between `-T` and `-i` in both orders, `-T` + `-t TARGET`
-attaches to the right service, `-T` + `--` separator round-trip,
-`--help` mentions both flag pairs).
-
-### test/unit/stop_sh_spec.bats (34)
-
-Unit tests for `stop.sh` argument parsing, the `--all` multi-instance
-teardown, and i18n. `docker ps -a` output is PATH-shimmed via
-`${DOCKER_PS_A_FILE}` so tests can seed the project list for the `--all`
-branch.
-
-Covers: `--help` (en/zh/zh-CN/ja), `--lang` / `--instance` value
-validation, default teardown via `docker compose down`, named-instance
-suffix in project name, `--all` no-instances English message,
-Chinese / Simplified Chinese / Japanese translations of the
-no-instances message, `--all` multi-project teardown loop, fallback
-`_detect_lang` branches, **`-C` / `--chdir` flag**
-(docker_harness#53: redirect FILE_PATH so .env / project name come
-from the alt repo, short + long form, value-required and directory
-guards, usage help mention), and **`-v` / `--verbose` / `-vv` /
-`--very-verbose` flag** (#311: parity across wrappers; flag is a no-op
-for `docker compose down` but `-vv` still enables wrapper trace), and
-**`--prune` flag** (#319: opt-in lightweight cleanup after compose
-down — `docker network prune --filter until=10m` + `docker image prune
---filter until=24h`; works alongside `--all` even when no instances
-found; usage help mentions `--prune` with the two grace windows; the
-plain `stop.sh --dry-run` path emits no `docker prune` commands).
-
-### test/unit/prune_sh_spec.bats (36)
-
-Unit tests for the new `script/docker/prune.sh` wrapper (#319) — atomic
-docker garbage cleanup with conservative per-target `--filter until=`
-defaults (network=10m, image=24h, builder=24h, volume=no filter). Sandbox
-+ PATH-shimmed `docker` stub mirrors the build/run/exec/stop spec
-strategy; `docker compose` is never invoked here so no `.env` seeding is
-required beyond the sandbox layout.
-
-Covers: `--help` (en/zh-TW/zh-CN/ja), no-target exit-2 hint (English +
-zh-TW), `--until` / `--lang` value-required guards, unknown-flag
-exit-2, individual `--networks` / `--images` / `--builder` /
-`--volumes` dry-run output (each with its own default grace; volume
-output omits `--filter`), **`--all` aggregator** (network + image +
-builder; volumes intentionally excluded), **`--until <dur>` override**
-across all selected targets, **volume confirmation prompt** (`n`
-aborts with exit-1 + i18n "aborted" message; `-y` skips the prompt;
-zh-TW prompt body asserts), `-C` / `--chdir` parity (accepted but
-no-op for daemon-wide prune; value-required + directory guards),
-usage help mentions every flag family, and **#388 `--worktree-orphans`
-mode** (13 cases): per-test smart docker stub keyed on
-`DOCKER_IMAGES_OUTPUT` / `DOCKER_RMI_LOG` mocks `docker images` + `rmi`;
-fixtures construct real `<workspace>/worktree/<name>/` dirs so the
-existence check has something to consult. Cases cover empty-list
-no-op, owner-match + missing worktree → rmi, owner-match + worktree
-alive → keep, main-checkout pattern (no hyphen) → keep, **two safety
-gates**: bare-name image → skip ("Skipping N bare-name image" log),
-other-owner image → skip ("Skipping N image(s) owned by another user"
-log). Plus `--repo` filter, `--dry-run` plan-only output, `-y` skip
-prompt, missing `--workspace` + empty `.env` → exit 2, `--workspace`
-flag wins over `.env` `WS_PATH`, `--owner` flag wins over `.env`
-`DOCKER_HUB_USER`, and `--help` mentions all four new flags.
-
-Regression guard for **issue #282** — the four user-facing wrappers
-(`build.sh` / `run.sh` / `exec.sh` / `stop.sh`) must resolve `_lib.sh`
-through the post-#263 `.base/` subtree prefix on a fresh clone of any
-downstream repo. Pre-fix the wrappers hard-coded `template/` and a
-freshly cloned downstream repo (where the subtree now lives under
-`.base/`) failed at the `_lib.sh` source step with "cannot find _lib.sh".
-
-Covers: `--help` succeeds for each wrapper when `.base/script/docker/_lib.sh`
-exists alongside the wrapper symlink; the documented "cannot find _lib.sh"
-error path still fires (with the new `.base/...` path in the diagnostic)
-when neither `.base/` nor the sibling fallback is present.
-
-### test/unit/justfile_user_spec.bats (7)
-
-Executable tests for the user-facing `script/docker/justfile` (#546 /
-ADR-00000005: `just` replaces the retired GNU make wrapper). Parity with
-the removed `makefile_user_spec`: sandboxes a repo with the justfile
-symlinked at root + stub `script/*.sh` recorders, and RUNS `just <verb>`
-to assert 1:1 forwarding with `{{args}}` passthrough. Skips when `just`
-is not yet in the test-tools image (pre-release GHCR pull -- see
-template_spec for the `apk add ... just` guard + the release smoke check).
-
-| Test | Description |
-|------|-------------|
-| `just build forwards positional args` | `just build test` -> build.sh test |
-| `just build passes flags through verbatim` | no `--` separator needed |
-| `just exec passes = -bearing Kit-style args` | no EXEC_ARGS shim (#469) |
-| `just run / stop / prune / setup forward` | wrapper dispatch |
-| `just setup-tui forwards to setup_tui.sh` | hyphenated recipe |
-| `just upgrade forwards to .base/upgrade.sh` | upgrade dispatch |
-| `bare just lists recipes` | replaces `make help` |
-
-### test/unit/justfile_spec.bats (4)
-
-Static content checks for the user-facing `script/docker/justfile`
-(ADR-00000005, #545): `just` replaces the GNU make wrapper, with recipes
-forwarding 1:1 to `./script/<name>.sh` via `{{args}}` passthrough (no
-`MAKEOVERRIDES` / `--` / `EXEC_ARGS` workarounds). Asserted by grep, not
-execution -- `just` is not in the test-tools image; downstream installs it.
-
-| Test | Description |
-|------|-------------|
-| `justfile exists` | file present |
-| `declares args-passthrough recipes for every wrapper verb` | build/run/exec/stop/prune/setup/setup-tui/upgrade `*args` |
-| `recipes forward to ./script/<wrapper>.sh with {{args}}` | forwarding bodies |
-| `default recipe lists recipes (replaces make help)` | `default: @just --list` |
-
-### test/unit/compose_gen_spec.bats (85)
-
-Covers `generate_compose_yaml` conditional output: AUTO-GENERATED
-header, baseline workspace volume, network/ipc/privileged env-var
-references, conditional pid emission (only for `host`; omitted for
-`private` since Docker rejects the literal), `test` service presence,
-image name threading, and conditional GPU deploy block + GUI
-env/volumes + extra volumes from `[volumes]` section.
-
-| Test | Description |
-|------|-------------|
-| `outputs AUTO-GENERATED header` | Header check |
-| `always emits workspace volume` | Baseline |
-| `emits network_mode/ipc/privileged via env var` | env-var baked |
-| `omits pid when default private` | pid omit |
-| `emits pid env-var ref when host` | pid host |
-| `emits test service with profiles: [test]` | test service |
-| `image field contains repo name` | Image name |
-| `does NOT emit /dev:/dev by default (not in baseline)` | Baseline scope |
-| `GPU enabled => deploy block present` | GPU on |
-| `GPU disabled => no deploy block` | GPU off |
-| `GPU with specific count and capabilities` | GPU args |
-| `GUI enabled => DISPLAY env + X11 volumes present` | GUI on |
-| `GUI disabled => no DISPLAY env + no X11 volumes` | GUI off |
-| `extra volumes appended after baseline` | volumes list |
-| `empty extras => no extra mount lines` | empty list |
-| `with GUI+GPU+extras => all sections present` | fully loaded |
-| `emits runtime service when Dockerfile has AS runtime` | #108 auto-emit |
-| `skips runtime service when Dockerfile lacks AS runtime` | opt-out by absence |
-| `skips runtime service when Dockerfile is absent` | no-Dockerfile guard |
-| `runtime service extends devel and overrides target/image/tty/profile` | compose extends shape |
-| `runtime service appears between devel and test blocks` | ordering |
-| `runtime detection is robust against weird whitespace` | regex tolerance |
-| `runtime detection ignores non-runtime stage names` | strict match |
-| `environment env_N expands ${VAR} cross-reference to earlier sibling (refs #236)` | basic cross-ref |
-| `environment env_N forward reference is left literal (refs #236)` | order-sensitive |
-| `environment env_N unknown ${VAR} is left literal (refs #236)` | unknown stays literal |
-| `environment env_N supports multiple cross-references in one value (refs #236)` | multi-ref |
-| `environment env_N transitive cross-reference resolves through chain (refs #236)` | transitive |
-| `_resolve_docker_flags: no overrides => inherits all parent values (#505)` | inherit baseline |
-| `_resolve_docker_flags: gui.mode=off overrides parent gui=true (#505)` | gui force-off |
-| `_resolve_docker_flags: gui.mode=force overrides parent gui=false (#505)` | gui force-on |
-| `_resolve_docker_flags: deploy.gpu_mode=off overrides parent gpu=true (#505)` | gpu force-off |
-| `_resolve_docker_flags: deploy.gpu_count + gpu_capabilities overrides win (#505)` | gpu scalars |
-| `_resolve_docker_flags: deploy.gpu_runtime override wins (#505/#481)` | runtime override |
-| `_resolve_docker_flags: legacy deploy.runtime alias used when gpu_runtime absent (#505/#481)` | runtime legacy alias |
-| `_resolve_docker_flags: legacy deploy.runtime overrides gpu_runtime at per-stage scope (resolved last, #505/#481)` | runtime per-stage precedence |
-| `_resolve_docker_flags: network scalars + privileged override (#505)` | net + privileged |
-| `_resolve_docker_flags: list fields append to top by default (#505)` | list append |
-| `_resolve_docker_flags: list *_inherit=false switches to replace mode (#505)` | list replace |
-| `generate_compose_yaml per-stage emit is byte-identical via _resolve_docker_flags (#505 golden master)` | byte-identical golden |
-| `_resolve_docker_flags: security cap_add / cap_drop / security_opt append to top by default (#526)` | per-stage caps append |
-| `generate_compose_yaml per-stage security.cap_add_inherit=false clears inherited caps for that stage only (#526)` | per-stage caps clear |
-| `generate_compose_yaml per-stage security.cap_add_N appends to inherited caps (#526)` | per-stage caps append emit |
-
-### test/unit/deploy_spec.bats (47)
-
-Covers the S6 (#506) deploy-generator primitive `_emit_docker_run_flags`:
-the pure mapping from a resolved docker-flag record to a `docker run`
-argv fragment for the self-contained `deploy.sh` field launcher. Asserts
-each flag mapping plus the conditional gates that mirror the compose
-emit (shm only when ipc != host, ports only under bridge, gpu `all` vs
-`count=N,capabilities`, device propagation -> `-v`, runtime off/auto
-skipped, ipc `private` skipped) and the deliberate omissions
-(`[environment]` baked, gui dev-only).
-
-| Test | Description |
-|------|-------------|
-| `privileged=true emits --privileged` | privileged |
-| `gpu count=0 emits --gpus all` | gpu all |
-| `gpu count>0 emits count+capabilities spec` | gpu partition |
-| `gpu=false emits no --gpus` | gpu off |
-| `runtime=nvidia emits --runtime=nvidia` | runtime on |
-| `runtime off/auto/empty emits no --runtime` | runtime skip |
-| `net host emits --network=host` | net host |
-| `net bridge + name emits --network=<name>` | net named bridge |
-| `net bridge without name emits no --network` | default bridge |
-| `ipc host emits --ipc=host; private is skipped` | ipc gate |
-| `pid host emits --pid=host` | pid host |
-| `shm_size emitted only when ipc != host` | shm gate |
-| `restart emitted only when set and != no` | restart gate |
-| `volumes each emit -v` | volumes |
-| `ports emit -p only under bridge` | ports gate |
-| `plain device -> --device, propagation device -> -v` | device split |
-| `caps + security_opt map to docker run flags` | caps/secopt |
-| `dri_groups (space-sep) each map to --group-add` | group-add |
-| `cgroup_rules map to --device-cgroup-rule` | cgroup rules |
-| `environment and gui are NOT mapped (baked / dev-only)` | omissions |
-| `empty record emits nothing` | empty no-op |
-| `_resolve_deploy_context: resolves scalars + list strings from setup.conf` | full resolution |
-| `_resolve_deploy_context: applies effective defaults for a minimal repo conf` | template-merged defaults |
-| `_resolve_deploy_context: legacy [deploy] runtime alias resolves gpu_runtime_mode` | legacy alias |
-| `_resolve_deploy_context: dri_groups auto detects host GIDs via SETUP_DETECT_DRI_GROUPS` | dri auto |
-| `_resolve_deploy_context: dri_groups off yields empty` | dri off |
-| `_generate_deploy_sh: writes an executable launcher with the expected skeleton` | launcher skeleton |
-| `_generate_deploy_sh: inlines global [security] privileged + caps + devices` | global security/devices |
-| `_generate_deploy_sh: gpu force inlines --gpus count + capabilities + runtime` | gpu inline |
-| `_generate_deploy_sh: network host inlines --network=host` | network inline |
-| `_generate_deploy_sh: omits -e (env baked) and -v (no dev binds)` | env/volume omission |
-| `_generate_deploy_sh: [lifecycle] restart inlines --restart` | restart inline |
-| `_generate_deploy_sh: per-stage [stage:runtime] override is applied` | per-stage override |
-| `_generate_deploy_sh: per-stage security.cap_add_inherit=false clears inherited caps (#526)` | per-stage caps clear |
-| `_generate_deploy_sh: per-stage security.cap_add_N appends to inherited caps (#526)` | per-stage caps append |
-| `_generate_deploy_sh: generated launcher is ShellCheck-clean` | shellcheck-clean output |
-| `_bake_config_copy: splices COPY config/app into the target stage` | config COPY bake |
-| `_bake_config_copy: handles src == out in place` | in-place bake |
-| `_generate_deploy_bundle: dry-run plans build --target + save + tar.xz` | bundle plan |
-| `_generate_deploy_bundle: dry-run builds from the baked Dockerfile when [environment] is set` | env-bake build |
-| `_generate_deploy_bundle: dry-run builds from the plain Dockerfile when no runtime bake applies` | plain build |
-| `_setup_deploy: --dry-run previews the launcher + prints the build plan` | deploy dry-run |
-| `_setup_deploy: refuses in a non-interactive shell without -y` | non-tty refuse |
-| `_setup_deploy: errors when the repo has no Dockerfile` | no-Dockerfile guard |
-| `_setup_deploy: rejects an unknown flag` | arg validation |
-| `_setup_deploy: --stage selects the target stage` | stage select |
-| `main deploy routes to _setup_deploy` | dispatch wiring |
-
-### test/unit/compose_logging_spec.bats (32)
-
-Covers `[logging]` + `[logging.<svc>]` support in
-`generate_compose_yaml` (#310). Tests the global emission on every
-service (devel / test / auto-emitted stage), back-compat for repos
-not yet declaring `[logging]`, per-service override key-level merge
-behaviour, and the two new setup.sh helpers `_parse_logging_svc_sections`
-+ `_collect_logging`.
-
-| Test | Description |
-|------|-------------|
-| `omits logging: block when both inputs empty (back-compat)` | Empty inputs no-op |
-| `emits logging: block on devel from global [logging]` | Global → devel |
-| `test service inherits global logging via extends:devel (#493)` | Global logging emitted once on devel; test inherits via extends |
-| `driver-only [logging] omits options: block` | No rotation keys |
-| `partial options emits only set keys` | Sparse override |
-| `per-svc [logging.<svc>] overrides global key on that svc` | Override semantics |
-| `per-svc [logging.<svc>] inherits keys absent in override` | Key-level merge |
-| `_parse_logging_svc_sections enumerates services in file order` | Parser order |
-| `_parse_logging_svc_sections ignores plain [logging] section` | Section discrimination |
-| `_parse_logging_svc_sections returns empty when file does not exist` | Missing-file guard |
-| `_collect_logging reads global [logging] from per-repo setup.conf` | Per-repo source |
-| `_collect_logging reads per-service [logging.<svc>] sections` | Per-svc source |
-| `_collect_logging returns empty when no [logging] sections anywhere` | Total absence |
-| `local_path on global emits volumes mount + LOG_FILE_PATH env for devel (#328)` | Mount + env on devel |
-| `local_path empty omits mount + env (back-compat) (#328)` | Empty fallback |
-| `local_path on per-svc [logging.<svc>] emits LOG_FILE_PATH for that svc only (#328)` | Per-service emit |
-| `local_path absolute path is passed through verbatim (#328)` | Absolute path |
-| `local_path is NOT emitted as a logging.options key (driver-only options) (#328)` | local_path NOT a docker option |
-| `local_path on test service emits standalone volumes block + env (#328)` | test service |
-| `_sync_logging_local_paths_gitignore appends relative local_path to .gitignore (#328)` | gitignore append |
-| `_sync_logging_local_paths_gitignore skips absolute paths (#328)` | Absolute skip |
-| `_sync_logging_local_paths_gitignore skips ~ paths (#328)` | Tilde skip |
-| `_sync_logging_local_paths_gitignore is idempotent (#328)` | Re-run no-op |
-| `_sync_logging_local_paths_gitignore collects from both global + per-svc (#328)` | Multi-source |
-| `_sync_logging_local_paths_gitignore is no-op when no local_path keys (#328)` | Empty no-op |
-| `_sync_logging_local_paths_gitignore prunes stale managed entries on value change (#390)` | Rename prune |
-| `_sync_logging_local_paths_gitignore drops marker + entries when candidates become empty (#390)` | Feature-off cleanup |
-| `_sync_logging_local_paths_gitignore preserves user entries outside managed block (#390)` | User-owned untouched |
-| `setup.conf [logging] comment block references in-image helper path (/usr/local/lib/base/, #368)` | Documented adoption path matches in-image COPY |
-| `generate_compose_yaml emits per-stage LOG_FILE_PATH on extends:devel stage when [logging] local_path is set (#367)` | Per-svc LOG_FILE_PATH on auto-emitted extends-only stage |
-| `generate_compose_yaml emits per-stage volume mount on extends:devel stage when [logging] local_path is set (#367)` | Per-svc volume mount on auto-emitted extends-only stage |
-| `generate_compose_yaml does NOT emit LOG_FILE_PATH on extends:devel stage when [logging] local_path is unset (#367 back-compat)` | Zero-diff back-compat when feature unset |
-
-### test/unit/entrypoint_logging_spec.bats (6)
-
-Behaviour of `script/docker/_entrypoint_logging.sh` — the helper
-downstream repos source from their `script/entrypoint.sh` so
-container stdout/stderr is tee'd to the host bind-mounted log file
-when `[logging] local_path` is set (#328). Tests source the helper
-under controlled `LOG_FILE_PATH` env in subshells and assert both
-the host file content and the inherited stdout (preserving
-`docker logs` parity).
-
-| Test | Description |
-|------|-------------|
-| `entrypoint_logging is no-op when LOG_FILE_PATH unset (#328)` | Back-compat: do nothing |
-| `entrypoint_logging tees stdout to LOG_FILE_PATH when set (#328)` | Happy path |
-| `entrypoint_logging truncates LOG_FILE_PATH on each run (#328)` | Fresh container = fresh log |
-| `entrypoint_logging creates parent dir if missing (#328)` | mkdir -p safety net |
-| `entrypoint_logging warns + continues when target is a directory (#328)` | Failure-mode fallback |
-| `entrypoint_logging captures stderr along with stdout (#328)` | 2>&1 redirect |
-
-### test/unit/template_spec.bats (143)
-
-| Test | Description |
-|------|-------------|
-| `build.sh exists and is executable` | File check |
-| `run.sh exists and is executable` | File check |
-| `exec.sh exists and is executable` | File check |
-| `stop.sh exists and is executable` | File check |
-| `setup.sh exists and is executable` | File check |
-| `ci.sh exists and is executable` | File check |
-| `ci.sh uses set -euo pipefail` | Shell convention |
-| `Makefile.ci exists (template CI)` | File check |
-| `Makefile.ci has test target` | Makefile target |
-| `Makefile.ci has lint target` | Makefile target |
-| `Makefile.ci has upgrade target` | Makefile target |
-| `Makefile.ci upgrade target forwards optional VERSION variable` | VERSION arg passthrough |
-| `Makefile.ci upgrade-check tolerates upgrade.sh exit 1 (update available)` | Regression #175: wrap on Makefile.ci |
-| `test/smoke/test_helper.bash exists` | Directory structure |
-| `test/smoke/script_help.bats exists` | Directory structure |
-| `test/smoke/display_env.bats exists` | Directory structure |
-| `test/unit/ directory exists` | Directory structure |
-| `doc/readme/ directory exists` | Directory structure |
-| `doc/test/ directory exists` | Directory structure |
-| `doc/changelog/ directory exists` | Directory structure |
-| `build.sh references template/script/docker/setup.sh` | Path reference |
-| `run.sh references template/script/docker/setup.sh` | Path reference |
-| `build.sh uses set -euo pipefail` | Shell convention |
-| `build.sh supports --no-cache flag` | Force rebuild flag |
-| `build.sh passes --no-cache to docker compose build when set` | NO_CACHE forwarded |
-| `build.sh keeps test-tools image by default (cleanup gated by CLEAN_TOOLS)` | Default keep tools |
-| `build.sh supports --clean-tools flag` | Clean tools flag |
-| `build.sh removes test-tools image when --clean-tools is set` | CLEAN_TOOLS forwarded |
-| `run.sh uses set -euo pipefail` | Shell convention |
-| `exec.sh uses set -euo pipefail` | Shell convention |
-| `stop.sh uses set -euo pipefail` | Shell convention |
-| `_lib.sh derives PROJECT_NAME from DOCKER_HUB_USER and IMAGE_NAME` | Shared derivation |
-| `_lib.sh _compose_project wraps -p with PROJECT_NAME` | Shared compose wrapper |
-| `_lib.sh defines _load_env helper` | Shared env loader |
-| `_lib.sh defines _compute_project_name helper` | Shared helper |
-| `_lib.sh defines _compose wrapper` | Shared compose wrapper |
-| `build.sh routes compose call through _compose_project` | Uses shared lib |
-| `run.sh routes compose calls through _compose_project` | Uses shared lib |
-| `exec.sh routes compose call through _compose_project` | Uses shared lib |
-| `stop.sh routes compose call through _compose_project` | Uses shared lib |
-| `exec.sh loads .env via _load_env helper` | Uses shared lib |
-| `stop.sh loads .env via _load_env helper` | Uses shared lib |
-| `stop.sh no longer needs orphan cleanup (run.sh devel uses up not run)` | No more orphan |
-| `run.sh devel target uses compose up -d (not compose run --name)` | up + exec model |
-| `run.sh devel branch uses compose exec to enter shell` | up + exec model |
-| `run.sh devel branch installs trap to auto-down on exit` | Auto cleanup |
-| `run.sh _devel_cleanup uses short timeout to avoid 10s grace period` | Fast exit |
-| `run.sh non-devel TARGET still uses compose run --rm` | One-shot stages |
-| `run.sh devel branch does not use 'compose run --name'` | Old pattern gone |
-| `run.sh supports --instance flag` | --instance |
-| `exec.sh supports --instance flag` | --instance |
-| `stop.sh supports --instance flag` | --instance |
-| `stop.sh supports --all flag` | --all |
-| `run.sh exports INSTANCE_SUFFIX env var to compose` | env passing |
-| `exec.sh exports INSTANCE_SUFFIX env var to compose` | env passing |
-| `stop.sh exports INSTANCE_SUFFIX env var to compose` | env passing |
-| `run.sh refuses when default container already running and no --instance` | collision |
-| `init.sh-generated compose.yaml uses parameterized container_name` | template gen |
-| `run.sh -h shows --instance in help` | help text |
-| `exec.sh -h shows --instance in help` | help text |
-| `stop.sh -h shows --instance in help` | help text |
-| `build.sh supports --dry-run flag` | --dry-run |
-| `run.sh supports --dry-run flag` | --dry-run |
-| `exec.sh supports --dry-run flag` | --dry-run |
-| `stop.sh supports --dry-run flag` | --dry-run |
-| `build.sh -h shows --dry-run in help` | --dry-run help |
-| `run.sh -h shows --dry-run in help` | --dry-run help |
-| `exec.sh -h shows --dry-run in help` | --dry-run help |
-| `stop.sh -h shows --dry-run in help` | --dry-run help |
-| `exec.sh checks container is running before exec` | precheck |
-| `exec.sh precheck error mentions run.sh hint` | friendly hint |
-| `exec.sh exits non-zero with friendly hint when container not running` | precheck e2e |
-| `exec.sh --dry-run skips precheck and prints compose command` | dry-run e2e |
-| `script/docker/i18n.sh exists` | i18n module exists |
-| `Dockerfile.test-tools includes bats-mock` | bats-mock available in test image |
-| `Dockerfile.test-tools ARG TARGETARCH has no default value (must not shadow BuildKit auto-inject)` | multi-arch build regression |
-| `i18n.sh defines _detect_lang function` | _detect_lang in i18n.sh |
-| `build.sh sources _lib.sh` | build.sh uses shared lib |
-| `run.sh sources _lib.sh` | run.sh uses shared lib |
-| `exec.sh sources _lib.sh` | exec.sh uses shared lib |
-| `stop.sh sources _lib.sh` | stop.sh uses shared lib |
-| `_lib.sh sources i18n.sh (delegates language detection)` | _lib delegates i18n |
-| `setup.sh sources i18n.sh` | setup.sh uses shared i18n |
-| `build.sh -h works when i18n.sh is missing (consumer Dockerfile /lint scenario)` | i18n fallback |
-| `run.sh -h works when i18n.sh is missing` | i18n fallback |
-| `exec.sh -h works when i18n.sh is missing` | i18n fallback |
-| `stop.sh -h works when i18n.sh is missing` | i18n fallback |
-| `setup.sh does not redefine _detect_lang` | No duplication |
-| `.version file exists in template root` | Version file check |
-| `upgrade.sh reads version from template/.version` | .version path |
-| `upgrade.sh does not reference legacy VERSION or .template_version` | Legacy refs purged |
-| `upgrade.sh runs init.sh after subtree pull` | Sync symlinks |
-| `upgrade.sh supports --gen-conf flag` | Flag exists |
-| `upgrade.sh --gen-conf delegates to init.sh --gen-conf` | Delegation |
-| `upgrade.sh --help mentions --gen-conf` | Help text |
-| `upgrade.sh updates main.yaml @tag without clobbering release-worker.yaml` | sed regression |
-| `upgrade.sh main.yaml sed handles semver pre-release tags (RC → RC)` | `-rcN-rcN` regression |
-| `upgrade.sh main.yaml sed handles stable → stable + RC → stable transitions` | RC → stable cleanup |
-| `build-worker.yaml: no legacy in-job test-tools build step` | v0.9.13 GHCR migration |
-| `build-worker.yaml: declares test_tools_version input` | v0.10.1 input replaces GITHUB_WORKFLOW_REF parse |
-| `build-worker.yaml: does not resurrect the GITHUB_WORKFLOW_REF parse step` | regression guard |
-| `build-worker.yaml: test build passes TEST_TOOLS_IMAGE from inputs` | build-arg wiring |
-| `Dockerfile.example has ARG TEST_TOOLS_IMAGE with test-tools:local default` | ARG default |
-| `Dockerfile.example FROM ${TEST_TOOLS_IMAGE} AS test-tools-stage` | named stage alias |
-| `Dockerfile.example test stage copies from test-tools-stage, not test-tools:local` | stage rename migration |
-| `Dockerfile.example declares ENV TZ (matches downstream fleet, #210)` | runtime $TZ alignment |
-| `Dockerfile.example declares ENV LANGUAGE=en_US:en (matches downstream fleet, #210)` | runtime $LANGUAGE alignment |
-| `release-test-tools.yaml exists and pushes to ghcr.io/ycpss91255-docker/test-tools` | GHCR publisher |
-| `release-test-tools.yaml declares packages:write permission` | ghcr auth scope |
-| `release-test-tools.yaml builds multi-arch (amd64 + arm64)` | arch coverage |
-| `release-test-tools.yaml uses template-repo-local Dockerfile path` | no subtree path confusion |
-| `release-worker.yaml does not cp compose.yaml into the release archive` | v0.10.1 cp-list regression |
-| `release-worker.yaml cp-list still includes Dockerfile + scripts` | positive cp-list guard |
-| `build.sh does not source setup.sh (#49 Phase B-1)` | structural guard for #101 class |
-| `run.sh does not source setup.sh (#49 Phase B-1)` | structural guard for #101 class |
-| `build.sh uses subprocess check-drift (#49 Phase B-1)` | drift via subcommand |
-| `run.sh uses subprocess check-drift (#49 Phase B-1)` | drift via subcommand |
-| `run.sh contains XDG_SESSION_TYPE check` | X11/Wayland branch |
-| `run.sh contains xhost +SI:localuser for wayland` | Wayland xhost |
-| `run.sh contains xhost +local: for X11` | X11 xhost |
-| `setup.sh default _base_path uses /..` | Path resolution |
-| `setup.sh default _base_path uses double parent traversal` | Repo root traversal |
-| `Dockerfile.example copies _entrypoint_logging.sh to /usr/local/lib/base/ in devel stage (#368)` | In-image helper COPY + devel-stage placement |
-| `Dockerfile.example commented runtime stage shows _entrypoint_logging.sh COPY example (#368)` | Runtime opt-in scaffold |
-| `_entrypoint_logging.sh header documents in-image source-line (no $USER, no work/.base) (#368)` | Helper Usage docstring positive + negative regression guards |
-
-### test/unit/bashrc_spec.bats (10)
-
-| Test | Description |
-|------|-------------|
-| `defines alias_func` | Function definition |
-| `defines color_git_branch` | Function definition |
-| `defines ebc alias` | Alias definition |
-| `defines sbc alias` | Alias definition |
-| `alias_func is called` | Function call |
-| `color_git_branch is called` | Function call |
-| `color_git_branch sets PS1` | PS1 setting |
-
-### test/unit/ci_spec.bats (25)
-
-| Test | Description |
-|------|-------------|
-| `_install_deps: skips apt-get and git when bats is already installed` | No-op fast path |
-| `_install_deps: dies with clear error when apt-get update fails` | Explicit `apt-get update` error |
-| `_install_deps: dies with clear error when apt-get install fails` | Explicit `apt-get install` error |
-| `_install_deps: dies with clear error when git clone bats-mock fails` | Explicit `git clone` error |
-| `_install_deps: happy path succeeds when bats absent and all deps install cleanly` | Full install path |
-| `_install_deps: rewrites sources.list when APT_MIRROR_DEBIAN differs from default` | TW-mirror sed substitution path |
-| `_install_deps: skips sources.list rewrite when APT_MIRROR_DEBIAN equals default` | Default value short-circuit |
-| `_install_deps: skips sources.list rewrite when APT_MIRROR_DEBIAN unset` | Unset env var short-circuit |
-| `_run_shellcheck: invokes shellcheck against every expected script` | Wired-file regression guard |
-| `_run_shellcheck: picks up every .sh file in script/docker/` | `find` covers new scripts |
-| `_run_shellcheck: exits non-zero when shellcheck fails on any script` | Strict-mode propagation |
-| `_run_via_compose: routes default mode to the ci service with COVERAGE=0` | Service routing — fast path |
-| `_run_via_compose: routes coverage mode to the coverage service with COVERAGE=1` | Service routing — coverage path |
-| `_run_tests: passes --jobs N when parallel is on PATH` | Parallel-present branch |
-| `_run_tests: omits --jobs when parallel is absent (graceful fallback)` | Parallel-missing branch |
-| `main: dispatches no-flag default to the ci service` | End-to-end default dispatch |
-| `main: dispatches --coverage to the coverage service` | End-to-end --coverage dispatch |
-| `main --bats-path: dispatches a single spec to the ci service with BATS_FILE + BATS_ONLY=1` | #523 single-file dispatch |
-| `main --bats-path: accepts a directory` | #523 directory path |
-| `main --bats-path: non-existent path dies with ci_bats_path_not_found` | #523 missing-path guard |
-| `main --bats-path: test/behavioural/ path dies with a clear hint` | #523 behavioural guard |
-| `main --bats-path + --coverage is rejected (ci_bats_path_coverage)` | #523 coverage-combo guard |
-| `main --filter: dispatches with BATS_FILTER + BATS_ONLY=1 and no BATS_FILE` | #523 filter-only dispatch |
-| `_run_bats_path: BATS_FILE runs bats on that path; BATS_FILTER appends -f` | #523 single-path runner |
-| `_run_bats_path: filter-only runs bats across unit + integration` | #523 filter-only runner |
-
-### test/unit/lint_mixed_test_layout_spec.bats (8)
-
-Covers `script/ci/lint_mixed_test_layout.sh` (#495 / ADR-00000004): the
-WARNING-only lint that flags a `test/<category>/` directory mixing test
-runner families (`.bats` + `test_*.py`) at one level and suggests the
-`test/<category>/<tool>/` subdir split. Asserts the warn / silent cases,
-that non-test files are ignored, the non-blocking exit 0, the
-non-directory exit 2, and the `_runner_family` classifier.
-
-| Test | Description |
-|------|-------------|
-| `warns when a category mixes bats and python at one level` | mixed -> WARN |
-| `silent for a single-tool (bats-only) category` | bats-only silent |
-| `silent for a single-tool (python-only) category` | python-only silent |
-| `warns only for the mixed category among several` | per-category scoping |
-| `non-test files do not trigger a warning` | helper / docs ignored |
-| `is non-blocking: exits 0 even when it warns` | advisory exit 0 |
-| `exits 2 when given a non-directory root` | usage error |
-| `_runner_family classifies bats / python / other` | classifier unit |
-
-### test/unit/init_spec.bats (29)
-
-Unit coverage for `init.sh` helpers that previous rounds exercised only
-through the Level-1 integration test. Complements
-`test/integration/init_new_repo_spec.bats` by locking edge cases that
-are hard to trigger from a real `bash template/init.sh` invocation
-(network-down version detection, main.yaml `@ref` fallback,
-`_create_version_file` with no argument).
-
-| Test | Description |
-|------|-------------|
-| `_detect_template_version: parses newest vX.Y.Z tag from git ls-remote` | Happy path + head -1 |
-| `_detect_template_version: returns empty when git ls-remote fails` | Network-down fallback |
-| `_detect_template_version: returns empty when no v*.*.* tags exist` | Nothing to match |
-| `_detect_template_version: ignores non-semver tags (e.g. rc suffixes)` | Regex filters rc / pre-release |
-| `_detect_template_version: reads .version file when present (no network)` | .version file priority |
-| `_detect_template_version: .version file takes priority over git ls-remote` | Local-first resolution |
-| `_create_new_repo: main.yaml uses given ref in workflow @ref` | Ref threading |
-| `_create_new_repo: main.yaml falls back to @main when ref arg omitted` | Default ref |
-| `_create_new_repo: main.yaml falls back to @main when ref arg is empty` | Empty-string → `@main` |
-| `_create_new_repo: does NOT generate .env.example (image name via setup.conf)` | setup.conf rules drive IMAGE_NAME |
-| `_create_symlinks: places 7 wrapper symlinks under script/ (#330)` | 7 wrappers under script/ with ../ targets; justfile at root, no Makefile |
-| `_create_symlinks: places justfile at root with the direct .base/ target (#545)` | root justfile -> .base/script/docker/justfile |
-| `_create_symlinks: does NOT symlink Makefile and cleans a stale root Makefile symlink (#546)` | Makefile retired; stale symlink dropped on upgrade |
-| `_create_symlinks: replaces a stale file at the new symlink path under script/ (#330)` | Re-init over stale file at script/build.sh |
-| `_create_symlinks: removes stale root *.sh symlinks left by pre-#330 init (#330 migration loop)` | Migration: plant 7 root symlinks, re-run, all gone + script/ created |
-| `_create_symlinks: keeps custom .hadolint.yaml when it differs` | Custom-hadolint preservation |
-
-### test/unit/smoke_helper_spec.bats (19)
-
-Exercises the runtime assertion helpers shipped in
-`test/smoke/test_helper.bash` (used by downstream-repo smoke specs via
-`load "${BATS_TEST_DIRNAME}/test_helper"`).
-
-| Test | Description |
-|------|-------------|
-| `assert_cmd_installed passes when cmd is on PATH` | Happy path |
-| `assert_cmd_installed fails with descriptive message when cmd missing` | Missing cmd |
-| `assert_cmd_installed errors when cmd arg missing` | Required arg check |
-| `assert_cmd_runs passes when cmd exits 0` | Happy path |
-| `assert_cmd_runs uses custom version flag when given` | Custom flag |
-| `assert_cmd_runs fails when cmd exits non-zero` | Broken binary |
-| `assert_cmd_runs fails when cmd is not installed` | Missing cmd |
-| `assert_file_exists passes when file is a regular file` | Happy path |
-| `assert_file_exists fails when path is missing` | Missing path |
-| `assert_file_exists fails when path is a directory` | Type check |
-| `assert_dir_exists passes when path is a directory` | Happy path |
-| `assert_dir_exists fails when path is missing` | Missing path |
-| `assert_dir_exists fails when path is a file` | Type check |
-| `assert_file_owned_by passes when owner matches` | Happy path |
-| `assert_file_owned_by fails with owner diff when user mismatches` | Owner mismatch |
-| `assert_file_owned_by fails when path missing` | Missing path |
-| `assert_pip_pkg passes when pip show returns 0` | Package installed |
-| `assert_pip_pkg fails when pip show returns non-zero` | Package missing |
-| `assert_pip_pkg fails when pip is not installed` | pip itself missing |
-
-### test/unit/terminator_config_spec.bats (10)
-
-| Test | Description |
-|------|-------------|
-| `has [global_config] section` | Config section |
-| `has [keybindings] section` | Config section |
-| `has [profiles] section` | Config section |
-| `has [layouts] section` | Config section |
-| `has [plugins] section` | Config section |
-| `profiles has [[default]]` | Default profile |
-| `default profile disables system font` | Font setting |
-| `default profile has infinite scrollback` | Scrollback setting |
-| `layouts has Window type` | Window layout |
-| `layouts has Terminal type` | Terminal layout |
-
-### test/unit/terminator_setup_spec.bats (8)
-
-| Test | Description |
-|------|-------------|
-| `check_deps returns 0 when terminator is installed` | Dependency check |
-| `check_deps fails when terminator is not installed` | Missing dep |
-| `_entry_point calls main when deps pass` | Entry point |
-| `_entry_point fails when deps missing` | Entry point fail |
-| `main creates terminator config directory` | Config dir |
-| `main copies terminator config file` | Config copy |
-| `main calls chown with correct user and group` | Permissions |
-| `script runs entry_point when executed directly` | Direct-run guard |
-
-### test/unit/tmux_conf_spec.bats (12)
-
-| Test | Description |
-|------|-------------|
-| `defines prefix key` | tmux prefix |
-| `sets default shell to bash` | Shell setting |
-| `sets default terminal` | Terminal setting |
-| `enables mouse support` | Mouse |
-| `enables vi status-keys` | vi mode |
-| `enables vi mode-keys` | vi mode |
-| `defines split-window bindings` | Split bindings |
-| `defines reload config binding` | Reload binding |
-| `enables status bar` | Status bar |
-| `sets status bar position` | Status bar position |
-| `declares tpm plugin` | tpm plugin |
-| `initializes tpm at end of file` | tpm init |
-
-### test/unit/tmux_setup_spec.bats (9)
-
-| Test | Description |
-|------|-------------|
-| `check_deps returns 0 when tmux and git are installed` | Dependency check |
-| `check_deps fails when tmux is not installed` | Missing tmux |
-| `check_deps fails when git is not installed` | Missing git |
-| `_entry_point calls main when deps pass` | Entry point |
-| `_entry_point fails when deps missing` | Entry point fail |
-| `main clones tpm repository` | tpm clone |
-| `main creates tmux config directory` | Config dir |
-| `main copies tmux.conf to config directory` | Config copy |
-| `script runs entry_point when executed directly` | Direct-run guard |
-
-### test/unit/upgrade_spec.bats (38)
-
-Unit tests for `upgrade.sh` helpers. Uses the sed-range pattern to extract
-one function at a time into a minimal harness (with `_log` / `_error`
-stubs), so each helper runs in a sandboxed git repo without needing to
-source the full `upgrade.sh` (which would trigger its top-level
-`cd REPO_ROOT`).
-
-Covers: `_warn_config_drift` (silent / fires on drift / diff hint),
-the three safety guards added after the v0.9.7 Jetson incident
-(`_require_git_identity`, `_require_clean_merge_state`,
-`_verify_subtree_intact` with rollback), structural invariants that
-pin call-ordering in `_upgrade` (identity check runs before subtree
-pull, integrity verification runs after, pre-pull HEAD is snapshotted
-for rollback), the R1+ rewrite of `_verify_subtree_intact` (#477)
-that replaces the hard-coded marker list with a path-agnostic
-structural invariant + target-version match (catches destructive
-fast-forward, empty subtree, malformed `.version`, and wrong-tag
-pulls), and the SemVer §11-aware `_semver_cmp` + `_check`
-behavior added for issue #156 (prerelease ahead of latest stable
-must not be reported as "needing downgrade").
-
-| Test | Description |
-|------|-------------|
-| `_warn_config_drift silent when no template/config in HEAD` | Initial setup |
-| `_warn_config_drift silent when pre and post hashes match` | No drift |
-| `_warn_config_drift prints WARNING + diff hint when hashes differ` | Drift reported |
-| `upgrade.sh defines _warn_config_drift` | Helper present |
-| `upgrade.sh invokes _warn_config_drift after subtree pull` | Call site present |
-| `upgrade.sh captures pre-pull template/config tree hash` | Snapshot taken |
-| `_require_git_identity succeeds when name + email are set` | Happy path |
-| `_require_git_identity fails when user.email is unset` | Email guard |
-| `_require_git_identity fails when user.name is unset` | Name guard |
-| `_require_clean_merge_state succeeds in clean repo` | Happy path |
-| `_require_clean_merge_state fails when MERGE_HEAD exists` | Mid-merge guard |
-| `_require_clean_merge_state fails when rebase-merge dir exists` | Mid-rebase guard |
-| `_verify_subtree_intact succeeds when subtree dir + version match target (#477 happy path)` | R1+ happy path |
-| `_verify_subtree_intact rolls back when template/.version is missing` | Destructive-FF rollback |
-| `_verify_subtree_intact rolls back when template/ dir is missing (#477 destructive-FF detector)` | R1+ dir-missing rollback |
-| `_verify_subtree_intact rolls back when template/ dir is empty (#477)` | R1+ empty-dir rollback |
-| `_verify_subtree_intact rolls back when .version content is not semver (#477)` | R1+ semver-shape guard |
-| `_verify_subtree_intact rolls back when .version does not match target (#477 wrong-tag detector)` | R1+ wrong-tag detector |
-| `upgrade.sh calls _require_git_identity before subtree pull` | Pre-flight ordering |
-| `upgrade.sh calls _verify_subtree_intact after subtree pull with target version (#477)` | Post-flight ordering + R1+ caller integration |
-| `upgrade.sh snapshots pre-pull HEAD for rollback` | Rollback anchor |
-| `_semver_cmp: equal versions return 0` | Equality |
-| `_semver_cmp: lower core returns 1` | Behind core |
-| `_semver_cmp: higher core returns 2` | Ahead core |
-| `_semver_cmp: pre-release < final at same core (rc1 < 0.12.0)` | SemVer §11 a |
-| `_semver_cmp: final > pre-release at same core (0.12.0 > rc1)` | SemVer §11 b |
-| `_semver_cmp: rc1 < rc2 (lex pre-release ordering)` | Pre-release order |
-| `_semver_cmp: rc2 > rc1` | Pre-release order |
-| `_semver_cmp: pre-release of newer beats older final (0.12.0-rc1 > 0.11.0)` | Cross-core |
-| `_semver_cmp: older final < pre-release of newer (0.11.0 < 0.12.0-rc1)` | Cross-core |
-| `_check: equal versions report up-to-date and exit 0` | Happy equal |
-| `_check: behind latest reports update available and exits 1` | Behind |
-| `_check: prerelease ahead of latest stable exits 0 (issue #156 case)` | Regression #156 |
-| `_check: stable later than latest stable exits 0 (defensive)` | Local-only tag |
-| `_check: prerelease behind latest stable proposes upgrade (rc1 → 0.12.0)` | Leave prerelease |
-| `_get_latest_version: returns 0 even when internal pipe fails (bash 5.3 set-e safety)` | Alpine bash 5.3 errexit-from-cmdsub workaround (lock the `\|\| true` guard) |
-| `_get_latest_version: empty result feeds _check's 'Could not fetch' guard` | Empty result still surfaces real fetch failures |
-| `_upgrade refuses to downgrade from a newer local version` | Implicit-downgrade guard |
-
-### test/unit/gitignore_spec.bats (16)
-
-Unit tests for `template/script/docker/lib/gitignore.sh` — the canonical
-`.gitignore` set + sync/untrack helpers introduced for issue #172.
-
-| Test | Description |
-|------|-------------|
-| `_canonical_gitignore_entries: emits exactly the 7 canonical lines` | Single source of truth |
-| `_canonical_gitignore_entries: list is stable order` | Deterministic output |
-| `_sync_gitignore: creates the file when missing, with marker block + all entries` | Greenfield |
-| `_sync_gitignore: empty file gets marker block + all entries appended` | Empty file |
-| `_sync_gitignore: file with all entries already present is a no-op` | Already-synced |
-| `_sync_gitignore: appends only missing entries when subset already present` | Drift fill-in |
-| `_sync_gitignore: preserves user-defined lines (bridge.yaml, .env.gpg, .claude/)` | User-line preservation |
-| `_sync_gitignore: idempotent — second invocation produces no further changes` | Idempotency |
-| `_sync_gitignore: no duplicate canonical lines after re-run` | No-dup invariant |
-| `_sync_gitignore: ends with newline so future appends start on their own line` | Trailing-newline guarantee |
-| `_untrack_canonical_in_repo: git rm --cached for tracked compose.yaml` | 15-repo drift fix |
-| `_untrack_canonical_in_repo: leaves untracked files alone` | Scope guard |
-| `_untrack_canonical_in_repo: no-op when no canonical files tracked` | Healthy-repo no-op |
-| `_untrack_canonical_in_repo: handles tracked coverage/ directory` | Directory entry |
-| `_untrack_canonical_in_repo: idempotent — second run succeeds without error` | Re-run safety |
-| `_untrack_canonical_in_repo: untracks all canonical entries that match` | Multi-entry sweep |
-
-### test/integration/init_new_repo_spec.bats (42)
-
-End-to-end verification that `init.sh` produces a complete repo skeleton in
-an empty directory. **Level 1** (file generation only, no Docker). The
-**Level 2** equivalent (real `build.sh` / `run.sh` / `exec.sh` / `stop.sh`)
-runs as the `integration-e2e` job in `.github/workflows/self-test.yaml`,
-which has access to a Docker daemon on the host runner.
-
-| Test | Description |
-|------|-------------|
-| `init.sh detects empty dir and creates new repo skeleton` | Smoke |
-| `new repo: Dockerfile is copied from template` | Dockerfile gen |
-| `new repo: compose.yaml exists and references the repo name` | compose gen |
-| `new repo: .env.example is NOT generated (image name via setup.conf rules)` | setup.conf rules drive IMAGE_NAME |
-| `new repo: script/entrypoint.sh exists and is executable` | entrypoint gen |
-| `new repo: script/entrypoint.sh sources [logging] helper by default (refs #364)` | default in-image helper source line + comment present; ${USER} / /home/ absent (regression guards) |
-| `new repo: smoke test skeleton exists for the repo` | smoke skeleton |
-| `new repo: .github/workflows/main.yaml exists with reusable workflow ref` | CI gen |
-| `new repo: main.yaml grants permissions: contents: write` | #62 release perms |
-| `new repo: .gitignore exists` | gitignore |
-| `new repo: doc/ tree exists with README translations` | i18n docs |
-| `new repo: doc/test/TEST.md exists` | TEST.md gen |
-| `new repo: doc/changelog/CHANGELOG.md exists` | CHANGELOG gen |
-| `new repo: build.sh symlink lives under script/, not root (#330)` | symlink target moved to script/build.sh |
-| `new repo: 7 wrapper symlinks under script/, justfile at root (#330, #546)` | symlink set: 7 wrappers + justfile root, no Makefile |
-| `new repo: config/ is an empty placeholder (template#254 layered override)` | config placeholder |
-| `new repo: init.sh preserves pre-existing config/ directory (no clobber)` | config preservation |
-| `new repo: init.sh drops stale config symlink before creating placeholder` | config-symlink drop |
-| `Dockerfile.example references CONFIG_SRC="config" (not .base/config)` | CONFIG_SRC default |
-| `Dockerfile.example has layered config COPY chain (template#254)` | layered COPY order |
-| `Dockerfile.example declares ENV HOME before WORKDIR ${HOME}/work (#334)` | HOME env directive |
-| `Dockerfile.example sets up bashrc.d drop-in directory (template#254)` | bashrc.d setup |
-| `new repo: Dockerfile contains _entrypoint_logging.sh in-image COPY (#368)` | End-to-end check on init.sh-generated repo |
-| `new repo: .base/.version exists (no legacy VERSION / .template_version)` | version file |
-| `new repo: re-running init.sh on the result is idempotent` | idempotent |
-| `new repo: init.sh creates setup_tui.sh symlink under script/ (not legacy tui.sh)` | setup_tui under script/ |
-| `new repo: init.sh removes stale tui.sh symlink from earlier versions (#330 stale-removal loop)` | upgrade cleanup |
-| `new repo: init.sh removes stale root *.sh symlinks (#330 migration)` | migrate 7 root symlinks to script/ |
-| `new repo: build.sh -h works against the generated symlink` | smoke script/build.sh |
-| `new repo: run.sh -h works against the generated symlink` | smoke script/run.sh |
-| `new repo: exec.sh -h works against the generated symlink` | smoke script/exec.sh |
-| `new repo: stop.sh -h works against the generated symlink` | smoke script/stop.sh |
-| `new repo: setup.sh symlink under script/ → ../.base/script/docker/setup.sh` | setup.sh under script/ |
-| `new repo: setup.sh -h works against the generated symlink` | smoke script/setup.sh |
-| `init.sh --gen-conf copies setup.conf to repo root` | setup.conf gen |
-| `init.sh --gen-conf refuses to overwrite existing setup.conf` | overwrite safety |
-| `new repo: .gitignore contains compose.yaml (derived artifact)` | gitignore compose.yaml |
-| `new repo: .gitignore contains .env (derived artifact)` | gitignore .env |
-| `new repo: compose.yaml has AUTO-GENERATED header (produced by setup.sh)` | setup.sh generated compose.yaml |
-| `new repo: compose.yaml ships devices: /dev:/dev by default` | default device mount |
-| `new repo: setup.conf mount_1 is NOT empty after first init` | workspace writeback non-empty |
-| `new repo: per-repo setup.conf auto-created on first init (workspace writeback)` | #201 — bootstrap writes WS_PATH back |
-
-### test/integration/fresh_clone_portability_spec.bats (2)
-
-End-to-end verification for the fresh-clone-on-a-different-machine scenario:
-the consumer repo's `setup.conf` has already been committed by another
-contributor and carries either a stale absolute `mount_1` path (the Jetson
-bug) or the portable `${WS_PATH}` form. Runs the real `build.sh` +
-`setup.sh` (no mocks) and asserts the auto-migration / per-machine detection
-pipeline lands a valid `.env` + `compose.yaml`. **Level 1** (no Docker
-invocation — `build.sh --dry-run`).
-
-| Test | Description |
-|------|-------------|
-| `fresh clone with stale absolute mount_1: build.sh auto-migrates + generates local .env` | Stale-path auto-migrate |
-| `fresh clone with portable ${WS_PATH} mount_1: no warning, .env gets local path` | Happy path round-trip |
-
-### test/integration/wrapper_compose_dispatch_spec.bats (6)
-
-Behavioural assertion (#490) that every wrapper routes its `docker compose`
-calls through the `-p`-injecting dispatcher. Reuses the
-`fresh_clone_portability_spec.bats` fixture pattern (cp `/source` -> `.base/`,
-symlink the wrappers from the repo root, materialize `.env` + `compose.yaml`
-via `build.sh --dry-run`), then runs each wrapper with `--dry-run` and
-inspects the planned `[dry-run] docker compose -p <project> <verb>` line.
-Immune to internal renames (replaces the old name-coupled `_compose_project` /
-`_app_cleanup` greps in `template_spec.bats`) and catches a raw-`docker
-compose` bypass (a missing `-p`). **Level 1** (no Docker invocation).
-
-| Test | Description |
-|------|-------------|
-| `build.sh --dry-run dispatches compose build with -p project flag` | build dispatch |
-| `run.sh --dry-run (default devel) dispatches compose up + exec with -p` | run devel up+exec |
-| `exec.sh --dry-run dispatches compose exec with -p` | exec dispatch |
-| `stop.sh --dry-run dispatches compose down with -p` | stop dispatch |
-| `run.sh foreground --dry-run installs cleanup that downs with --remove-orphans` | EXIT-trap cleanup |
-| `no wrapper dispatches compose without -p (bypass regression)` | bypass catcher |
-
-### test/integration/upgrade_spec.bats (16)
-
-End-to-end verification for `upgrade.sh` driving a real subtree update
-against a fake template remote (bare repo with `v0.9.5` / `v0.9.7` tags
-on a minimal subtree layout) attached to a sandbox downstream repo.
-**Level 1** (no Docker). Exercises the happy path, the pre-flight
-guards, the destructive-FF rollback path added after the Jetson v0.9.7
-incident (stubs `git-subtree pull` via `GIT_EXEC_PATH` to simulate the
-bug and asserts the repo is restored), and the post-#284 Dockerfile
-lint-stage auto-patch that heals downstream Dockerfiles missing the
-`COPY .base/script/docker/lib /lint/lib` line (#348).
-
-| Test | Description |
-|------|-------------|
-| `upgrade.sh v0.9.7: bumps template/.version, pulls new content, updates main.yaml` | Happy path |
-| `upgrade.sh patches Dockerfile lint stage when missing COPY .base/script/docker/lib /lint/lib (#348)` | Auto-heal post-#284 lib drift on first upgrade |
-| `upgrade.sh is idempotent on Dockerfile already containing the lib COPY line (#348)` | Already-patched Dockerfile is unchanged on re-run |
-| `upgrade.sh warns + skips Dockerfile patch when stock shellcheck anchor is missing (#348)` | Custom Dockerfile shape opts out of auto-heal |
-| `upgrade.sh continues cleanly when no Dockerfile at repo root (#348)` | Subtree-only repos (no consumer Dockerfile) skip silently |
-| `upgrade.sh patches Dockerfile COPY *.sh /lint/ → script/*.sh /lint/ (#399)` | Auto-patch stale root COPY post-#330 |
-| `upgrade.sh is idempotent when Dockerfile already has COPY script/*.sh /lint/ (#399)` | Already-patched COPY skipped |
-| `upgrade.sh skips #399 patch when Dockerfile has no COPY *.sh /lint/ line` | No stale line to patch |
-| `upgrade.sh patches stale COPY *.sh /lint/ even when COPY script/*.sh /lint/script/ exists (#403)` | Regression: /lint/script/ must not false-positive |
-| `upgrade.sh v0.9.7 is idempotent on a second run` | Re-run is no-op |
-| `upgrade.sh --check reports update available from v0.9.5 → v0.9.7` | --check flag |
-| `just upgrade-check (downstream justfile): exit 0 when update available (#175, #546)` | Regression #175: recipe wraps exit 1 (skips w/o just) |
-| `just upgrade-check (downstream justfile): exit 0 when up-to-date (#546)` | Up-to-date path stays green (skips w/o just) |
-| `upgrade.sh fails fast when git identity is missing` | Pre-flight identity guard |
-| `upgrade.sh fails fast when MERGE_HEAD is present` | Pre-flight merge-state guard |
-| `upgrade.sh rolls back when git-subtree does a destructive fast-forward` | Destructive-FF rollback |
-
-### test/integration/gitignore_sync_spec.bats (8)
-
-End-to-end coverage that wires `lib/gitignore.sh` through `init.sh`'s
-new-repo + existing-repo paths and `upgrade.sh`'s commit step. Standalone
-fixture (independent of `upgrade_spec.bats`'s stub-init fixture) because
-gitignore sync requires the **real** `init.sh` to run during Step 3 of
-`upgrade.sh`. Issue #172.
-
-| Test | Description |
-|------|-------------|
-| `init.sh new-repo: .gitignore contains all 7 canonical entries` | New-repo path uses lib |
-| `init.sh new-repo: .gitignore has the 'managed by template' marker` | Marker comment present |
-| `init.sh existing-repo: appends missing canonical entries to user .gitignore` | Drift fill-in |
-| `init.sh existing-repo: untracks compose.yaml that was committed` | 15-repo drift heal |
-| `init.sh existing-repo: setup.conf stays committed across init runs (#201)` | 2-file model: setup.conf is user override |
-| `init.sh existing-repo: idempotent — second run produces no .gitignore changes` | Re-run no-op |
-| `upgrade.sh end-to-end: synced .gitignore + untracked compose.yaml in single commit` | One-shot upgrade |
-| `upgrade.sh end-to-end: idempotent on a second run — no extra commits` | Re-upgrade clean |
-
-## Behavioural Tests (opt-in)
-
-Specs that drive `docker buildx build --target runtime-test` against
-synthesized fixtures so the runtime smoke gate in `Dockerfile.example`
-is genuinely exercised end-to-end — not just static-grep asserted
-in `template_spec.bats`. Issue #249.
-
-Excluded from the `1080` self-test total because they require host
-docker access (mounted via the `ci-behavioural` compose service)
-which the default `ci` service does NOT provide. Run with `make
--f Makefile.ci test-behavioural` locally, or via the dedicated
-`Behavioural Test` job in `self-test.yaml` on CI. Each test
-invokes one `docker buildx build` (~5-15s amd64, ~30-60s arm64
-QEMU); the dedicated `template-behavioural` buildx builder
-(created/pruned per ci.sh run) isolates the cache from the host's
-default context.
-
-### test/behavioural/runtime_test_smoke_spec.bats (5)
-
-| Test | Description |
-|------|-------------|
-| `runtime-test build succeeds with default smoke command` | Baseline `whoami && bash --version` ARG default works |
-| `runtime-test build succeeds with && chain override (#243 word-split regression)` | Wrapper preserves shell operators |
-| `runtime-test build succeeds with bash parameter expansion override (#249 dash-source regression)` | `${var:offset:length}` works (would fail under `sh -c`) |
-| `runtime-test build succeeds with bash [[ test operator override (#249)` | `[[` works (sister bash-only regression guard) |
-| `runtime-test build FAILS when smoke command exits non-zero (gate-fires assertion)` | Negative case: the gate actually gates |
-
-## Smoke Tests
-
-Shared specs that ship with `template/test/smoke/` and run at Dockerfile
-`test`-stage build time (i.e. during `./build.sh test`) inside both this
-repo and every downstream repo that consumes the template. They assert
-the integrity of the generated `compose.yaml` + the wrapper scripts'
-`-h` / `--help` paths. **Not** part of the 935-test self-test count
-(those run via `make -f Makefile.ci test` and never enter the build
-graph).
-
-How they reach downstream repos: each `Dockerfile`'s `test` stage does
-
-```dockerfile
-COPY template/test/smoke/ /smoke_test/
-COPY test/smoke/ /smoke_test/
-RUN bats /smoke_test/
+This file is the index. The taxonomy is ISTQB-aligned (ADR-00000018):
+the **levels** are Unit -> Integration -> System -> Acceptance, plus the
+shipped build-time **Smoke** type. Per-category spec catalogs live in the
+sibling docs below.
+
+> **No suite total is recorded here, and that is the decision**
+> (ADR-00000028 sec. 1 and 3). An aggregate over the working tree names
+> nothing it measured, so it is wrong between every commit and its
+> resync, and the lines that carried it were the ones every branch had to
+> edit. Ask the run instead: `just test` reports what it ran, and a
+> released version's figure belongs to that release.
+>
+> The `just test` self-test suite is **Unit + Integration** -- what CI runs
+> in the `coverage` matrix (under kcov) and the `bats-fragile` job (the
+> kcov-fragile tests, uninstrumented). System and smoke specs are
+> catalogued here too but are **not** part of it: System specs need host
+> docker access and are opt-in, and smoke specs are Dockerfile
+> `test`-stage build-time assertions, not self-tests. Acceptance is a
+> host-driven level with no bats specs by design: it drives a real
+> scaffolded consumer + built image via `script/ci/acceptance.sh` -- the
+> `acceptance` job in CI, `just test acceptance` locally -- not the
+> mounted-`/source` sandbox (see [acceptance.md](acceptance.md)).
+
+## Test Docs by Level / Type
+
+| Doc | Scope |
+|-----|-------|
+| [unit.md](unit.md) | `test/bats/unit/` -- library, wrappers, generators, templates (Unit level) |
+| [integration.md](integration.md) | `test/bats/integration/` -- init / upgrade / dispatch across components (Integration level) |
+| [system.md](system.md) | `test/bats/system/` -- opt-in `runtime-test` buildx specs, gate-fires Regression (System level, host docker) |
+| [acceptance.md](acceptance.md) | `test/bats/acceptance/` -- consumer framework + UX, UAT/OAT (Acceptance level; host-driven via `script/ci/acceptance.sh` -- the `acceptance` job and `just test acceptance`, #785, base#1409) |
+| [smoke.md](smoke.md) | `dist/test/bats/smoke/` -- shipped per-stage build-time smoke templates (Smoke type) |
+
+## Running the suite without `just test`: prerequisites
+
+`just test` supplies two things before the suite starts. A bare
+container run (the test-tools image started directly, or a job that skips
+the host step) does not, and `test.sh --ci` refuses at once, naming each
+of these that is missing in a single message (event
+`ci_missing_prerequisite`):
+
+- `.prev-release/tags.txt`, produced on the host by
+  `script/test/prepare-prev-release.sh`. The previous-release upgrade spec
+  reads it. It is demanded when the dispatch can run that spec: the whole
+  suite (plain or coverage), a shard or the fragile set holding it, or a
+  path that contains it.
+  A `--filter` with no path always demands it, even when the regex
+  selects none of that spec's tests, because the regex is evaluated by
+  bats and not by the check; pass a path as well to narrow the run. It
+  may be empty (no release owed).
+- `HOST_UID` and `HOST_GID`, the uid and gid the suite hands the checkout
+  back to (`-e HOST_UID=$(id -u) -e HOST_GID=$(id -g)`).
+
+A third need, a readable git repository for one pin-registry test, is
+neither supplied by `just test` nor checked up front: a worktree checkout
+mounted into the container has no readable `.git`, and refusing there
+would break supported runs. Reporting it by name is tracked in base#1996.
+
+## Running one spec: `just test bats-path`
+
+```bash
+just test bats-path test/bats/unit/justfile_spec.bats
+just test bats-path test/bats/unit/schema_spec.bats --filter 'gpu_count'
+just test bats-path test/bats/integration/            # a directory works too
 ```
 
-so the shared specs and any per-repo `test/smoke/` overlay execute
-together. `display_env.bats` self-skips on headless repos by detecting
-the absence of GUI lines in the generated `compose.yaml`.
+The TDD inner loop, and the fastest thing in this file: it skips the
+static-lint table and kcov both, so what a red-green iteration costs is a
+container start plus the spec you named. `--filter <regex>` narrows further,
+to one `@test` within the file, and the regex reaches bats intact -- a space
+or a `|` in it is not re-split or read as a pipeline by the recipe's shell.
 
-### test/smoke/script_help.bats (27)
+The argument is required. A bare `just test bats-path` is an error naming the
+missing `spec`, not a run -- bare `just test` is the whole suite, and a typo
+must not become one.
 
-Locks the `-h` / `--help` invariants on the four wrapper scripts
-(`build.sh` / `run.sh` / `exec.sh` / `stop.sh`) plus the `_LANG`
-auto-detection rules in `build.sh` (`LANG=zh_TW.UTF-8` → zh, `ja_JP`
-→ ja, `en_US` → en, `SETUP_LANG` overrides `LANG`) plus #222
-`--help` / `--lang` order independence (pre-pass scans for `--lang`
-before main parse so `<script> --help --lang zh-TW` produces zh-TW
-usage, not English).
+For the same narrowing under instrumentation, see `coverage-path` below; the
+runner refuses the two flags together, so they are separate recipes rather
+than one with a switch.
 
-| Test | Description |
-|------|-------------|
-| `build.sh -h exits 0` | Wrapper smoke |
-| `build.sh --help exits 0` | Long flag |
-| `build.sh -h prints usage` | Output sanity |
-| `build.sh -h describes auto-apply default (no stale 'warn on drift', #365)` | Help text describes auto-apply, not stale warn-on-drift |
-| `run.sh -h exits 0` | Wrapper smoke |
-| `run.sh --help exits 0` | Long flag |
-| `run.sh -h prints usage` | Output sanity |
-| `run.sh -h describes auto-apply default (no stale 'warn on drift', #365)` | Help text describes auto-apply, not stale warn-on-drift |
-| `exec.sh -h exits 0` | Wrapper smoke |
-| `exec.sh --help exits 0` | Long flag |
-| `exec.sh -h prints usage` | Output sanity |
-| `stop.sh -h exits 0` | Wrapper smoke |
-| `stop.sh --help exits 0` | Long flag |
-| `stop.sh -h prints usage` | Output sanity |
-| `build.sh detects zh from LANG=zh_TW.UTF-8` | i18n detect — zh-TW |
-| `build.sh detects ja from LANG=ja_JP.UTF-8` | i18n detect — ja |
-| `build.sh defaults to en for LANG=en_US.UTF-8` | i18n detect — en default |
-| `build.sh SETUP_LANG overrides LANG` | i18n env override |
+## Running one spec under kcov: `just test coverage-path`
 
-### test/smoke/display_env.bats (11)
+```bash
+just test coverage-path test/bats/unit/lib_spec.bats
+just test coverage-path test/bats/unit/lib_spec.bats --filter 'nounset'
+just test coverage-path test/bats/integration/          # a directory works too
+```
 
-Asserts the generated `compose.yaml` carries the X11 / Wayland env
-+ volume block expected by GUI containers, and that `run.sh` runs the
-right `xhost` command per session type. Auto-skipped when the repo's
-`compose.yaml` has no GUI block (headless repos like `multi_run`).
+Some bugs are only visible under instrumentation: the spec is red under kcov
+and green without it. kcov wraps every bash process it traces, sets its own
+`PS4`, and perturbs a nested `set -u` shell, so a spec can depend on something
+that only the coverage run disturbs -- which is precisely the class the
+coverage matrix exists to catch, and the class that is hardest to iterate on.
+The other instrumented entries are the whole suite (serially, or as parallel
+kcov processes) and a whole shard, minutes each; this one runs the spec you
+name.
 
-| Test | Description |
-|------|-------------|
-| `compose.yaml contains WAYLAND_DISPLAY env` | Wayland env line |
-| `compose.yaml contains XDG_RUNTIME_DIR env` | Wayland session dir env |
-| `compose.yaml contains XAUTHORITY env` | X11 auth env |
-| `compose.yaml mounts XDG_RUNTIME_DIR as rw` | Wayland socket mount |
-| `compose.yaml mounts XAUTHORITY volume` | X11 auth mount |
-| `compose.yaml has no consecutive duplicate keys` | YAML hygiene |
-| `compose.yaml mounts X11-unix volume` | X11 socket mount |
-| `run.sh contains XDG_SESSION_TYPE check` | Session-type branch |
-| `run.sh calls xhost +SI:localuser on wayland` | Wayland xhost path |
-| `run.sh calls xhost +local: on X11` | X11 xhost path |
-| `run.sh defaults to X11 xhost when XDG_SESSION_TYPE unset` | Fallback path |
+`--filter <regex>` narrows further, to one `@test` within the file, and the
+regex reaches bats intact -- a space or a `|` in it is not re-split or read as
+a pipeline by the recipe's shell (base#1284).
 
-### test/smoke/test_helper.bash
+**It reports no coverage figure, deliberately.** The kcov report goes to a
+throwaway directory inside the container and is removed on the way out, so
+nothing this mode runs can write `coverage/cobertura.xml` -- which the
+coverage-gate merges into the project line rate -- or `coverage/timings.tsv`,
+which becomes the next partition's weights. One spec's covered lines over the
+whole tree's denominator is not a project rate. Ask for a figure with
+`just test coverage` / `just test coverage-local` (full suite) or
+`just test coverage <n>/<total>` (one shard); ask for a RUN with this.
 
-Not a spec — runtime helper (`assert_compose_has` / `skip_if_headless`
-etc.) loaded by every smoke spec via `load "${BATS_TEST_DIRNAME}/test_helper"`.
-Asserts in this file are exercised via `test/unit/smoke_helper_spec.bats`
-(which IS in the 935 self-test count).
+**It does not consult the shard partition, and that is load-bearing.** The
+partition is greedy longest-processing-time bin-packing over per-spec weights
+CI restores from cache and hands every shard as one blob. A shard reads only
+those weights -- `just test coverage <n>/<total> <weights>` names CI's file
+(the `shard-weights` artifact) -- and with no weights, or an empty file, it
+falls back to `@test` counts, as CI's cache-miss shards do; it never reads a
+checkout's `test/bats/.shard-weights`. Without CI's weights the local partition
+is a genuinely different one -- during #898 a spec sat in CI's shard 1/8 and
+the local 4/8, and a local `just test coverage 1/8` never ran the failing specs
+at all (base#1410). Naming the path removes the question: the spec you name is
+the spec that runs, in both places.
+
+`just test bats-path <spec>` (above) remains the FAST loop -- no ShellCheck,
+no kcov, on the `ci` service. The runner flag behind it, `--bats-path`,
+refuses `--coverage` and still does: that combination is this recipe, on the
+`coverage` service, which is where kcov lives.
+
+## A full-scope coverage run on all your cores: `just test coverage-local`
+
+```bash
+just test coverage-local        # N = nproc
+just test coverage-local 8      # N = 8
+```
+
+It runs the same specs `just test coverage` runs -- both walk one roster,
+`_coverage_pool_files`, so the set is identical by construction rather than
+by a count kept in step here -- and writes the same `coverage/` tree,
+including the `scope=full` stamp `just release coverage-badge` requires.
+What differs is how many cores it uses: N concurrent kcov processes over
+the shared time-balanced partition, merged with `kcov --merge` into one
+report. Measured on a 32-core machine: 34 minutes becomes 5.
+
+**It is not line-for-line the serial run, and the difference is the
+suite's.** The merged report's instrumented set is identical and the mode
+is deterministic, but its covered set is 27 lines (0.33%) smaller,
+concentrated in three localised lookup tables. 12 of those 27 are already
+lost at `just test coverage-local 1`, where there is no partition at all,
+so it is not the merge: the suite covers slightly different lines
+depending on the order it runs in. ADR-00000008's Measurement has the
+numbers and the control that separates the two.
+
+**Why processes and not `bats --jobs`.** A coverage SHARD does run its bats
+under `--jobs` inside one kcov (base#1060). The full-suite run does not, and
+the difference is measured rather than assumed. kcov's bash engine parses one
+xtrace stream per traced process and is single-threaded, so every concurrent
+bats job feeds that one parser: at shard volume it keeps up -- seven of eight
+runs reproduce the serial covered set exactly, the eighth was short 3 lines of
+6207 -- and at whole-suite volume it does not: 8617 covered lines serial,
+reproducibly, against 8532 and 8587 parallel, each a strict subset of the
+serial set and the two differing from each other. What is dropped is trace,
+not execution; the lost lines sit in subprocess-heavy specs whose tests PASS.
+
+The bound is therefore trace VOLUME through one parser, and N independent kcov
+processes remove it: each parses only its own slice, into its own database,
+sharing nothing until the merge. That makes this mode the remedy for the
+full-suite case base#1060 could not take, not a competitor to it
+(ADR-00000008, both amendments).
+
+**Prefer it over `just test coverage` on a machine with cores to spare.**
+The release path needs a full-scope run -- the badge generator refuses a
+partial one -- so the serial run sits on the critical path of every release.
+The shard matrix does not help there: one runner runs one job, so eight
+matrix entries on one machine run one after another.
+
+**A slice that produced no report FAILS the run.** Not a smaller merged
+total: merging the survivors would publish a shrunken line set under a
+whole-suite certificate, which reads as a coverage regression rather than
+as the lost slice it is. The same applies to a job count that is not a
+positive integer, and to asking for more slices than the suite has specs.
+
+`just test coverage <n>/<total>` remains the way to prove ONE matrix slice
+locally. The two answer different questions: that one asks what a CI shard
+does, this one asks what the project's rate is.
+
+## Static lints and where they are enforced
+
+The `just test` lint phase runs the tools listed in `script/test/test.sh`'s
+`_LINT_TOOLS` table. That table is the local gate; it is **not** the CI gate,
+because no CI job runs the phase (the lint jobs narrow to one tool, and every
+bats / coverage job sets `BATS_ONLY=1` / `COVERAGE=1`, which skip it). Each
+tool therefore needs its own join to `.github/workflows/self-test.yaml`:
+
+| Lint | Enforces | CI job | Gated? |
+|------|----------|--------|--------|
+| `shellcheck` | shell static analysis | `shellcheck` (`--lint --shellcheck`) | `select_shellcheck` |
+| `hadolint` | Dockerfile static analysis | `hadolint` (`--lint --hadolint`) | `select_hadolint` |
+| `issueref` | no transient `#NNN` in code comments (ADR-00000013) | `lint-static` (one group) | ungated |
+| `adr-numbering` | `doc/adr/` duplicate-free + well-formed | `lint-static` (one group) | ungated |
+| `adr-structure` | every ADR carries each required part exactly once at column 0 -- `> Serves:`, Context, Decision, Consequences, Alternatives, Status | `lint-static` (one group) | ungated |
+| `stale-setup-conf` | no legacy `config/docker/setup.conf` under `dist/` | `lint-static` (one group) | ungated |
+| `readme-sync` | localized READMEs still match `README.md` | `lint-static` (one group) | ungated |
+| `doc-counts` | the figures / catalog rows below | `doc-counts` (`--lint --doc-counts`) | ungated |
+| `home-literal` | no concrete username in a home path under `dist/` or `dockerfile/` (ADR-00000024) | `lint-static` (one group) | ungated |
+| `arch-literal` | no bare architecture literal in a shipped Dockerfile under `dist/` or `dockerfile/`; architecture comes from `ARG TARGETARCH`, and a mapping onto an upstream asset spelling opts out with a stated reason | `lint-static` (one group) | ungated |
+| `moving-tag` | no workflow, Dockerfile, compose file or script in base resolves the test-tools image by `:latest`, `:main`, no tag or a tag decided at run time, outside the per-line allow-list in `script/test/drivers/moving_tag.sh` (base#1647) | `lint-static` (one group) | ungated |
+| `bash-source-guard` | no undefaulted `BASH_SOURCE` self-location read under `dist/` or `script/` | `lint-static` (one group) | ungated |
+| `early-close-reader` | no `\| head` / `\| grep -q` under `dist/` or `script/`, where an early-closing reader strands its writer and `pipefail` inverts the answer | `lint-static` (one group) | ungated |
+| `errexit-bang` | no `!` statement outside the LAST statement of any `*.bats` body in the repo, and none handing its verdict on via a `;`, an async `&` or an `\|\| true` anywhere in it, continuation lines included. An `\|\|` with a live right operand still exempts the statement -- `! A \|\| return 1` fails its test from any position -- unless a RIGHT operand -- one after such an operator, never the leading `!` that made the statement a candidate -- is itself `!`-inverted: bash exempts THAT from errexit too, so `! A \|\| ! B` aborts nothing and is judged by position and by `;` like any other statement. It is the list's FINAL operand that decides whether it can abort, and the whole class is declined rather than only the inert half, so a live chain (`! A \|\| ! B \|\| return 1`, which DOES abort from a non-final position) is reported alongside it: telling them apart needs the chain evaluated, not read, and that over-report costs one allow region. The judgement is made on the FOLDED statement: physical lines are joined while the text is INCOMPLETE -- a `\` continuation, a quote or a `(` still open, or a `\|` / `\|\|` / `&&` / `\|&` still waiting for its right operand -- and the scan then runs once from the first character, so a separator inside a `( ... )` is the argument's wherever the `(` and its `)` sit. The `\` join is a SPLICE, matching bash: `! grep -q A\` over `#b f; true` is the one word `A#b` and a live `; true`, while `! grep -q A \` over the same text is a comment. The fold answers where a statement STARTS as well as where it ends: a `!` line read in as an operator's right operand -- `echo a \|\|` over `! grep -q A f; true` -- is judged from the line the `!` opens on, over the span that begins there, so the `\|\|` in front of it stays the `echo`'s rather than being read as the `!`'s own hand-off. A statement still unfinished where its body closes is REPORTED when that span is a `!` one, or when an unterminated quote or `(` folded a line opening with `!` into it; otherwise it is unreadable but provably hid nothing this rule judges, which is stated in the driver rather than claimed away. Every row that judges a `!` line is silenced by the allow region; the two that report the FILE instead -- a body left open at EOF, an unbalanced allow marker -- are deliberately not, because the mechanism they are about must not be able to silence them. What is NOT modelled is listed in the driver header with the direction each errs in: `$'...'`, backticks, a heredoc's fixture text and a `!` that ends a compound command ending the body (#991) all OVER-report, which is the refusing direction. The ones that MISS are a `}` at column 0 inside a heredoc, a CRLF file (#990), and the `{ }` half of that same compound-command entry (#991): a brace group carries the `!` exemption out of itself, so a one-line `{ ! cmd; }` away from the body's last statement is inert in bash and unreported, because the scan needs `!` as the statement's first token and there it is `{`. Those two are not every miss the lint has, and the list does not claim to be: the `\|\|` narrowings the driver states separately miss as well -- an always-zero GROUP (`\|\| { true; }`, `\|\| ( true )`) and an operand outside the closed set of always-zero builtins that cannot fail in practice (`\|\| echo x`) are inert and go unreported, and a `;` behind either is swallowed with them (#992). A list whose FINAL operand cannot fail is inert in EVERY position, so position cannot catch it either -- `! A && ! B \|\| echo x` as a body's last statement is such a case, and a spec PINS it as a known miss so it cannot change shape unnoticed; that spec is inverted when #992 lands. The population is derived by walking the tree, not listed: `test/bats/` and the shipped `dist/test/bats/smoke/` both count | `lint-static` (one group) | ungated |
+| `derived-figures` | a figure a document repeats matches the code that defines it | `lint-static` (one group) | ungated |
+| `i18n-orphan` | no identifier-shaped token in a translation's code spans that `README.md` never names | `lint-static` (one group) | ungated |
+| `self-hosted-guard` | a job that can land on the org's self-hosted runner is guarded to same-repository events (ADR-00000026) | `lint-static` (one group) | ungated |
+| `tool-provenance` | no CI job runs a tool this repo pins unless the job also obtains that pin | `lint-static` (one group) | ungated |
+| `changelog-entry` | no `[Unreleased]` changelog entry over 700 chars (measured whitespace-collapsed over the whole entry), no entry repeating another's lead bullet, no `### <category>` heading opening twice in one release block, and every `### <category>` heading one of the seven in `script/release/changelog_categories.sh` | `lint-static` (one group) | ungated |
+| `changelog-layout` | the split changelog stays addressable: `doc/changelog/CHANGELOG.md`'s index is re-derived from the per-series files and must match byte for byte | `lint-static` (one group) | ungated |
+| `pin-coverage` | every third-party version this repo names is declared to the upstream-release watch, so nothing is pinned with nothing watching it | `lint-static` (one group) | ungated |
+| `action-ref-agreement` | every call site of the same GitHub Action agrees on one ref | `lint-static` (one group) | ungated |
+| `generated-workflow-actions` | a workflow `init.sh` / `upgrade.sh` writes into a consumer keeps its action refs in lockstep with this repo's own | `lint-static` (one group) | ungated |
+| `just-provenance` | every site that obtains the `just` runner names the one pinned version | `lint-static` (one group) | ungated |
+| `catalog-description` | every `@test` says why its case matters, in the `# why:` marker the catalogues render | `lint-static` (one group) | ungated |
+| `spec-repo-root` | a spec's `REPO_ROOT` is a fixture, never the live checkout | `lint-static` (one group) | ungated |
+| `test-name-backtick` | a `@test` name is a literal -- a backtick in one is executed by bats at collection time | `lint-static` (one group) | ungated |
+| `toml-fixture` | every fixture body a spec writes to a `*.toml` path parses as TOML -- a body the bridge refuses leaves an empty config handle, so a test asserting a schema default passes without its fixture ever being read | `lint-static` (one group) | ungated |
+| `canonical-ignore-sync` | base's own root `.dockerignore` carries a line for every entry `_canonical_dockerignore_entries` emits -- the block is headed as a copy of that function, so both sides are derived and compared rather than the copy being re-synchronised by hand. One-directional: extras are allowed, and presence is a whole line (the `grep -qxF` the shipped sync applies) | `lint-static` (one group) | ungated |
+| `tracked-crlf` | no tracked file is stored with CRLF line endings in the git index unless `.gitattributes` marks its path `-text` -- the root rule `* text=auto eol=lf` fixes the checkout side, and this reads the index side, which `text=auto` leaves alone for a file already committed with a CR | `lint-static` (one group) | ungated |
+
+`lint-static` is a matrix of GROUPS, not of lints (base#1071): each entry is a
+position (`1/4` ... `4/4`) and `test.sh --lint --group N/T` computes which lints
+fall in it from `_LINT_TOOLS`, so a lint added to that table joins a group with
+no workflow edit -- and the row here is kept true by a guard rather than by
+somebody remembering (see below). The trade is the checks list: a
+red check names a group, and the group's own output names every lint that
+failed in it, because the phase enumerates rather than stopping at the first
+(#1059). `test.sh --lint-group-members N/T` answers which group holds a lint.
+
+It is ungated because two of the lints it runs (`adr-numbering`,
+`readme-sync`) are breakable by a change `classify` scores as doc-only -- a
+`code_changed` gate would skip them on exactly the PR they exist to catch.
+Every lint job runs inside the test-tools image, the one the local `just test`
+lint phase uses (base#1412). `hadolint` keeps its own job, as do `shellcheck`
+and `doc-counts`, whose results `ci-rollup` reads by name.
+
+Adding a lint to `_LINT_TOOLS` without giving it a CI job fails the
+completeness guard in `test/bats/unit/self_test_yaml_spec.bats`. That guard,
+not this table, is what keeps the LIST honest -- four lints shipped local-only
+before it existed, and `home-literal` / `bash-source-guard` /
+`early-close-reader` each joined the matrix in the same change that introduced
+them.
+
+The same spec holds this TABLE to it, which is how the table stopped being
+hand-maintained prose: one guard compares the row set against `_LINT_TOOLS` in
+both directions, another requires every CI job name cited above to be a job
+`self-test.yaml` declares, and a third requires the flags and the condition in
+a row to be that job's own. The table drifted to 15 of 26 rows over one release
+cycle, and carried a `lint-static (i18n-orphan)` row pointing at a check that
+has not existed since the matrix became a partition of groups. Only the
+"Enforces" column is authored: it is prose a person writes, not a figure.
+
+### One lint is deliberately not in that table
+
+`log-event-registry` asks whether every event id a `*.sh` under `dist/` or
+`script/` emits through `_log_*` is carried by
+`dist/script/docker/lib/log-events.txt`. `_log_*` is STRICT: `lib/log.sh`
+refuses an unregistered body and prints its own refusal INSTEAD of the message,
+so the operator reads the registry's complaint rather than the diagnostic, at
+the moment something had already gone wrong. Both sides are derived from the
+tree -- the registry's own path out of the `_LOG_EVENTS_FILE` assignment that
+resolves to a file that exists, the emitted ids from every `_log_*` literal body
+plus the first argument of each call to a forwarding wrapper, itself derived
+rather than named -- and eight refusals cover the ways the scan could report a
+clean tree having read nothing.
+
+It is not in `_LINT_TOOLS`, so `--lint` and CI do not run it. That is about its
+READER, not its rule: the reader is a hand-written shell word splitter, and
+forty-one consecutive review rounds each found a reproduced parser defect --
+twenty-five of them false positives on valid shell. Round thirty-four came back
+clean and the seven rounds after it found sixteen more, so a clean round is not
+evidence the reader is finished. In the table every one of those false positives
+would have blocked a PR whose logging was correct. The driver header carries the full argument and the one condition for
+promotion: a release cycle clean against a moving tree.
+
+Run it with `./script/test/test.sh --log-event-registry-only` (host-direct, no
+compose) or `just test lint --log-event-registry` (in-container). It is in
+`_UNTABLED_LINT_ENTRY_POINTS` in `test/bats/unit/ci_spec.bats` with that reason,
+which is what keeps base#1113's completeness guard honest rather than silent:
+a lint in neither the table nor the stated exemptions fails that guard.
+
+## Breaking the behaviour on purpose: `just test mutation-probe`
+
+```bash
+just test mutation-probe --subject script/test/drivers/thing.sh \
+  --mutate 'sed -i "/^_run_thing() {/a   return 0" script/test/drivers/thing.sh'
+```
+
+A green suite says every assertion ran. It does not say any of them would
+notice a **wrong answer**, and those two statements are further apart than
+they look. The v0.43 retrospective audited the cycle by REMOVING each PR's
+production change and re-running its tests -- which finds a test that does not
+notice absence, and cannot find a test that notices absence and would miss a
+wrong answer. A guard that only greps for a string still turns red when the
+file carrying that string is deleted, so under a revert it scores identically
+to a behavioural guard. Four assertion groups shipped in that blind spot, and
+ten more PRs' tests failed on revert only with `command not found` or
+`No such file`.
+
+So the probe puts the production code back and breaks its **behaviour** in
+place. A test that survives that was never pinning the behaviour; a test that
+fails names itself as the one that was, which is the line to quote when
+saying what a change is covered by.
+
+**Measured on the tree that shipped this recipe.** Deleting
+`dist/script/docker/wrapper/build.sh` -- the subject of
+`reclaim_wiring_spec.bats`'s "the verbs that BEGIN a flow do not reclaim" --
+leaves that spec at 32 ok / 0 not ok, because the assertion is a refutation
+and a refutation over a file that is not there is satisfied by its absence.
+The same mutation at tier scope is 4667 ok / 109 not ok, with the witnesses in
+`build_sh_spec.bats`.
+
+**How much ran decides what a green may be called, and that is the whole
+reason this is a recipe rather than a habit.** The audit's follow-up
+(base#1108) asked the question per file: revert the production change, re-run
+THE ONE SPEC THAT PR EDITED, call the change untested if that spec is green.
+Six changes were named on that basis. Measured afterwards, five of the six had
+a failing witness in a **sibling** spec from the same PR, one was a genuine
+gap, and one did not reproduce at all -- so the defect in the five was the
+coverage accounting, not the coverage. A spec that stays green under a
+mutation has answered about itself; only a tier-wide run can say the suite
+does not pin a behaviour. The probe therefore reports:
+
+| | a red | a green |
+|---|---|---|
+| tier scope (default) | `PINNED`, naming every witness | `NOT PINNED` -- the finding |
+| `--spec <path>` | `PINNED`; a red needs no scope | `INCONCLUSIVE`, never `NOT PINNED` |
+
+Run the whole tier, then ask which spec should have been the one to notice.
+
+**It runs the scope twice, and that is the price of an attributable red.** The
+first run is the chosen scope **unmutated**: without it the probe cannot say
+anything *turned* red, and on a checkout that already has a failing test -- the
+normal state of a tree reached mid-change -- every mutation would report
+`PINNED` and name that pre-existing failure as its witness. A baseline that is
+not clean is **refused** rather than subtracted, because the method presumes the
+suite was green before the behaviour was broken, and a subtraction would let the
+probe report over failures nobody has explained.
+
+**It cannot leave the tree mutated.** Every declared `--subject` is recorded
+(bytes and mode) before anything is touched and restored from that record --
+not from git, which cannot see an uncommitted edit you are in the middle of.
+The restoration is then **verified** against the record, and a failure is
+loud, names the file, keeps the record directory and exits refused; an
+`INT` / `TERM` stops the runner, restores, and exits **without reporting
+anything** -- a measurement over a suite killed partway cannot be told apart
+from a finished one's -- and an `EXIT` trap covers the rest. The tree is also
+compared before and after the mutation: a fingerprint -- content, type, mode
+and link target -- for **every tracked path** plus everything git reports as
+untracked or ignored. The dirty set alone is not enough, and neither is a
+status code: a file that was already dirty stays ` M` through a second edit,
+`chmod 600` on a clean tracked file moves nothing git records, and an ignored
+file is invisible to `git status` by definition -- which matters because the
+files this repo ignores include the generated config the suite under
+measurement reads. An ignore pattern naming a *directory*, as `coverage/` and
+`log/` do, is reported by git as that directory, so its contents are enumerated
+and the directory entry itself dropped -- git prints the directory while the
+rule stands and the individual files once it goes, and a snapshot keeping both
+spellings refused a mutation of `.gitignore` over a directory nobody touched.
+The cost, stated: a directory's own mode is not watched. The root must be the
+**top** of its work tree, because git's two listings answer relative to
+different places otherwise and a declared subject comes back as an undeclared
+edit. A mutation command that edited a path it did not declare is
+refused there, before a multi-minute suite carries that edit past the point
+anyone is watching. Nothing outside the checkout is covered, and no snapshot of
+a checkout could be: a mutation command is arbitrary shell.
+
+The restore removes the destination before writing, which is not tidiness:
+`cp` writes *through* a destination symlink, so a mutation that replaced the
+subject with a link would have the restore overwrite that link's target -- an
+undeclared file destroyed by the step whose only job is to put things back. The
+same applies one directory up, so every ancestor is checked to be a real
+directory -- both when a subject is **declared**, because a subject reached
+through a link could otherwise be mutated and then not restored, and again
+before the restore writes. The checkout **root** is checked by device and
+inode rather than by its path, because swapping it (`mv tree tree-saved;
+ln -s outside tree`) is precisely the move that keeps the path.
+
+A mutation may not **stage or commit** what it writes. The working tree is not
+the whole state a checkout carries: `git add` leaves the mutation in the index
+after the bytes are back, where the next commit ships it, and `git commit` has
+shipped it already. What git records -- the index entries and HEAD, hashed as
+themselves rather than as a difference from a HEAD the mutation can move -- is
+compared before the suite runs and again as part of the restoration verdict.
+It is refused, not undone: the probe does not rewrite an index or a history it
+did not write, so it restores the files, names `git restore --staged` and exits
+refused.
+
+A background process a mutation or a suite spawned cannot outlive it either.
+Waiting for a child's shell does not wait for what that shell backgrounded, so
+the probe reaps the whole process group the moment the leader is reaped -- at
+the fork site, where the pid is one it reaped microseconds ago rather than a
+number the kernel may since have handed to someone else.
+
+Two inputs are refused before anything is touched. A **symlink** subject: an
+in-place editor replaces a link with a regular file, and a restore that put the
+bytes back would leave a file where a link was and call it restored, so the
+refusal names the target instead -- which is where the behaviour lives anyway.
+And every inherited `BATS_*` selector is **cleared** from the runner's
+environment, because `--bats-only` with an exported `BATS_FILE` or
+`BATS_FILTER` runs a subset while the verdict would still say `scope=tier`:
+the prefix is the rule, so a sixth selector is covered the day it is added.
+
+**Five measurements it refuses to report as verdicts**, because each one's
+number is the number a sound suite prints too: a mutation that left every
+subject byte-identical (the green is the baseline, so the sed expression
+matched nothing), a run that executed no tests at all (a broken runner, not a
+finding about the tests), a run that reported some passes and then died (the
+same hole with a plausible number on it -- the runner's exit status is what
+tells them apart), a green that executed **fewer** assertions than the baseline
+(the mutation removed the assertions instead of being observed by them, which
+is what deleting a dispatch from a driver does), and the narrow green above. A
+**skip** is not an execution: bats reports one as `ok N name # skip ...`, and
+counting it would let a mutation erase the evidence against itself and still
+look measured. A **red** is held to none of these: something observed the wrong
+answer, and that stands however much else ran.
+
+An interrupt stops the current child's whole process group and waits for it,
+under a bounded grace period before escalating to `KILL` -- a child that
+ignores `TERM` would otherwise leave the probe waiting forever with the tree
+still mutated, which is worse than either a stuck suite or a mutated tree
+alone. The **mutation** is such a child too, and for the same reason: bash
+defers a trap until the foreground command finishes, so a mutation that hangs
+after editing the subject would hold the handler off indefinitely.
+
+Signalling a process group does not reach a **container**, though, and the
+suite runs in one: `docker compose run` starts a container that belongs to the
+daemon and keeps the checkout bind-mounted, so it could overwrite the restored
+files afterwards. Before restoring, the probe therefore waits until no container
+of this checkout's compose project is running -- the project name from the single
+producer that mints it, the containers from the label compose stamps. A daemon it
+cannot ask counts as **held**: "I could not find out" and "nothing is running"
+are not the same answer. (`test.sh --await-project` was tried first and is the
+wrong primitive, which is worth knowing because it reads like the right one: its
+blocker list skips a `running` container on purpose, because its question is
+whether a *previous* run has let go of the network.) The restore happens either
+way, because a tree left mutated is the worse of the two, and the probe then
+exits refused saying a container was still holding the checkout.
+
+The restoration traps stay armed across all of that -- the stop, the wait and the
+restore -- and come off only once the outcome is known, because the wait can take
+half a minute and a ctrl-c inside it used to kill the probe with the subjects
+still mutated. A signal during the wait does not restart it: that is the operator
+saying stop, and the restore is what they are waiting for.
+
+**The mutation is yours, because only you know what the behaviour is.** Five
+shapes earned their place during the audit: `return 0` at the top of a driver
+(the cheapest, and the one validated twice); deleting a step from a workflow;
+renaming a function away from its callers; inverting a branch; and a
+behaviour-**preserving** refactor, which is the one the others cannot replace.
+Every destructive mutation turns a text-matching guard red, so all four make a
+grep look behavioural. A refactor that preserves behaviour must leave the
+suite GREEN, and a red there means the test is pinned to the text. Three greps
+audited on base#1117 were anti-correlated exactly that way: green through a
+total inversion of the branch, green with the subject removed entirely, and
+red on a behaviour-preserving refactor.
+
+The verdict is published only after the tree is proven back, and never
+instead of a restoration failure: that failure is the more important news, and
+a verdict printed above it reads as the answer.
+
+Exit status: 0 `PINNED`, 1 `NOT PINNED`, 2 `INCONCLUSIVE`, 3 refused. The
+recipe is wired into no gate and no CI job: it is an on-demand loop like
+`just test coverage-path`, and whether running it is required before a change
+lands is a policy question this recipe does not answer.
+
+## The required-kill roster: `just test mutation-required`
+
+```bash
+just test mutation-required            # probe every roster row
+just test mutation-required --check    # validate the roster, run nothing
+```
+
+`just test mutation-probe` answers when someone asks. The roster asks for
+them: every shell refusal guard a config-gen slice adds is listed, with the
+mutation that disables it, in `script/test/mutation_required/<slice>.tsv`,
+and `script/test/drivers/mutation_required.sh` probes every row on every
+run (base#1461). Without it a pinning test could be deleted with every gate
+green, because the only proof the guard was pinned was a probe someone once
+ran by hand.
+
+**One row contract for every file:**
+
+```text
+<id> TAB <subject> TAB <spec> TAB <old> TAB <new>
+```
+
+`#` lines and blank lines are skipped. `<id>` is `[a-z0-9-]+`; `<subject>`
+and `<spec>` are plain relative paths (no `..`, no symlink), and `<spec>`
+lives under `test/bats/`. `<old>` and `<new>` are literal text written with
+exactly three escapes -- `\\` is a backslash, `\t` a TAB, `\n` a newline;
+any other `\x`, or a trailing `\`, refuses the row. `<old>` must occur
+exactly once in `<subject>` (join a neighbouring line with `\n` when one line
+is not unique); `<new>` may be empty, which deletes `<old>`, and must differ
+from it. The row is data: the probe applies it only through the driver's own
+`--apply`, never as shell.
+
+**Every row is validated before any baseline runs**, and every invalid row
+is reported (`mutation_required_row_invalid`, `row=<file>:<line>`,
+`reason=`): a wrong field count, an empty field, a bad id, a path that is
+absolute, walks out with `..` or goes through a symlink, a missing subject
+or spec, a spec outside `test/bats/`, a bad escape, an `<old>` that is
+absent or ambiguous, `<new>` equal to `<old>`, a duplicate id in one file or
+the same mutation in two. A roster with no row is refused as
+`mutation_required_roster_empty`, never read as a pass.
+
+**Each row then runs in a sandbox of its own**: a `git ls-files` copy of the
+working tree (uncommitted edits included, every build step fail-closed),
+committed in a fresh repository, under the compose project the sandbox's own
+`test.sh --compose-project-name` derives from its path -- an inherited
+`COMPOSE_PROJECT_NAME` is not used. `MUTATION_REQUIRED_JOBS` rows (default
+4, 1 to 99) run at once, and each probe's per-test bound is
+`PER_TEST_TIMEOUT` as set, or 120 s times `MUTATION_REQUIRED_JOBS` when it is
+unset. A row passes only on probe exit 0 with its PINNED
+line over at least one `not ok`, and a clean teardown; INCONCLUSIVE and NOT
+PINNED are `mutation_required_survived`, anything else
+`mutation_required_probe_refused`, and a container of the sandbox's project
+still running keeps the sandbox and fails the row
+(`mutation_required_sandbox_held`). Nothing is published until every row has
+finished, and a failing run publishes no pass. The first INT / TERM is
+forwarded to every row's probe, which restores and stops; the run exits
+130 / 143 with no verdict.
+
+**Where it runs.** It is a release-only check (ADR-00000042, base#2177). The
+hosted `mutation-roster` job runs on a tag push, whose `release` job needs
+it, and on `workflow_dispatch`; a pull request, a merge group and a push to
+`main` skip it. Every leg of that job runs `just test
+mutation-required --shard <its shard>` (rows are dealt by their seconds in
+`seconds.txt`, heaviest first, each to the shard holding the fewest seconds
+so far, so the legs together probe every row; every leg still
+validates every row), and the self-hosted `config-gen` job in
+`coverage-local.yaml` runs the whole roster; each as a step of its own, with
+no `if:` and no `continue-on-error`. No `test.sh` mode runs it, the no-flag
+`just test` included, and the pre-PR mirror lists it as excluded.
+
+**Before a release**, run both release-only checks, this roster and the config
+generator's redpath, on the commit to be tagged: locally with the first two
+commands, or hosted with the third alone.
+
+```bash
+just test mutation-required                 # local: the roster
+just test go-redpath                        # local: the redpath, every case
+gh workflow run self-test.yaml --ref main   # hosted: the whole CI, both included
+```
+
+`just test go` runs the Go gates and then the redpath; a pull request and the
+pre-PR mirror run the gates alone (`just test go-gates`).
+
+The hosted run takes the branch's latest commit, so check that it is the one
+to be tagged. It shares one concurrency group with the pushes to `main`, which
+keeps a single pending run: a later merge cancels it while it waits, and it
+cancels a push run that waits.
+
+Nothing enforces this step. A release-only check that is red on the tag itself
+withholds the GitHub Release and nothing else:
+
+- The tag is pushed all the same: the `v*` ruleset asks for a green
+  `ci-rollup` on the commit, and the merge group's is green without them.
+- `upgrade.sh` and `init.sh` pick the newest `vX.Y.Z` tag, not the newest
+  GitHub Release, so a downstream upgrade takes it.
+- `release-test-tools.yaml` has published its images.
+
+## Maintaining these docs
+
+Every figure and every catalogue section in this directory is derived from the
+specs themselves. Regenerate with `just test sync-docs`; validate without
+writing with `just test sync-docs-check`. See [unit.md](unit.md) for the full
+contract.
+
+**Where a description is written.** Not here. A test's description is a
+`# why:` comment block on the lines immediately above its `@test` in the spec
+file, and a spec file's blurb is a `# why:` block in its opening comment run;
+`sync-doc-counts.sh` renders both into the fenced region of each catalogue.
+Editing that region does nothing -- it is replaced wholesale on every run, so
+a row deleted here comes back byte-for-byte and a description reworded here is
+overwritten. Deleting the block in the spec is the one edit that changes the
+catalogue, and the drift gate fails on it. Renaming a test carries its
+description, because the description moved with the lines above it.
+`just test lint --catalog-description` is the rule at its source: it reads
+`^@test` over the spec trees, so no section shape can take a test out of it.
+
+**Where the check is enforced (one rule, three entry points).** All three run
+the same `script/test/check_test_md_drift.sh`; they differ only in when they
+speak and whether they can stop you:
+
+| Entry point | When | Blocking? |
+|-------------|------|-----------|
+| `just test` lint phase (`just test lint --doc-counts`) | every local full gate | **yes** -- this is the gate |
+| the `doc-counts` CI job (`test.sh --lint --doc-counts`) | every CI run, ungated (a hand-edited count is a doc-only change) | **yes** -- same driver, hard-mandatory in `ci-rollup` |
+| `just test sync-docs-check` | on demand | yes, but only if a human runs it |
+| harness repo `.claude/hooks/check_test_md_drift.sh` (PostToolUse) | seconds after the Edit that caused the drift, in an interactive session only | no -- advisory |
+
+The hook duplicates the gate deliberately: its value is latency, not
+authority. It holds no rule of its own, so it cannot drift from the gate, and
+if it is ever removed nothing is lost but the early warning. When the two
+disagree, the lint phase is authoritative -- it is the one that can fail a
+branch.
+
+**Merging a branch into these files:** both sides bump the same generated
+counters, so `doc/test/*.md` conflicts on almost every branch refresh. Do not
+resolve it by hand and do not collapse it with an ad-hoc `awk`: run
+
+```bash
+just test resolve-docs
+```
+
+which collapses the markers, regenerates from the merged spec tree, verifies,
+and stages -- and refuses loudly, staging nothing, when the two collapses
+still differ after regeneration. That can now only be hand-written prose
+OUTSIDE the generated region: everything inside it is derived from the specs
+both sides already merged, so a description one branch wrote can no longer be
+dropped by the side the collapse kept. A mechanical collapse adopts whichever
+side it kept for content the generator does not own, which is how the
+suite-wide figures this file used to carry shipped stale three times before
+the generator learned to derive them -- and part of why they are not recorded
+here at all any more (ADR-00000028 sec. 1).

@@ -93,12 +93,12 @@ on:
 # `packages: write` to docker/login-action and lets docker/build-push-action do
 # the push, so a retag of either would yield the registry credential and the
 # ability to publish arbitrary content to
-# ghcr.io/ycpss91255-docker/omniverse_web_viewer, which downstream consumers pin
+# ghcr.io/ycpss91255-lab/omniverse_web_viewer, which downstream consumers pin
 # and execute. `busybox` is pinned by digest for the same reason and one more:
 # that container runs as root with the workspace bind-mounted, BEFORE checkout,
 # on a persistent self-hosted GPU host.
 #
-# `ycpss91255-docker/base/...` reusable workflows stay on version TAGS
+# `ycpss91255-lab/base/...` reusable workflows stay on version TAGS
 # deliberately: they are first-party, the tags are ours, and the refs are the
 # subject of their own tracked decisions (#37, #67, base#915). Bumping a pin
 # means replacing both the SHA and the trailing version comment -- there is no
@@ -142,12 +142,14 @@ jobs:
     # build and carries no registry login). Read is all it can justify.
     permissions:
       contents: read
-    uses: ycpss91255-docker/base/.github/workflows/build-worker.yaml@v0.41.0
+    uses: ycpss91255-lab/base/.github/workflows/build-worker.yaml@v0.43.0-rc9
     with:
       image_name: omniverse_web_viewer
+      # merge_group payload 沒有 head repo 資訊；merge queue 只有 maintainer 能排入，
+      # 視為同 repo 可信來源，build job 才不會被 fork guard 略過（base#1587）。
+      merge_group_same_repo: 'true'
       submodules: recursive
       build_runtime: true
-      test_tools_version: v0.41.0
       # Tier-1 browser config-dial e2e (#47): an extra Dockerfile stage
       # (FROM runtime) that boots the served dists in headless Chromium and
       # asserts the bundle dials the injected server/port (+ media). No GPU,
@@ -261,18 +263,12 @@ jobs:
       && !(github.event_name == 'workflow_dispatch'
            && inputs.publish_image_tag != '')
     # Back on a released base tag: the temporary commit-SHA pin from #66 is
-    # gone and #67's condition is met. v0.42.0's archive step copies
-    # `Dockerfile script/ .hadolint.yaml test/bats/smoke/ .base/ README.md
-    # doc/` and hard-fails on any path the consumer lacks (upstream robustness
-    # fix base#914 is still open); this tree now satisfies all seven, the last
-    # of them because the bats specs moved to test/bats/smoke/ -- base's own
-    # ADR-00000012 layout -- rather than because the list was worked around.
+    # gone and #67's condition is met. The archive contents come from the
+    # release worker's archive manifest (base#914, closed), not from a fixed
+    # path list that hard-failed on any path the consumer lacked.
     #
-    # call-docker-build stays on v0.41.0 ON PURPOSE. Moving the build worker is
-    # a separate change with its own verification (#37); the mixed pinning is
-    # deliberate, not an oversight. Likewise the .base subtree stays at v0.41.0
-    # -- base#915 records that the v0.42.0 upgrade path is broken for a v0.41.0
-    # consumer, and only the workflow ref moves here.
+    # call-docker-build, this job and the .base subtree are on the same base
+    # release (.base/.version); `just base upgrade` moves all three together.
     # The ONLY job that needs write. release-worker runs
     # softprops/action-gh-release, which creates a GitHub Release; GitHub's
     # default GITHUB_TOKEN is read-only, and reusable-workflow permissions
@@ -280,7 +276,7 @@ jobs:
     # upstream -- but here means THIS job, not the whole workflow.
     permissions:
       contents: write
-    uses: ycpss91255-docker/base/.github/workflows/release-worker.yaml@v0.42.0
+    uses: ycpss91255-lab/base/.github/workflows/release-worker.yaml@v0.43.0-rc9
     with:
       archive_name_prefix: omniverse_web_viewer
 
@@ -395,8 +391,8 @@ jobs:
           # the upstream `src` submodule.
           submodules: recursive
 
-      # `GITHUB_REPOSITORY` is ycpss91255-docker/omniverse_web_viewer, i.e. the
-      # ghcr.io/ycpss91255-docker/omniverse_web_viewer the READMEs document; it
+      # `GITHUB_REPOSITORY` is ycpss91255-lab/omniverse_web_viewer, i.e. the
+      # ghcr.io/ycpss91255-lab/omniverse_web_viewer the READMEs document; it
       # follows the repo automatically if it is ever renamed. The full
       # reference is assembled here so the push step below stays a one-liner
       # and the run summary records exactly what was published.
@@ -547,7 +543,7 @@ jobs:
   # ------------------------- Tier B visual acceptance (#48) -----------------
   # The gate that finally answers "is there actually a picture?" without a
   # human in front of a browser: a REAL Kit producer (the pinned deterministic
-  # ghcr.io/ycpss91255-docker/isaac-stream-source image, isaac#223) -> the REAL
+  # ghcr.io/ycpss91255-lab/isaac-stream-source image, isaac#223) -> the REAL
   # served stream-only dist -> headless Chromium, asserting a connected
   # RTCPeerConnection, a remote track, videoWidth > 0 and a NON-BLACK sampled
   # frame. Everything per-PR stops one step short of that (config dial against
@@ -650,7 +646,7 @@ jobs:
     steps:
       # Pre-checkout self-heal: a prior GPU run can leave root-owned residue in
       # the workspace that breaks the non-root runner's checkout clean step.
-      # Mirrors isaac's stream-smoke; refs ycpss91255-docker/github_runner#77.
+      # Mirrors isaac's stream-smoke; refs ycpss91255-lab/github_runner#77.
       - name: Pre-checkout cleanup (clear stale root-owned residue)
         run: |
           docker run --rm -v "${GITHUB_WORKSPACE}":/w -w /w busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616 sh -c '
