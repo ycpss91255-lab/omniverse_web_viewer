@@ -867,6 +867,15 @@ RUNTIME_BOOT_SUCCESS_TESTS = frozenset(
     )
 )
 
+# runtime-boot（#136）的 job 條件：和 call-docker-build 同一個 viewer 範圍
+# 判斷，兩種寫法（運算元前後對調）。
+RUNTIME_BOOT_SCOPE_TESTS = frozenset(
+    (
+        "needs.changes.outputs.viewer=='true'",
+        "'true'==needs.changes.outputs.viewer",
+    )
+)
+
 # The narrow status function, and only it. See publish_image_status_is_narrow.
 NOT_CANCELLED_TESTS = frozenset(
     ("!cancelled()", "cancelled()==false", "false==cancelled()")
@@ -1863,7 +1872,7 @@ def check(wf):
         )
     if wf.has(RUNTIME_BOOT):
         boot_if = wf.condition(RUNTIME_BOOT)
-        if canon_key(boot_if or "") not in PR_SCOPE_TESTS:
+        if canon_key(boot_if or "") not in RUNTIME_BOOT_SCOPE_TESTS:
             violation(
                 "runtime-boot-runs-when-the-build-does",
                 "%s's condition is not the viewer-scope test call-docker-build "
