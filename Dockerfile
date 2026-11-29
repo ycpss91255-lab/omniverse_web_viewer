@@ -509,8 +509,11 @@ USER root
 # unreachable imports and shadowed definitions, and NOTHING about whether a
 # property is right; release_gate_workflow.bats, which proves each property
 # fails when removed, is still the only thing that does that.
+#
+# python3-coverage is the third, for the Python coverage gate (#85) at the
+# end of this stage. Same leaf argument: nothing ships from here.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends python3-yaml python3-pyflakes && \
+    apt-get install -y --no-install-recommends python3-yaml python3-pyflakes python3-coverage && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
@@ -627,15 +630,46 @@ COPY .base/dist/test/bats/smoke/shared/ /smoke_test/
 COPY .base/dist/test/bats/smoke/devel-test/ /smoke_test/
 COPY test/bats/smoke/devel-test/ /smoke_test/
 
+# The Tier B session warm-up (#126) is checked by tier_b_warmup.bats: its
+# unit tests under node --test, and the spec's wiring to it. Copied in the
+# repo's own layout so the test resolves visual_thresholds.json the same way
+# it does from a checkout.
+COPY test/e2e/tier-b-warmup.mjs test/e2e/tier-b-warmup.test.mjs test/e2e/tier-b-visual.spec.ts /tierb/test/e2e/
+COPY script/ci/visual_thresholds.json /tierb/script/ci/visual_thresholds.json
+
 # Example source is checked by example_demo.bats (contract + node --test);
 # the full example build (lint / vite / serve smoke) runs in the `example`
 # stage above.
 COPY examples/ /examples/
 
+# Python line-coverage gate (#85): script/ci/*.py must stay at >= 90%.
+# The specs run the CI scripts as subprocesses (`python3 /ci/x.py`, some with
+# `-I -B`), so the hook is a .pth in the system dist-packages -- the one
+# startup path `-I` keeps -- and it does nothing unless COVERAGE_PROCESS_START
+# is set, which only the RUN below does. Threshold, denominator (all of /ci)
+# and data location live in the rcfile, the single source for all three.
+COPY test/coverage-gate/owv_coverage.pth /usr/lib/python3/dist-packages/owv_coverage.pth
+COPY test/coverage-gate/python.coveragerc /coverage/python.coveragerc
+# Read by coverage_gate_wiring.bats, which locks the JS gate (the flags in
+# stream-core's `test` script) the way it locks the RUN below. Data only.
+COPY packages/stream-core/package.json /coverage/stream-core.package.json
+
+# The Tier B acceptance spec, for one wiring check only (#147):
+# tier_b_boot_phases.bats asserts the spec prints the first-frame line the
+# driver's parser (script/ci/tier_b_boot_phases.sh) reads back. The spec
+# itself needs a GPU and runs only in Tier B.
+COPY test/e2e/tier-b-visual.spec.ts /tier-b-spec/
+
 ARG USER
 USER "${USER}"
 
-RUN bats /smoke_test/
+# ONE bats run, measured, then the gate. `coverage report` exits non-zero
+# below `fail_under`, which fails the build; the table it prints names each
+# file's missed lines, so a red gate says where.
+RUN mkdir -p /tmp/owv-pycov && \
+    COVERAGE_PROCESS_START=/coverage/python.coveragerc bats /smoke_test/ && \
+    python3 -m coverage combine -q --rcfile=/coverage/python.coveragerc && \
+    python3 -m coverage report --rcfile=/coverage/python.coveragerc
 
 ############################## e2e-test ##############################
 # Tier-1 browser config-dial e2e (#47). FROM runtime so it drives the REAL
@@ -698,3 +732,17 @@ RUN npm ci --no-audit --no-fund && \
 # single call rather than a giant inline script.
 USER "${USER}"
 RUN bash /e2e/run-in-image.sh
+
+# THE RUNTIME IMAGE'S OWN START COMMAND, run as Docker would run it (#115).
+# Everything above -- and runtime-test, and Tier B -- calls `/entrypoint.sh
+# serve ...` with its own arguments, so the `ENTRYPOINT` + `CMD` of the
+# `runtime` stage were executed by nothing: `${SERVE_PORT}` misspelled there
+# left every test green while the deployed container restarted forever. This
+# stage is FROM runtime, so the ENV the command reads is the image's own; the
+# script takes the command from this Dockerfile (a build step cannot read its
+# image config) and requires SERVE_PORT to serve the default app's index.html.
+# Last in the stage on purpose: copying the Dockerfile invalidates only these
+# two layers, not the Playwright install above.
+COPY --chmod=0755 script/ci/runtime_default_cmd_smoke.sh /smoke/runtime_default_cmd_smoke.sh
+COPY Dockerfile /smoke/Dockerfile
+RUN /smoke/runtime_default_cmd_smoke.sh /smoke/Dockerfile runtime
