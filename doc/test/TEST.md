@@ -225,6 +225,21 @@ CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`ch
 | `gate: an unknown result fails` | 新的狀態值不能被當成通過 |
 | `gate: unreadable or empty needs fail` | |
 
+## test/bats/smoke/devel-test/ci_stage_coverage.bats (8)
+
+Dockerfile 裡每一個 stage，CI 都要 build 得到（#116）。CI 會 build 哪些 stage 從兩個真的檔案推導：workflow 裡每一個呼叫 base `build-worker.yaml` 的 job（標準流程的 `devel` / `devel-test`、`build_runtime` 不是 false 時的 `runtime` / `runtime-test`、`extra_stages` 與其 `<stage>-test`），再沿著 Dockerfile 的 `FROM <stage>` 與 `--from=<stage>` 往上走。走不到的 stage 就是 CI 永遠不會 build 的 stage。不寫死「`extra_stages` 要有 `example`」，所以下一個新增的 stage 沒有人 build 時同一個測試會紅。變形案例都改寫 `/lint/Dockerfile` 與 `/workflows/main.yaml` 的複本。
+
+| Test | Description |
+|------|-------------|
+| `stage coverage: CI builds every Dockerfile stage` | 出貨的 Dockerfile 與 `main.yaml`：每一個 stage CI 都 build 得到 |
+| `stage coverage: dropping example from extra_stages is caught` | #116 的回歸 |
+| `stage coverage: dropping extra_stages entirely lists both extra stages` | `e2e-test` 與 `example` 都要被列出來 |
+| `stage coverage: other spellings of the same extra_stages are accepted` | 有空白、換順序、加引號的寫法不能被誤判成漏 build |
+| `stage coverage: a new stage nothing builds is reported` | 不用另外補規則 |
+| `stage coverage: a stage reached only through COPY --from is tracked` | 拿掉 `COPY --from=kcov-builder` 就要列出 `kcov-builder` |
+| `stage coverage: build_runtime false drops runtime-test only` | `runtime` 仍經由 `e2e-test` 的 `FROM` 被 build |
+| `stage coverage: no build-worker call builds nothing` | 沒有 build-worker 呼叫時所有 stage 都沒有人 build |
+
 ## test/bats/smoke/devel-test/release_gate_workflow.bats (191)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
