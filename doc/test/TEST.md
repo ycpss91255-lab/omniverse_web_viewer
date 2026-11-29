@@ -225,6 +225,17 @@ CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`ch
 | `gate: an unknown result fails` | 新的狀態值不能被當成通過 |
 | `gate: unreadable or empty needs fail` | |
 
+## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
+
+`script/ci/*.py` 的 Python line coverage 關卡（#85）。關卡本身是 devel-test stage 最後的 RUN（在 `COVERAGE_PROCESS_START` 底下跑一次 bats，再 `coverage report`，低於 `test/coverage/python.coveragerc` 的 `fail_under = 90` 就讓 build 失敗）；這裡測那個 RUN 看不到的接線與分母。rcfile 與 `.pth` hook 都是 devel-test 實際安裝的那一份。
+
+| Test | Description |
+|------|-------------|
+| `pycov: a plain and an isolated python3 subprocess are both measured` | specs 用子行程跑 CI 腳本，一般與 `-I -B` 兩種叫法都要量得到 |
+| `pycov: the startup hook is inert without COVERAGE_PROCESS_START` | 沒設環境變數時不載入 coverage |
+| `pycov: the report fails below the threshold` | 門檻是真的：資料不足時 report 以 exit 2 失敗 |
+| `pycov: every script under /ci is in the denominator, run or not` | 沒跑到的檔案以 0% 算進分母，不會因為沒人測就消失 |
+
 ## test/bats/smoke/devel-test/release_gate_workflow.bats (191)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
