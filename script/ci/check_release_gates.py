@@ -411,7 +411,8 @@ REPORT_ONLY_JOBS = ("release-blocked-report",)
 
 # 觸發條件裡不能出現的鍵（#106，對齊 isaac#434）。
 #   - schedule：每晚跑的檢查沒有發揮作用 -- Tier B 從 2026-09-06 起每晚都紅，
-#     兩個多月沒有人處理（#104）。檢查改成依變更範圍在 PR 上跑。
+#     兩個多月沒有人處理（#104）。檢查改成依變更範圍在 merge queue 跑
+#     （#106 原本放在 PR 上，#142 移到 merge queue）。
 #   - paths / paths-ignore：整個 workflow 被觸發層略過時，PR 上的狀態會永遠
 #     停在 pending；範圍判斷放在 `changes` job 裡。
 FORBIDDEN_TRIGGER_KEYS = ("schedule", "paths", "paths-ignore")
@@ -856,26 +857,12 @@ TIER_B_NOT_SUCCESS_TESTS = frozenset(
 )
 
 
-# Tier B 在 PR 上跑時必須同時帶的兩個條件（#106）。每個集合收同一個判斷的
-# 兩種寫法（運算元前後對調），和上面幾個集合一樣先 canon_key() 再比對。
+# pull_request 事件的判斷（#142：Tier B 不得在 PR 上跑）。每個集合收同一個
+# 判斷的兩種寫法（運算元前後對調），和上面幾個集合一樣先 canon_key() 再比對。
 PR_EVENT_TESTS = frozenset(
     (
         "github.event_name=='pull_request'",
         "'pull_request'==github.event_name",
-    )
-)
-# fork 來的 PR 不能讓 self-hosted GPU host 執行它分支裡的 Dockerfile 與腳本。
-PR_OWN_BRANCH_TESTS = frozenset(
-    (
-        "github.event.pull_request.head.repo.full_name==github.repository",
-        "github.repository==github.event.pull_request.head.repo.full_name",
-    )
-)
-# 只改文件的 PR 不佔用 GPU：選不選由 `changes` job 決定。
-PR_SCOPE_TESTS = frozenset(
-    (
-        "needs.changes.outputs.viewer=='true'",
-        "'true'==needs.changes.outputs.viewer",
     )
 )
 
@@ -919,6 +906,30 @@ def status_functions_in(expr):
         if re.search(r"\b%s\s*\(" % name, text, re.IGNORECASE):
             found.append(name)
     return found
+
+
+def admits_event(expr, tests):
+    """True when some alternative of <expr> requires an event test in <tests>.
+
+    Walks every `||` alternative and, inside it, every `&&` conjunct; a
+    conjunct that is itself a parenthesised `||` / `&&` group is walked the
+    same way, so `((A || pull_request) && B)` is seen as well as a top-level
+    `pull_request` alternative. A negated group (`!(...)`) is a leaf: it
+    EXCLUDES the event rather than admitting it.
+    """
+    for term in top_terms(canon(expr), "|"):
+        for conjunct in top_terms(canon(term), "&"):
+            if canon_key(conjunct) in tests:
+                return True
+            inner = canon(conjunct)
+            grouped = (
+                len(top_terms(inner, "|")) > 1
+                or len(top_terms(inner, "&")) > 1
+            )
+            if grouped and inner != canon(expr):
+                if admits_event(inner, tests):
+                    return True
+    return False
 
 
 def has_top_level_or(expr):
@@ -1619,8 +1630,9 @@ def check(wf):
                 violation(
                     "no-schedule-or-trigger-path-filter",
                     "on.%s is back. A schedule is a check nobody reads (Tier B "
-                    "was red every night for two months, #104); run it per "
-                    "PR by scope instead, through the `changes` job (#106)."
+                    "was red every night for two months, #104); run it in the "
+                    "merge queue by scope instead, through the `changes` job "
+                    "(#106, #142)."
                     % event,
                 )
             if isinstance(spec, dict):
@@ -1638,7 +1650,8 @@ def check(wf):
         if "schedule" in events:
             violation(
                 "no-schedule-or-trigger-path-filter",
-                "on: lists schedule. Run Tier B per PR by scope instead (#106).",
+                "on: lists schedule. Run Tier B in the merge queue by scope "
+                "instead (#106, #142).",
             )
 
     # --- 0b. the merge queue can see this workflow (#109) -----------------
@@ -1918,40 +1931,23 @@ def check(wf):
                 % (TIER_B, tier_b_if),
             )
 
-    # --- 8a. on a PR, Tier B runs only for this repo's branches, by scope --
-    # (#106) Tier B runs on PRs now. Every top-level alternative of its
-    # condition that names the pull_request event must ALSO require the PR to
-    # come from this repository (a fork's Dockerfile and scripts never reach
-    # the persistent GPU host) and the `changes` job to have selected the
-    # viewer (a docs-only PR never takes the GPU). An alternative that admits
-    # PRs without naming the event -- `github.event_name != 'push'`, say --
-    # is not something this can see; that limit is stated, not hidden.
-    if tier_b_if:
-        for term in top_terms(tier_b_if, "|"):
-            # canon(), not unwrap(): unwrap() only strips `${{ }}`, so the
-            # alternative's own outer parentheses survived it and the whole
-            # term came back as ONE conjunct -- the guard was never seen,
-            # and the mutation cases below caught exactly that.
-            conjuncts = {canon_key(c) for c in top_terms(canon(term), "&")}
-            if not conjuncts & PR_EVENT_TESTS:
-                continue
-            if not conjuncts & PR_OWN_BRANCH_TESTS:
-                violation(
-                    "tier-b-pr-runs-only-on-own-branches",
-                    "%s runs on pull_request without requiring "
-                    "github.event.pull_request.head.repo.full_name == "
-                    "github.repository in the same alternative, so a fork's "
-                    "code would run on the self-hosted GPU host. term: %s"
-                    % (TIER_B, term.strip()),
-                )
-            if not conjuncts & PR_SCOPE_TESTS:
-                violation(
-                    "tier-b-pr-runs-by-scope",
-                    "%s runs on pull_request without requiring "
-                    "needs.changes.outputs.viewer == 'true' in the same "
-                    "alternative, so a docs-only PR would take the GPU. "
-                    "term: %s" % (TIER_B, term.strip()),
-                )
+    # --- 8a. Tier B never runs on a pull_request (#142) -------------------
+    # Tier B drives a real Isaac Sim: an org tier-4 system integration test
+    # (ycpss91255-lab/.github#55 / #56), which does not run on PRs. The merge
+    # queue already keeps a broken picture out of main (8b), so a PR run is a
+    # duplicate that holds the shared GPU. No alternative of the condition --
+    # top-level or inside a parenthesised group -- may require the
+    # pull_request event. An alternative that admits PRs without naming the
+    # event -- `github.event_name != 'push'`, say -- is not something this can
+    # see; that limit is stated, not hidden.
+    if tier_b_if and admits_event(tier_b_if, PR_EVENT_TESTS):
+        violation(
+            "tier-b-not-on-pull-request",
+            "%s's condition has an alternative for github.event_name == "
+            "'pull_request'. Tier B is a tier-4 system integration test and "
+            "does not run on PRs; the merge queue runs it (#142). if: %s"
+            % (TIER_B, tier_b_if),
+        )
 
     # --- 8b. Tier B runs in the merge queue (#109) ------------------------
     # The queue's required check is `gate`, which counts a SKIPPED Tier B as a
