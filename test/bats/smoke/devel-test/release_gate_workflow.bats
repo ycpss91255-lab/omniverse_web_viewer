@@ -863,7 +863,7 @@ JOB
 # alternative LAST. The wrapper is Actions notation, not part of the
 # expression, and order does not change a disjunction.
 @test "gates: a \${{ }}-wrapped tier-b condition with the tag test last passes" {
-  new_if="    if: \${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.run_tier_b || inputs.publish_image_tag != '')) || startsWith(github.ref, 'refs/tags/') }}"
+  new_if="    if: \${{ github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && (inputs.run_tier_b || inputs.publish_image_tag != '')) || startsWith(github.ref, 'refs/tags/') }}"
   awk -v repl="${new_if}" '
     /^  tier-b-visual-e2e:$/ { intb = 1 }
     intb && !done && /^    if: >-$/ { print repl; skip = 1; done = 1; next }
