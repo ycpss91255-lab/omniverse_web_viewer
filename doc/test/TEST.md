@@ -449,6 +449,12 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 
 `script/ci/check_release_gates.sh` and `script/ci/check_release_gates.py` are the checker, not counted specs.
 
+## test/bats/smoke/devel-test/serve_parentage.bats (1)
+
+`script/ci/serve_parentage.sh`（#136）。init 是 bash 複本改名成 `tini`，真的跑出出貨的 `/entrypoint.sh serve ...`；預期的父行程 pid 由 kernel（`ps -o ppid=`）獨立回報。
+
+- 出貨的 `/entrypoint.sh` 有 exec：serve 的父行程就是 init。
+
 ## test/bats/smoke/devel-test/runtime_boot_smoke.bats (20)
 
 `script/ci/runtime_boot_smoke.sh` 的判斷（#136，ycpss91255-lab/.github#56 第 3 層「系統測試」，做法對齊 isaac#461）。那支腳本照部署方式啟動 runtime：repo 出貨的 `setup.toml` -> `setup.sh apply` -> `build.sh -t runtime` -> `run.sh -t runtime -d`（compose 的 `runtime` service，帶 `env_file`、`init`、`network_mode`、`restart: unless-stopped`），用這次專屬的 compose project 與 image 名稱，然後要求容器在等待期間每次都是 `running` 且 `RestartCount == 0`、`SERVE_PORT` 回 `VIEWER_UI_MODE` 選的 app 的 `index.html`、容器內每個鍵的值等於 `setup.toml` 的 `[environment]`、`SIGTERM` 後在時限內結束，最後一律收掉並還原 `.env.generated`。真的跑一次在 CI 的 `runtime-boot` job；這裡用假的 `docker` / `curl` 與假的 base wrapper 只測判斷。假的 docker 不讀 `setup.toml`，容器的值與 serve 的頁面由各個 case 另外指定，腳本要自己讀出預期值再比。

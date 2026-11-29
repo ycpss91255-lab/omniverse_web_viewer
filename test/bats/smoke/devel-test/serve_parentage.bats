@@ -1,0 +1,65 @@
+#!/usr/bin/env bats
+#
+# script/ci/serve_parentage.sh (owv#136).
+#
+# runtime-boot 要證明「serve 是 init（docker-init / tini）的直接子行程」：
+# entrypoint 最後的 `exec "${@}"` 或 CMD 的 `sh -c "exec serve ..."` 一旦
+# 掉了 exec，PID 1 與 serve 之間會多一層 shell，HTTP 照樣回 200，只看頁面
+# 的檢查完全看不出來。
+#
+# 這裡不用假的 /proc：init 是 bash 的複本改名成 tini，真的跑出
+# `tini -c '/entrypoint.sh serve ... & wait'`，serve 是真的行程、tini 是它真
+# 的父行程。預期的父行程 pid 由 kernel 獨立回報（ps -o ppid=），不是用被測
+# 函式算出來的。
+
+SCRIPT="/ci/serve_parentage.sh"
+ENTRYPOINT="/entrypoint.sh"
+DIST="/app/stream-only/dist"
+PORT=5213
+
+setup() {
+  load "${BATS_TEST_DIRNAME}/test_helper"
+
+  TMP="${BATS_TEST_TMPDIR:-$(mktemp -d)}"
+  INIT_BIN="${TMP}/tini"
+  cp "$(command -v bash)" "${INIT_BIN}"
+  INIT_PID=""
+}
+
+teardown() {
+  if [[ -n "${INIT_PID}" ]]; then
+    pkill -P "${INIT_PID}" 2>/dev/null || true
+    kill "${INIT_PID}" 2>/dev/null || true
+  fi
+}
+
+# 等 serve 真的在 ${PORT} 上聽，最多 20 秒。
+wait_listening() {
+  local i
+  for i in $(seq 1 100); do
+    if (exec 3<>"/dev/tcp/127.0.0.1/${PORT}") 2>/dev/null; then
+      return 0
+    fi
+    sleep 0.2
+  done
+  return 1
+}
+
+@test "出貨的 /entrypoint.sh 有 exec：serve 的父行程就是 init" {
+  [ -x "${ENTRYPOINT}" ]
+
+  "${INIT_BIN}" -c "${ENTRYPOINT} serve -s ${DIST} -l ${PORT} & wait" \
+    >"${TMP}/init.log" 2>&1 &
+  INIT_PID=$!
+  wait_listening
+
+  # 預期值來自 kernel：init 底下恰好一個子行程，它的 ppid 就是 init。
+  local child
+  child="$(pgrep -P "${INIT_PID}")"
+  [ "$(printf '%s\n' "${child}" | wc -l)" -eq 1 ]
+  [ "$(ps -o ppid= -p "${child}" | tr -d ' ')" = "${INIT_PID}" ]
+  [ "$(cat "/proc/${INIT_PID}/comm")" = "tini" ]
+
+  run bash "${SCRIPT}" "${PORT}" "${INIT_PID}"
+  [ "${status}" -eq 0 ]
+}
