@@ -317,6 +317,22 @@ CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`ch
 | `gate: an unknown result fails` | 新的狀態值不能被當成通過 |
 | `gate: unreadable or empty needs fail` | |
 
+## test/bats/smoke/devel-test/ci_stage_coverage.bats (8)
+
+Dockerfile 裡每一個 stage，CI 都要 build 得到（#116）。CI 會 build 哪些 stage 從兩個真的檔案推導：workflow 裡每一個呼叫 base `build-worker.yaml` 的 job（標準流程的 `devel` / `devel-test`、`build_runtime` 不是 false 時的 `runtime` / `runtime-test`、`extra_stages` 與其 `<stage>-test`），再沿著 Dockerfile 的 `FROM <stage>` 與 `--from=<stage>` 往上走。走不到的 stage 就是 CI 永遠不會 build 的 stage。不寫死「`extra_stages` 要有 `example`」，所以下一個新增的 stage 沒有人 build 時同一個測試會紅。變形案例都改寫 `/lint/Dockerfile` 與 `/workflows/main.yaml` 的複本。
+
+| Test | Description |
+|------|-------------|
+| `stage coverage: CI builds every Dockerfile stage` | 出貨的 Dockerfile 與 `main.yaml`：每一個 stage CI 都 build 得到 |
+| `stage coverage: dropping example from extra_stages is caught` | #116 的回歸 |
+| `stage coverage: dropping extra_stages entirely lists both extra stages` | `e2e-test` 與 `example` 都要被列出來 |
+| `stage coverage: other spellings of the same extra_stages are accepted` | 有空白、換順序、加引號的寫法不能被誤判成漏 build |
+| `stage coverage: a new stage nothing builds is reported` | 不用另外補規則 |
+| `stage coverage: a stage reached only through COPY --from is tracked` | 拿掉 `COPY --from=kcov-builder` 就要列出 `kcov-builder` |
+| `stage coverage: build_runtime false drops runtime-test only` | `runtime` 仍經由 `e2e-test` 的 `FROM` 被 build |
+| `stage coverage: no build-worker call builds nothing` | 沒有 build-worker 呼叫時所有 stage 都沒有人 build |
+
+
 ## test/bats/smoke/devel-test/ci_commit_attribution.bats (6)
 
 PR / merge queue 的 commit 署名檢查（#162）。直接執行 base subtree 的 `check_commit_attribution.sh`，對象是真的暫存 git repo 與真的 commit range；腳本由 devel-test stage 複製到 `/base-ci/`。
@@ -610,6 +626,7 @@ ONE test that owns ONE session, asserting five properties of it in order. It wra
 ## Where they run
 
 - bats: `devel-test` stage. The single `bats /smoke_test/` run is measured for Python line coverage of `/ci/*.py` and followed by `coverage report`, which fails the stage below 90% (#85; config `test/coverage-gate/python.coveragerc`). The stage `COPY`s `test/bats/smoke/devel-test/` into `/smoke_test/`, on top of `.base/test/smoke/` (the shared specs + `test_helper.bash`); both trees flatten into that one directory, so `load "${BATS_TEST_DIRNAME}/test_helper"` resolves and `bats /smoke_test/` runs repo and base specs together. The directory name IS the stage name (base ADR-00000012): every spec sits under `devel-test/` because that is the only stage in this repo that runs bats. `derive_image_tag.bats`, `tier_b_visual_e2e.bats`, `tier_b_producer.bats`, `tier_b_warmup.bats`, `release_gate_workflow.bats` and `example_demo.bats` could not run anywhere else in any case (`/ci/`, `/e2e-producer/`, `/tierb/`, `/workflows/` and `/examples/` exist only here); `omniverse_web_viewer_env.bats` asserts `/app/*/dist` + `/entrypoint.sh`, which `runtime` also has, but `runtime-test` runs `RUNTIME_SMOKE_CMD` (serve + curl) rather than bats, so a `shared/` tree would name a second consumer that does not exist -- add a runtime-test bats block first, then move that one file. That stage also ShellCheck-lints `script/ci/` (copied to `/ci/`), which nothing was linting before #66.
+- `example` stage（#116）：build-worker 的 `extra_stages`（`e2e-test,example`），每個非純文件的 PR（`changes` job 判定 `viewer == true`）在 hosted builder 上 build，跑展示站的 eslint、`npm -w embedded-site-demo test`、`vite build` 與 sentinel 檢查。本機用 `just docker build example`；`just docker build test` 不 build 它，但 `ci_stage_coverage.bats` 會在它被移出 CI 時紅。
 - node: each package's build stage (`stream-only-build` runs stream-core + stream-only tests; the `example` stage runs stream-core + example tests) and locally via `npm -w <pkg> test`. One exception is not a package: `test/e2e/tier-b-warmup.test.mjs` runs under `node --test` in `devel-test`, invoked by `tier_b_warmup.bats` against the `/tierb/` copy (the module, its test, the spec and `script/ci/visual_thresholds.json`, kept at their repo-relative paths). stream-core's run carries the 90% line-coverage gate in both stages (#85).
 - runtime smoke: `runtime-test` stage serves BOTH app dists and curls each for 200, then runs two POSTURE REGRESSION GUARDS against the same image (none of the three is counted above; they are stage gates, not spec files):
   - **no passwordless root.** Running as the runtime `USER`, it asserts that `sudo -n true` cannot succeed -- a `sudo` that is absent, or present and refuses, both pass. The `sys` sudoers grant was inherited into every published image for its whole life and nothing noticed, so the posture is only true while something asks the question an attacker with a foothold would ask.
