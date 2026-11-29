@@ -1,0 +1,1 @@
+import os; 'COVERAGE_PROCESS_START' in os.environ and __import__('coverage').process_startup()
