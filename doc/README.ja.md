@@ -34,10 +34,10 @@ Browser (Chrome/Chromium)
 
 ```bash
 # 1. Build (one-time)
-just build
+just docker build
 
 # 2. Run the lean runtime (default: 127.0.0.1:49100, serve on 5173)
-just run -t runtime -d
+just docker run -t runtime -d
 
 # 3. Open Chrome -> http://<host-ip>:5173
 #    stream-only (default): auto-connects into the full-screen stream, no click
@@ -84,7 +84,7 @@ ghcr.io/ycpss91255-lab/omniverse_web_viewer:<version>
 
 公開は **tag のときだけ**行われます（ほかに、メンテナが手動で再公開するための経路があります）。pull request や `main` への push では何も公開されません。`:latest` は意図的に用意していません。バージョンを固定してください。そうすれば、後続の release や rc が動作中のものを黙って置き換えることはありません。
 
-公開されるのは軽量な `runtime` stage で、アーキテクチャは `linux/amd64`（CI がビルドして検証している唯一のプラットフォーム）です。ほかのアーキテクチャは `just build` でローカルにビルドしてください。
+公開されるのは軽量な `runtime` stage で、アーキテクチャは `linux/amd64`（CI がビルドして検証している唯一のプラットフォーム）です。ほかのアーキテクチャは `just docker build` でローカルにビルドしてください。
 
 ```bash
 docker run --rm -d --name owv \
@@ -156,7 +156,7 @@ PR ごとのゲートに加えて、セルフホストの GPU ランナー上で
 GPU を備えたホストであれば、同じ受け入れテストをローカルでも実行できます:
 
 ```bash
-just build -t e2e-test               # ビューアとブラウザを 1 つの image に
+just docker build -t e2e-test        # ビューアとブラウザを 1 つの image に
 bash script/ci/tier_b_visual_e2e.sh  # ソースを起動し、ブラウザを駆動する
 ```
 
