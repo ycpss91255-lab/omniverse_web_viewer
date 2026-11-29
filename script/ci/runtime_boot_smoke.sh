@@ -8,7 +8,7 @@
 # image 的 ENV）、init、network_mode、ipc、volume 與 restart: unless-stopped。
 # 那些東西寫錯時，容器不是「起不來」，而是一直重啟，其他檢查全部是綠的。
 #
-# 流程：讀 setup.toml 的 [environment] -> ./script/setup.sh apply ->
+# 流程：讀 setup.toml 的 [environment] 並暫時換成非預設值 -> ./script/setup.sh apply ->
 # ./script/build.sh -t runtime -> ./script/run.sh -t runtime -d（這次專屬的
 # compose project 與 image 名稱）-> 等待期間每次都要 State.Status == running
 # 且 RestartCount == 0 -> SERVE_PORT 回 200，內容是 VIEWER_UI_MODE 選的 app
@@ -17,6 +17,10 @@
 #
 # RestartCount 是刻意檢查的：一直重啟的容器在兩次重啟之間也會是 running，只看
 # 狀態會偶爾放過。
+#
+# 出貨的 setup.toml 值與 image ENV 預設值相同（127.0.0.1 / 49100 / 5173 /
+# stream-only），直接比對無法驗證 env_file 是否生效（owv#136），所以啟動前
+# 暫時改寫 [environment] 的 env_N，收尾時還原 setup.toml。
 #
 # 隔離：compose project 與 image 的 DOCKER_HUB_USER 都換成這次專屬的名稱，所以
 # 收尾的 `down` 與 `image rm` 碰不到開發者或其他工作的 stack；結束後
@@ -54,6 +58,7 @@ http_wait_s="${RUNTIME_BOOT_HTTP_WAIT:-30}"
 stop_timeout_s="${RUNTIME_BOOT_STOP_TIMEOUT:-10}"
 project="${RUNTIME_BOOT_PROJECT:-owv-runtime-boot-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-$$}}"
 
+setup_toml="${repo_root}/setup.toml"
 env_generated="${repo_root}/.env.generated"
 backup_dir=""
 started=false
@@ -71,28 +76,35 @@ fail() {
   exit 1
 }
 
-# parse_environment <setup.toml> -- 把 [environment] 的 env_N 讀進 expected。
+# parse_environment <setup.toml> [override] -- 把 [environment] 的 env_N
+# 讀進 expected。指定 override 時，輸出改寫的 TOML 並記下改寫後的值。
 #
 # 只收 `env_` 開頭的鍵，和 base 的 setup.sh 一樣（其他鍵 setup.sh 也是丟掉）。
 # 值必須是 TOML 的單行字串（"..." 或 '...'），內容是 KEY=VALUE。讀不懂就拒絕，
 # 不猜：一個猜錯的預期值會讓錯的部署通過。
 parse_environment() {
-  local file="$1"
-  local line section="" key raw value rest pair name
+  local file="$1" override="${2:-}"
+  local line newline section="" key raw value rest pair name
   local -i lineno=0 found=0
   local re_section='^[[:space:]]*\[\[?([^]]*)\]\]?[[:space:]]*(#.*)?$'
   local re_literal="^'([^']*)'(.*)\$"
 
   [[ -r "${file}" ]] || fail "cannot read ${file}"
-  while IFS= read -r line || [[ -n "${line}" ]]; do
+  while
+    newline=$'\n'
+    IFS= read -r line || { newline=""; [[ -n "${line}" ]]; }
+  do
     lineno+=1
     if [[ "${line}" =~ ${re_section} ]]; then
       section="${BASH_REMATCH[1]}"
+    fi
+    if [[ "${section}" != "environment" ]] \
+      || [[ ! "${line}" =~ ^[[:space:]]*(env_[A-Za-z0-9_-]*)[[:space:]]*=[[:space:]]*(.*)$ ]]; then
+      if [[ -n "${override}" ]]; then
+        printf '%s%s' "${line}" "${newline}"
+      fi
       continue
     fi
-    [[ "${section}" == "environment" ]] || continue
-    [[ "${line}" =~ ^[[:space:]]*(env_[A-Za-z0-9_-]*)[[:space:]]*=[[:space:]]*(.*)$ ]] \
-      || continue
     key="${BASH_REMATCH[1]}"
     raw="${BASH_REMATCH[2]}"
     value=""
@@ -140,7 +152,26 @@ parse_environment() {
     name="${pair%%=*}"
     [[ "${name}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
       || fail "setup.toml:${lineno}: ${key} names '${name}', which is not an environment variable name"
-    expected["${name}"]="${pair#*=}"
+    value="${pair#*=}"
+    if [[ -n "${override}" ]]; then
+      case "${name}" in
+        SIGNALING_SERVER) value="203.0.113.7" ;;
+        SIGNALING_PORT) value="49123" ;;
+        SERVE_PORT)
+          case "${value}" in
+            tcp://*) value="${value%:*}:5199" ;;
+            *) value="5199" ;;
+          esac
+          ;;
+        VIEWER_UI_MODE) value="usd-viewer" ;;
+        *) value+="-runtime-boot" ;;
+      esac
+      pair="${name}=${value}"
+      pair=${pair//\\/'\\'}
+      pair=${pair//\"/'\"'}
+      printf '%s = "%s"%s%s' "${key}" "${pair}" "${rest}" "${newline}"
+    fi
+    expected["${name}"]="${value}"
     found+=1
   done < "${file}"
 
@@ -194,6 +225,9 @@ cleanup() {
     fi
   fi
   if [[ -n "${backup_dir}" ]]; then
+    if [[ -f "${backup_dir}/setup.toml" ]]; then
+      cp "${backup_dir}/setup.toml" "${setup_toml}"
+    fi
     if [[ -f "${backup_dir}/env.generated" ]]; then
       cp "${backup_dir}/env.generated" "${env_generated}"
     fi
@@ -251,7 +285,7 @@ serve_address() {
 }
 
 # ---------------------------------------------------------------- 輸入 --
-parse_environment "${repo_root}/setup.toml"
+parse_environment "${setup_toml}"
 if [[ "${1:-}" == "--print-expected-env" ]]; then
   print_expected
   exit 0
@@ -268,16 +302,19 @@ require_seconds RUNTIME_BOOT_STOP_TIMEOUT "${stop_timeout_s}"
 [[ "${project}" =~ ^[a-z0-9][a-z0-9_-]*$ ]] \
   || fail "compose project name '${project}' is not valid (lowercase letters, digits, '-', '_')"
 
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+backup_dir="$(mktemp -d)"
+cp "${setup_toml}" "${backup_dir}/setup.toml"
+parse_environment "${backup_dir}/setup.toml" override > "${backup_dir}/setup.override.toml"
+cat "${backup_dir}/setup.override.toml" > "${setup_toml}"
+
 mode="${expected[VIEWER_UI_MODE]-}"
 serve_port="${expected[SERVE_PORT]-}"
 
 log "expected environment (from setup.toml [environment]):"
 print_expected | sed "s/^/${TAG}   /"
-
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-backup_dir="$(mktemp -d)"
 
 # ---------------------------------------------------------- 部署的步驟 --
 log "setup: ./script/setup.sh apply"
