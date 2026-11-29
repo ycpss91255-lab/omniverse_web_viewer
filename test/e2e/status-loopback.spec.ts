@@ -392,7 +392,7 @@ test('an element the library empties during a stall does not read as a picture (
   await stallFrames(page);
   await expect(status).toContainText(/reconnect/i, { timeout: RECOVERABLE_TIMEOUT_MS });
 
-  const before = await emptiedCount(page);
+  const before = await emptiedCount();
   await expect
     .poll(emptiedCount, {
       message: 'the library never emptied the element during the stall, so this proved nothing',
@@ -492,15 +492,17 @@ test('an unrecovered stall escalates to a distinct terminal state, which a real 
   // once read `block` -- the readout had come back between two assertions a
   // few milliseconds apart. That is not a race in the test: nothing in the spec
   // runs between them, so the page itself showed the readout again after
-  // hiding it. The likeliest source predates #101: the verdict came from a
-  // 15 s timer and the library was still dialing this dead host when the new
-  // picture arrived, so a session-start retry could land just after the
-  // un-latch and repaint `connecting to ...` before the next frame was
-  // sampled. (Inferred from the code, not reproduced; recorded against this
-  // branch, eight runs on two hosts, the readout stayed hidden.) A single read
-  // catches such a flash only by luck; sampling a window several watchdog
-  // polls long catches it whenever it happens, which is the opposite of
-  // relaxing the check into "eventually hidden".
+  // hiding it. Its source is NOT identified. The flicker this issue did find
+  // (the spec above) is the readout vanishing during the stall, not coming
+  // back after the new stream; and that failure was seen after #101 had
+  // already merged, so it is not the old 15 s timer either. Recorded against
+  // the fix, eight runs on two hosts, this step stayed hidden -- which only
+  // says the flash is rare, not that it is gone. A single read catches such a
+  // flash only by luck and says nothing about it when it does; sampling a
+  // window several watchdog polls long catches it whenever it happens, and the
+  // failure names the page time and the text that was shown, which is what
+  // the next occurrence needs to be traced. That is the opposite of relaxing
+  // the check into "eventually hidden".
   const holdUntil = Date.now() + 3_000;
   const reappeared: string[] = [];
   while (Date.now() < holdUntil) {
