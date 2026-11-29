@@ -45,3 +45,47 @@ _addr() { printf '%s@%s.%s' "noreply" "anthropic" "com"; }
   assert_equal "${status}" 1
   assert_output --partial "::error::commit ${_sha}"
 }
+
+# why: 腳本能擋不代表 CI 有接上。這案例解析 main.yaml（不是 regex 掃文字），
+# 要求：有一個 job 的唯一 run 就是 base 腳本、checkout 為 fetch-depth: 0、
+# env 的三個變數運算式與 `changes` job 同一 step 逐字相同（期望值取自
+# `changes` 本身，不是手寫），且 `gate.needs` 含該 job。少 fetch-depth、
+# run 被 `|| true` 吞掉、沒進 gate.needs 都會讓它失敗。
+@test "main.yaml: commit-attribution job 接上 base 腳本並列入 gate.needs (#162)" {
+  run python3 - <<'PY'
+import sys, yaml
+
+wf = yaml.safe_load(open("/workflows/main.yaml"))
+jobs = wf["jobs"]
+want_run = "bash ./.base/script/ci/check_commit_attribution.sh"
+
+def env_of(job):
+    for step in jobs[job]["steps"]:
+        if "env" in step and "EVENT_NAME" in step["env"]:
+            return step["env"]
+    return None
+
+errs = []
+job = jobs.get("commit-attribution")
+if job is None:
+    errs.append("job commit-attribution missing")
+else:
+    steps = job["steps"]
+    co = [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")]
+    if len(co) != 1 or str(co[0].get("with", {}).get("fetch-depth")) != "0":
+        errs.append("checkout must set fetch-depth: 0")
+    runs = [s["run"].strip() for s in steps if "run" in s]
+    if runs != [want_run]:
+        errs.append("run steps must be exactly [%r], got %r" % (want_run, runs))
+    env = env_of("commit-attribution") or {}
+    ref = env_of("changes")
+    for k in ("EVENT_NAME", "BASE_SHA", "HEAD_SHA"):
+        if env.get(k) is None or env.get(k) != ref[k]:
+            errs.append("env %s differs from changes job" % k)
+if "commit-attribution" not in jobs["gate"]["needs"]:
+    errs.append("gate.needs lacks commit-attribution")
+print("\n".join(errs))
+sys.exit(1 if errs else 0)
+PY
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+}
