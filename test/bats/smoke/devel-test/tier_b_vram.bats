@@ -49,3 +49,28 @@ FAKE
   assert_success
   assert_output "[tier-b] VRAM peak: 18000 MiB (baseline 3000 MiB, max 21000 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB)"
 }
+
+# why: the job summary page is where people look for the number, not the raw
+# log. $GITHUB_STEP_SUMMARY must receive the peak delta, the baseline, the
+# maximum, the GPU model and the total capacity (AC2). It is appended to, not
+# truncated (other steps write to it too), and the log line is still printed.
+# With the variable unset (local run) the report must still succeed.
+@test "tier_b_vram: report appends delta, baseline, max, GPU and total to GITHUB_STEP_SUMMARY" {
+  printf '%s\n' 1200 9876 15420 15310 1210 >"${TMP}/a.txt"
+  printf 'earlier step\n' >"${TMP}/summary.md"
+  export GITHUB_STEP_SUMMARY="${TMP}/summary.md"
+  run tbv_report 1200 "${TMP}/a.txt"
+  assert_success
+  assert_output --partial "VRAM peak: 14220 MiB"
+  run cat "${TMP}/summary.md"
+  assert_line --index 0 "earlier step"
+  assert_output --partial "14220"
+  assert_output --partial "1200"
+  assert_output --partial "15420"
+  assert_output --partial "NVIDIA GeForce RTX 5090"
+  assert_output --partial "32607"
+
+  unset GITHUB_STEP_SUMMARY
+  run tbv_report 1200 "${TMP}/a.txt"
+  assert_success
+}

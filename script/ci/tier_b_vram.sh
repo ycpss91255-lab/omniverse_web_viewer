@@ -35,7 +35,8 @@ tbv_parse_peak() {
 }
 
 # tbv_report BASELINE FILE
-#   Prints the one-line VRAM report. Always returns 0.
+#   Prints the one-line VRAM report and, when $GITHUB_STEP_SUMMARY is set,
+#   appends a markdown table with the same fields to it. Always returns 0.
 tbv_report() {
   local baseline="${1:-}"
   local file="${2:-}"
@@ -47,5 +48,14 @@ tbv_report() {
   total="${info##*, }"
   printf '[tier-b] VRAM peak: %s MiB (baseline %s MiB, max %s MiB, %s, total %s MiB)\n' \
     "$((peak - baseline))" "${baseline}" "${peak}" "${name}" "${total}"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+      printf '\n### Tier B VRAM peak\n\n'
+      printf '| Peak (MiB) | Baseline (MiB) | Max (MiB) | GPU | Total (MiB) |\n'
+      printf '|---|---|---|---|---|\n'
+      printf '| %s | %s | %s | %s | %s |\n' \
+        "$((peak - baseline))" "${baseline}" "${peak}" "${name}" "${total}"
+    } >>"${GITHUB_STEP_SUMMARY}" 2>/dev/null || true
+  fi
   return 0
 }

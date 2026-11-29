@@ -184,13 +184,14 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `a phase that was not seen is n/a and the next one spans it` | A point the log never showed (the stream server line, say) is `n/a`, and the durations still add up to the total |
 | `a phase is overdue once its budget has elapsed since its start` | Budgets are whole seconds from the phase's own start; the boundary counts as used up |
 
-## test/bats/smoke/devel-test/tier_b_vram.bats (1)
+## test/bats/smoke/devel-test/tier_b_vram.bats (2)
 
 `script/ci/tier_b_vram.sh`, the library the Tier B driver uses to measure how much GPU memory a run takes (#175), so the two self-hosted runners can be capacity-planned. A fake `nvidia-smi` on PATH answers with the real `--format=csv,noheader,nounits` shapes; the expected deltas are worked literals, not output of the parser under test.
 
 | Test | Description |
 |------|-------------|
 | `report is the max sample minus the baseline, in MiB` | The reported number is the HIGHEST sample minus the baseline taken before the producer started. The last sample (teardown) and the first are not the peak, and the peak is not the raw maximum. Two differently shaped sample files: falling after the peak, and unsorted with CRLF and trailing-space lines |
+| `report appends delta, baseline, max, GPU and total to GITHUB_STEP_SUMMARY` | The job summary page receives a table with the peak delta, baseline, maximum, GPU model and total capacity. The file is appended to (earlier steps' lines survive) and with the variable unset the report still succeeds |
 
 ## test/bats/smoke/devel-test/tier_b_producer.bats (12)
 
