@@ -60,9 +60,9 @@
 #   TIER_B_PUBLIC_IP       publicEndpointAddress (default: 127.0.0.1)
 #   TIER_B_KIT_START_TIMEOUT
 #                          seconds from starting the producer container to
-#                          Kit's first output (default: 180; #147)
+#                          the scene's start line (default: 180; #147)
 #   TIER_B_SCENE_READY_TIMEOUT
-#                          seconds from Kit's first output to the scene's
+#                          seconds from the scene's start line to its
 #                          ready line (default: 720; #147)
 #   TIER_B_BOOT_TIMEOUT    seconds to wait for the producer in all, the
 #                          backstop over both phases (default: 900)
@@ -137,15 +137,18 @@ INSTANCE="${TIER_B_INSTANCE:-${GITHUB_RUN_ID:-$$}}"
 PUBLIC_IP="${TIER_B_PUBLIC_IP:-127.0.0.1}"
 # The wait is two phases, each budgeted from its OWN start (#147), under the
 # old single budget kept as the backstop over both:
-#   container -> Kit start    the producer's first output. Seconds normally;
-#                             a slow container start or a stuck entrypoint
-#                             shows here and no longer eats Kit's budget
+#   container -> Kit start    the scene's start line, printed before it
+#                             imports Isaac Sim. Seconds normally; a slow
+#                             container start or a stuck entrypoint shows
+#                             here and no longer eats Kit's budget
 #   Kit start -> scene ready  everything Kit does: extensions, the stream
 #                             server, the cold-cache RTX compile (isaac
 #                             measured first picture at 215-262 s after start,
 #                             and at least 349 s under load, isaac#529), the
 #                             scene. The 720 s default is the old 900 s total
-#                             less the first phase's 180 s
+#                             less the first phase's 180 s. The scene's
+#                             app-ready line (SimulationApp() returned) splits
+#                             it in the summary; no budget waits on it
 # BOOT_TIMEOUT stays at 900 s: #147 keeps it as the last line of defence, and
 # it was never the budget a healthy run came near (132 s in run 46216940808).
 KIT_START_TIMEOUT="${TIER_B_KIT_START_TIMEOUT:-180}"
@@ -187,6 +190,15 @@ VERIFIER_NAME="${NAME_PREFIX}-verifier"
 # correctly reporting `stream ended -- the source is gone`.
 READY_MARKER='[PRODUCER] empty lit stage streaming'
 
+# The scene's two boot-phase lines (#147), copies of tier_b_producer.py's
+# START_MARKER and APP_READY_MARKER (tier_b_producer.bats checks they agree):
+# printed before the scene imports anything of Isaac Sim, and as soon as
+# SimulationApp() returns. Kit's start is THIS line, not merely the first
+# output: a launcher line, or `docker logs` failing and leaving the daemon's
+# own error where the log would be, is not Kit starting.
+KIT_START_MARKER='[PRODUCER] scene script started'
+APP_READY_MARKER='[PRODUCER] SimulationApp started'
+
 # Ports deliberately far from the ranges dev/demo stacks have held on this host
 # (5173/49100 default, 5174/49200 demo), then probed free anyway.
 SERVE_PORT_BASE=5399
@@ -196,17 +208,23 @@ PORT_SCAN_SPAN=50
 log() { printf '[tier-b] %s\n' "$*"; }
 fail() { printf '[tier-b] FAIL: %s\n' "$*" >&2; }
 
-# Every budget is a whole number of seconds. Checked before anything starts:
-# `10m` or `1.5` would otherwise reach shell arithmetic minutes into the run.
-for _budget in TIER_B_KIT_START_TIMEOUT:"${KIT_START_TIMEOUT}" \
-  TIER_B_SCENE_READY_TIMEOUT:"${SCENE_READY_TIMEOUT}" \
-  TIER_B_BOOT_TIMEOUT:"${BOOT_TIMEOUT}" TIER_B_POLL_SECONDS:"${POLL_SECONDS}"; do
-  if ! [[ "${_budget#*:}" =~ ^[0-9]+$ ]]; then
-    fail "${_budget%%:*}='${_budget#*:}' is not a whole number of seconds"
-    exit 1
+# _whole_seconds NAME VALUE -- VALUE as a plain decimal number of seconds, or
+# fail naming NAME. Checked before anything starts: `10m` or `1.5` would
+# otherwise reach shell arithmetic minutes into the run. And normalised, not
+# only checked: bash arithmetic reads a leading zero as octal, so `08` or
+# `0900` would die there (`value too great for base`) after the producer is
+# already running, and `010` would quietly mean 8.
+_whole_seconds() {
+  if ! [[ "$2" =~ ^[0-9]+$ ]]; then
+    fail "$1='$2' is not a whole number of seconds"
+    return 1
   fi
-done
-unset _budget
+  printf '%d\n' "$((10#$2))"
+}
+KIT_START_TIMEOUT="$(_whole_seconds TIER_B_KIT_START_TIMEOUT "${KIT_START_TIMEOUT}")" || exit 1
+SCENE_READY_TIMEOUT="$(_whole_seconds TIER_B_SCENE_READY_TIMEOUT "${SCENE_READY_TIMEOUT}")" || exit 1
+BOOT_TIMEOUT="$(_whole_seconds TIER_B_BOOT_TIMEOUT "${BOOT_TIMEOUT}")" || exit 1
+POLL_SECONDS="$(_whole_seconds TIER_B_POLL_SECONDS "${POLL_SECONDS}")" || exit 1
 
 # _port_in_use PORT -- true when something already listens on 127.0.0.1:PORT.
 # bash /dev/tcp, so this needs no ss/lsof/netstat on the runner. The probe runs
@@ -276,8 +294,17 @@ _container_running() {
 # PRODUCER_SNAPSHOT. Written to a file rather than piped into grep, so the
 # SIGPIPE trap above cannot arise, and so one capture answers every question
 # the wait loop asks of it.
+#
+# stderr has to come along (it is half the producer's output), and with it any
+# error of `docker logs` itself. So a capture replaces the last one only when
+# `docker logs` succeeded: a daemon that briefly fails to answer leaves the
+# previous snapshot in place rather than its own error text.
 _snapshot_producer_log() {
-  docker logs --timestamps "${PRODUCER_NAME}" >"${PRODUCER_SNAPSHOT}" 2>&1 || true
+  if docker logs --timestamps "${PRODUCER_NAME}" >"${PRODUCER_SNAPSHOT}.next" 2>&1; then
+    mv -f "${PRODUCER_SNAPSHOT}.next" "${PRODUCER_SNAPSHOT}"
+  else
+    rm -f "${PRODUCER_SNAPSHOT}.next"
+  fi
 }
 
 # _snapshot_contains MARKER -- the last snapshot contains MARKER.
@@ -292,17 +319,18 @@ _snapshot_contains() {
 # run reached: a point it never got to is `n/a`. Needs the producer's log
 # saved to producer.log first, so `cleanup` calls it.
 _report_boot_phases() {
-  local container_ms="" kit_ms="" stream_ms="" scene_ms="" frame_ms="" started
-  local producer_log="${ARTIFACT_DIR}/producer.log" summary
+  local container_ms="" kit_ms="" stream_ms="" app_ms="" scene_ms="" frame_ms=""
+  local producer_log="${ARTIFACT_DIR}/producer.log" summary started
   [ -n "${LAUNCH_MS:-}" ] || return 0
   started="$(docker inspect -f '{{.State.StartedAt}}' "${PRODUCER_NAME}" 2>/dev/null || true)"
   container_ms="$(tbp_to_ms "${started}" || true)"
-  kit_ms="$(tbp_line_ms "${producer_log}" || true)"
-  stream_ms="$(tbp_line_ms "${producer_log}" "${TBP_STREAM_SERVER_MARKER}" || true)"
+  kit_ms="$(tbp_line_ms "${producer_log}" "${KIT_START_MARKER}" || true)"
+  stream_ms="$(tbp_stream_server_ms "${producer_log}" || true)"
+  app_ms="$(tbp_line_ms "${producer_log}" "${APP_READY_MARKER}" || true)"
   scene_ms="$(tbp_line_ms "${producer_log}" "${READY_MARKER}" || true)"
   frame_ms="$(tbp_first_frame_ms "${VIEWER_LOG:-}" || true)"
   summary="$(tbp_summary "${LAUNCH_MS}" "${container_ms}" "${kit_ms}" \
-    "${stream_ms}" "${scene_ms}" "${frame_ms}")"
+    "${stream_ms}" "${app_ms}" "${scene_ms}" "${frame_ms}")"
   log "${summary}"
   printf '%s\n' "${summary}" >"${ARTIFACT_DIR}/boot-phases.txt" 2>/dev/null || true
 }
@@ -344,7 +372,7 @@ cleanup() {
       printf '::endgroup::\n'
     fi
   fi
-  rm -f "${PRODUCER_SNAPSHOT:-}"
+  rm -f "${PRODUCER_SNAPSHOT:-}" "${PRODUCER_SNAPSHOT:-}.next"
   log "teardown: dropping ${VIEWER_NAME} + ${PRODUCER_NAME}"
   _drop "${VIEWER_NAME}"
   _drop "${PRODUCER_NAME}"
@@ -550,25 +578,26 @@ while [ "${SECONDS}" -lt "${deadline}" ]; do
   fi
   _snapshot_producer_log
   now_ms="$(tbp_now_ms)"
-  if [ -z "${kit_ms}" ] && [ -s "${PRODUCER_SNAPSHOT}" ]; then
-    # The first line's own timestamp; if docker's prefix ever cannot be read,
+  # Ready ends the wait whatever phase it arrives in.
+  if _snapshot_contains "${READY_MARKER}"; then
+    ready=true
+    break
+  fi
+  if [ -z "${kit_ms}" ] && _snapshot_contains "${KIT_START_MARKER}"; then
+    # The start line's own timestamp; if docker's prefix ever cannot be read,
     # the moment it was seen, which is at most one poll late.
-    kit_ms="$(tbp_line_ms "${PRODUCER_SNAPSHOT}" || true)"
+    kit_ms="$(tbp_line_ms "${PRODUCER_SNAPSHOT}" "${KIT_START_MARKER}" || true)"
     kit_ms="${kit_ms:-${now_ms}}"
     phase="Kit start -> scene ready"
-    log "Kit started: first producer output $(tbp_secs $((kit_ms - LAUNCH_MS))) after the container was started"
+    log "Kit started: the scene's start line $(tbp_secs $((kit_ms - LAUNCH_MS))) after the container was started"
   fi
   if [ -z "${kit_ms}" ]; then
     if tbp_overdue "${LAUNCH_MS}" "${now_ms}" "${KIT_START_TIMEOUT}"; then
-      fail "phase 'container -> Kit start' timed out: the producer wrote nothing within ${KIT_START_TIMEOUT}s of being started (TIER_B_KIT_START_TIMEOUT)"
+      fail "phase 'container -> Kit start' timed out: the scene's start line '${KIT_START_MARKER}' did not appear within ${KIT_START_TIMEOUT}s of the container being started (TIER_B_KIT_START_TIMEOUT)"
       docker logs "${PRODUCER_NAME}" 2>&1 | tail -n 60 || true
       exit 1
     fi
   else
-    if _snapshot_contains "${READY_MARKER}"; then
-      ready=true
-      break
-    fi
     if tbp_overdue "${kit_ms}" "${now_ms}" "${SCENE_READY_TIMEOUT}"; then
       fail "phase 'Kit start -> scene ready' timed out: Kit started, but '${READY_MARKER}' did not appear within ${SCENE_READY_TIMEOUT}s of it (TIER_B_SCENE_READY_TIMEOUT)"
       docker logs "${PRODUCER_NAME}" 2>&1 | tail -n 60 || true

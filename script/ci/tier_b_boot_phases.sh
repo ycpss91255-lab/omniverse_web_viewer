@@ -9,28 +9,36 @@
 # isaac on the same official image, isaac#529), the stream server coming up
 # and the scene being built. These helpers split it at points the producer's
 # own output marks, so the driver can give each phase its own budget and say
-# where a slow or failed boot spent its time.
+# where a slow or failed boot spent its time -- above all, how much of it was
+# Kit's own boot (where a cold cache costs) and how much the scene.
 #
 # The points, and where each comes from:
 #   launch         the driver's clock just before `docker run` of the producer
 #   container      `docker inspect` .State.StartedAt of the producer
-#   kit_start      the FIRST line of `docker logs --timestamps`. The producer's
-#                  entrypoint is /isaac-sim/python.sh running the scene, so
-#                  nothing before that line has run any of Kit
-#   stream_server  the first line containing TBP_STREAM_SERVER_MARKER
-#                  (omni.kit.livestream.app, Kit 110 / Isaac Sim 6.x; isaac
-#                  waits for the same line, isaac#291 / isaac#529). Optional:
-#                  it is reported when the producer's console shows it and is
-#                  `n/a` otherwise -- it never decides a wait
+#   kit_start      the scene's START_MARKER line, which main() prints before
+#                  it imports anything of Isaac Sim (tier_b_producer.py)
+#   stream_server  the first line carrying one of TBP_STREAM_SERVER_MARKERS,
+#                  Kit's own: `Started primary stream server` on Kit 110 /
+#                  Isaac Sim 6.x (isaac script/ci/stream_smoke.sh, isaac#291),
+#                  `Streaming server started.` on Kit 107 (measured on this
+#                  repo's earlier producer, the driver's READY_MARKER note).
+#                  Isaac reads it from Kit's log FILE; whether 6.2.0.1 also
+#                  prints it to the console docker captures is not
+#                  established, so it is optional: `n/a` when absent, and it
+#                  never decides a wait
+#   app_ready      the scene's APP_READY_MARKER line, printed as soon as
+#                  SimulationApp() returns: the end of Kit's own boot
 #   scene_ready    the first line containing the driver's READY_MARKER
 #   first_frame    the acceptance spec's `[tier-b] first frame at <ISO>` line
 #
 # Every time is integer epoch MILLISECONDS. All of them come from one host's
 # clock (the docker daemon, the driver and the browser container share it).
 
-# The stream server's start line in the producer's log (see the header).
-# shellcheck disable=SC2034  # read by the driver and the bats that source this
-TBP_STREAM_SERVER_MARKER='Started primary stream server'
+# The stream server's start line, per Kit generation (see the header).
+TBP_STREAM_SERVER_MARKERS=(
+  'Started primary stream server'
+  'Streaming server started.'
+)
 
 # What test/e2e/tier-b-visual.spec.ts prints, followed by toISOString(), once
 # it has sampled its first frame with a picture in it. tier_b_boot_phases.bats
@@ -54,18 +62,26 @@ tbp_to_ms() {
   date -u -d "${ts}" +%s%3N 2>/dev/null
 }
 
-# tbp_line_ms LOG [MARKER] -- epoch ms of the first line of a `docker logs
-# --timestamps` capture that contains MARKER (a fixed string); with no MARKER,
-# of the capture's first line. Returns 1 when there is no such line or its
-# timestamp is unreadable.
+# tbp_line_ms LOG MARKER -- epoch ms of the first line of a `docker logs
+# --timestamps` capture that contains MARKER (a fixed string). Returns 1 when
+# there is no such line or its timestamp is unreadable.
 tbp_line_ms() {
-  local log="$1" marker="${2:-}" line=""
+  local log="$1" marker="$2" line
   [ -s "${log}" ] || return 1
-  if [ -z "${marker}" ]; then
-    IFS= read -r line <"${log}" || [ -n "${line}" ] || return 1
-  else
-    line="$(grep -m1 -F -- "${marker}" "${log}")" || return 1
-  fi
+  line="$(grep -m1 -F -- "${marker}" "${log}")" || return 1
+  tbp_to_ms "${line%% *}"
+}
+
+# tbp_stream_server_ms LOG -- epoch ms of the first line of a `docker logs
+# --timestamps` capture that carries any of TBP_STREAM_SERVER_MARKERS.
+tbp_stream_server_ms() {
+  local log="$1" line marker
+  local -a patterns=()
+  [ -s "${log}" ] || return 1
+  for marker in "${TBP_STREAM_SERVER_MARKERS[@]}"; do
+    patterns+=(-e "${marker}")
+  done
+  line="$(grep -m1 -F "${patterns[@]}" -- "${log}")" || return 1
   tbp_to_ms "${line%% *}"
 }
 
@@ -79,7 +95,8 @@ tbp_first_frame_ms() {
 }
 
 # tbp_overdue SINCE_MS NOW_MS LIMIT_S -- 0 once LIMIT_S whole seconds have
-# passed since SINCE_MS (the boundary itself counts as used up).
+# passed since SINCE_MS (the boundary itself counts as used up). LIMIT_S must
+# already be a plain decimal (the driver normalises its budgets).
 tbp_overdue() {
   [ $(($2 - $1)) -ge $(($3 * 1000)) ]
 }
@@ -99,15 +116,17 @@ tbp_secs() {
   printf '%s%d.%ds' "${sign}" $((ms / 1000)) $(((ms % 1000) / 100))
 }
 
-# tbp_summary LAUNCH CONTAINER KIT_START STREAM_SERVER SCENE_READY FIRST_FRAME
+# tbp_summary LAUNCH CONTAINER KIT_START STREAM_SERVER APP_READY SCENE_READY
+#             FIRST_FRAME
 #
 # The one-line summary. Each phase is the time from the last point that WAS
 # seen to its own point, so a point the log never showed is `n/a` and the next
 # phase spans it -- the durations always add up to `total`, which runs from
 # LAUNCH to the last point seen. Any argument may be empty.
 tbp_summary() {
-  local -a names=(container kit_start stream_server scene_ready first_frame)
-  local -a points=("${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}")
+  local -a names=(container kit_start stream_server app_ready scene_ready
+    first_frame)
+  local -a points=("${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}")
   local launch="${1:-}" prev="${1:-}" last="" out="" i point
   for i in "${!names[@]}"; do
     point="${points[${i}]}"

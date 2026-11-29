@@ -62,6 +62,20 @@ LIVESTREAM_EXTENSION = "omni.kit.livestream.app"
 # that the line _ready_line() builds contains the driver's copy.
 READY_MARKER = "[PRODUCER] empty lit stage streaming"
 
+# Boot phase lines (#147). The driver splits the boot at them, so they are
+# printed at exactly these two points and nowhere else:
+#   START_MARKER      first thing main() does, before anything of Isaac Sim
+#                     is imported -- Kit's boot starts here
+#   APP_READY_MARKER  as soon as SimulationApp() returns -- Kit's own boot
+#                     (extensions, renderer, a cold-cache RTX compile) is over
+#                     and only the scene is left to build
+# Ours rather than Kit's own lines because Kit's console carries warnings and
+# up only by default, and its wording changes between Kit generations. The
+# driver holds copies; tier_b_producer.bats checks they agree and that main()
+# prints them where stated.
+START_MARKER = "[PRODUCER] scene script started"
+APP_READY_MARKER = "[PRODUCER] SimulationApp started"
+
 DEFAULT_SIGNAL_PORT = 49100
 # 6.0 makes the WebRTC media port explicit and separately bindable. Two
 # producers on one host collide on it even with distinct signalling ports,
@@ -243,6 +257,8 @@ def _frame_camera():
 
 
 def main():
+    print(START_MARKER, flush=True)
+
     # parse_known_args (not parse_args) so any Kit `--/app/...` args a caller
     # already put on the command line are ignored by argparse rather than
     # erroring out.
@@ -262,6 +278,7 @@ def main():
     # _kit_args, i.e. it exists from Kit's boot (see that function for why
     # not enable_extension() afterwards).
     app = SimulationApp({"headless": True})
+    print(APP_READY_MARKER, flush=True)
     try:
         import carb
         import omni.timeline
