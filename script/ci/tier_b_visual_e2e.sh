@@ -59,7 +59,16 @@
 #   TIER_B_SERVE_PORT      static server port (default: first free from 5399)
 #   TIER_B_SIGNAL_PORT     producer signaling port (default: first free 49399)
 #   TIER_B_PUBLIC_IP       publicEndpointAddress (default: 127.0.0.1)
-#   TIER_B_BOOT_TIMEOUT    seconds to wait for the producer (default: 900)
+#   TIER_B_KIT_START_TIMEOUT
+#                          seconds from starting the producer container to
+#                          the scene's start line (default: 180; #147)
+#   TIER_B_SCENE_READY_TIMEOUT
+#                          seconds from the scene's start line to its
+#                          ready line (default: 720; #147)
+#   TIER_B_BOOT_TIMEOUT    seconds to wait for the producer in all, the
+#                          backstop over both phases (default: 900)
+#   TIER_B_POLL_SECONDS    seconds between looks at the producer's log
+#                          (default: 5)
 #   TIER_B_ARTIFACT_DIR    evidence dir (default: <repo>/.tier-b-artifacts)
 #   TIER_B_ORPHAN_MAX_AGE_MIN
 #                          minutes before an owv-tierb-* container from ANOTHER
@@ -71,6 +80,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+
+# Boot phase timing (#147): where each phase boundary comes from, and the
+# summary line. Kept beside this script so the bats can test it directly.
+# shellcheck source=script/ci/tier_b_boot_phases.sh
+. "${SCRIPT_DIR}/tier_b_boot_phases.sh"
 
 # PINNED BY DIGEST, not by the mutable `:6.2.0.1` tag.
 #
@@ -122,7 +136,26 @@ SCENE="${TIER_B_SCENE:-${REPO_ROOT}/test/e2e/producer/tier_b_producer.py}"
 SCENE_IN_CONTAINER="/owv/tier_b_producer.py"
 INSTANCE="${TIER_B_INSTANCE:-${GITHUB_RUN_ID:-$$}}"
 PUBLIC_IP="${TIER_B_PUBLIC_IP:-127.0.0.1}"
+# The wait is two phases, each budgeted from its OWN start (#147), under the
+# old single budget kept as the backstop over both:
+#   container -> Kit start    the scene's start line, printed before it
+#                             imports Isaac Sim. Seconds normally; a slow
+#                             container start or a stuck entrypoint shows
+#                             here and no longer eats Kit's budget
+#   Kit start -> scene ready  everything Kit does: extensions, the stream
+#                             server, the cold-cache RTX compile (isaac
+#                             measured first picture at 215-262 s after start,
+#                             and at least 349 s under load, isaac#529), the
+#                             scene. The 720 s default is the old 900 s total
+#                             less the first phase's 180 s. The scene's
+#                             app-ready line (SimulationApp() returned) splits
+#                             it in the summary; no budget waits on it
+# BOOT_TIMEOUT stays at 900 s: #147 keeps it as the last line of defence, and
+# it was never the budget a healthy run came near (132 s in run 46216940808).
+KIT_START_TIMEOUT="${TIER_B_KIT_START_TIMEOUT:-180}"
+SCENE_READY_TIMEOUT="${TIER_B_SCENE_READY_TIMEOUT:-720}"
 BOOT_TIMEOUT="${TIER_B_BOOT_TIMEOUT:-900}"
+POLL_SECONDS="${TIER_B_POLL_SECONDS:-5}"
 ARTIFACT_DIR="${TIER_B_ARTIFACT_DIR:-${REPO_ROOT}/.tier-b-artifacts}"
 ORPHAN_MAX_AGE_MIN="${TIER_B_ORPHAN_MAX_AGE_MIN:-120}"
 
@@ -157,6 +190,15 @@ VERIFIER_NAME="${NAME_PREFIX}-verifier"
 # correctly reporting `stream ended -- the source is gone`.
 READY_MARKER='[PRODUCER] empty lit stage streaming'
 
+# The scene's two boot-phase lines (#147), copies of tier_b_producer.py's
+# START_MARKER and APP_READY_MARKER (tier_b_producer.bats checks they agree):
+# printed before the scene imports anything of Isaac Sim, and as soon as
+# SimulationApp() returns. Kit's start is THIS line, not merely the first
+# output: a launcher line, or `docker logs` failing and leaving the daemon's
+# own error where the log would be, is not Kit starting.
+KIT_START_MARKER='[PRODUCER] scene script started'
+APP_READY_MARKER='[PRODUCER] SimulationApp started'
+
 # Fixed defaults. The producer's network namespace is private (owv#167), so
 # nothing else on the host can hold these ports and no free-port probe is
 # needed. Overridable through TIER_B_SERVE_PORT / TIER_B_SIGNAL_PORT.
@@ -165,6 +207,24 @@ SIGNAL_PORT_DEFAULT=49399
 
 log() { printf '[tier-b] %s\n' "$*"; }
 fail() { printf '[tier-b] FAIL: %s\n' "$*" >&2; }
+
+# _whole_seconds NAME VALUE -- VALUE as a plain decimal number of seconds, or
+# fail naming NAME. Checked before anything starts: `10m` or `1.5` would
+# otherwise reach shell arithmetic minutes into the run. And normalised, not
+# only checked: bash arithmetic reads a leading zero as octal, so `08` or
+# `0900` would die there (`value too great for base`) after the producer is
+# already running, and `010` would quietly mean 8.
+_whole_seconds() {
+  if ! [[ "$2" =~ ^[0-9]+$ ]]; then
+    fail "$1='$2' is not a whole number of seconds"
+    return 1
+  fi
+  printf '%d\n' "$((10#$2))"
+}
+KIT_START_TIMEOUT="$(_whole_seconds TIER_B_KIT_START_TIMEOUT "${KIT_START_TIMEOUT}")" || exit 1
+SCENE_READY_TIMEOUT="$(_whole_seconds TIER_B_SCENE_READY_TIMEOUT "${SCENE_READY_TIMEOUT}")" || exit 1
+BOOT_TIMEOUT="$(_whole_seconds TIER_B_BOOT_TIMEOUT "${BOOT_TIMEOUT}")" || exit 1
+POLL_SECONDS="$(_whole_seconds TIER_B_POLL_SECONDS "${POLL_SECONDS}")" || exit 1
 
 # _drop NAME -- remove a container this script owns. The prefix check is the
 # whole point: teardown must be incapable of reaching a name another stack
@@ -209,11 +269,50 @@ _container_running() {
   [ "${hits:-0}" -gt 0 ]
 }
 
-# _log_contains NAME MARKER -- NAME's log (stdout+stderr) contains MARKER.
-_log_contains() {
+# _snapshot_producer_log -- the producer's whole log (stdout+stderr), each
+# line prefixed by docker with the instant it was written, into
+# PRODUCER_SNAPSHOT. Written to a file rather than piped into grep, so the
+# SIGPIPE trap above cannot arise, and so one capture answers every question
+# the wait loop asks of it.
+#
+# stderr has to come along (it is half the producer's output), and with it any
+# error of `docker logs` itself. So a capture replaces the last one only when
+# `docker logs` succeeded: a daemon that briefly fails to answer leaves the
+# previous snapshot in place rather than its own error text.
+_snapshot_producer_log() {
+  if docker logs --timestamps "${PRODUCER_NAME}" >"${PRODUCER_SNAPSHOT}.next" 2>&1; then
+    mv -f "${PRODUCER_SNAPSHOT}.next" "${PRODUCER_SNAPSHOT}"
+  else
+    rm -f "${PRODUCER_SNAPSHOT}.next"
+  fi
+}
+
+# _snapshot_contains MARKER -- the last snapshot contains MARKER.
+_snapshot_contains() {
   local hits
-  hits="$(docker logs "$1" 2>&1 | grep -cF -- "$2" || true)"
+  hits="$(grep -cF -- "$1" "${PRODUCER_SNAPSHOT}" 2>/dev/null || true)"
   [ "${hits:-0}" -gt 0 ]
+}
+
+# _report_boot_phases -- print each boot phase and the one-line summary, and
+# write the summary to the evidence directory (#147). Works from whatever the
+# run reached: a point it never got to is `n/a`. Needs the producer's log
+# saved to producer.log first, so `cleanup` calls it.
+_report_boot_phases() {
+  local container_ms="" kit_ms="" stream_ms="" app_ms="" scene_ms="" frame_ms=""
+  local producer_log="${ARTIFACT_DIR}/producer.log" summary started
+  [ -n "${LAUNCH_MS:-}" ] || return 0
+  started="$(docker inspect -f '{{.State.StartedAt}}' "${PRODUCER_NAME}" 2>/dev/null || true)"
+  container_ms="$(tbp_to_ms "${started}" || true)"
+  kit_ms="$(tbp_line_ms "${producer_log}" "${KIT_START_MARKER}" || true)"
+  stream_ms="$(tbp_stream_server_ms "${producer_log}" || true)"
+  app_ms="$(tbp_line_ms "${producer_log}" "${APP_READY_MARKER}" || true)"
+  scene_ms="$(tbp_line_ms "${producer_log}" "${READY_MARKER}" || true)"
+  frame_ms="$(tbp_first_frame_ms "${VIEWER_LOG:-}" || true)"
+  summary="$(tbp_summary "${LAUNCH_MS}" "${container_ms}" "${kit_ms}" \
+    "${stream_ms}" "${app_ms}" "${scene_ms}" "${frame_ms}")"
+  log "${summary}"
+  printf '%s\n' "${summary}" >"${ARTIFACT_DIR}/boot-phases.txt" 2>/dev/null || true
 }
 
 # cleanup -- teardown, and NOTHING ELSE. It must not decide the exit status.
@@ -239,10 +338,21 @@ _log_contains() {
 # the shell convention) so a killed run can never be read as a pass.
 cleanup() {
   # Save the producer log BEFORE removing it -- it is the only diagnosis a
-  # nightly failure leaves behind.
+  # nightly failure leaves behind. Timestamped (#147): every line says when
+  # it was written, which is what the boot phases are read from.
   if _container_exists "${PRODUCER_NAME}"; then
-    docker logs "${PRODUCER_NAME}" >"${ARTIFACT_DIR}/producer.log" 2>&1 || true
+    docker logs --timestamps "${PRODUCER_NAME}" >"${ARTIFACT_DIR}/producer.log" 2>&1 || true
+    _report_boot_phases || true
+    # On GitHub Actions, the whole log goes into the job log as well, folded:
+    # the evidence upload runs only on failure, and a passing run's log is
+    # where the phase markers are confirmed against the real producer.
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+      printf '::group::[tier-b] producer log (docker logs --timestamps)\n'
+      cat "${ARTIFACT_DIR}/producer.log" 2>/dev/null || true
+      printf '::endgroup::\n'
+    fi
   fi
+  rm -f "${PRODUCER_SNAPSHOT:-}" "${PRODUCER_SNAPSHOT:-}.next"
   log "teardown: dropping ${VIEWER_NAME} + ${PRODUCER_NAME}"
   _drop "${VIEWER_NAME}"
   _drop "${PRODUCER_NAME}"
@@ -293,6 +403,15 @@ SIGNAL_PORT="${TIER_B_SIGNAL_PORT:-${SIGNAL_PORT_DEFAULT}}"
 # different uid than the runner, and evidence must not be lost to a mode bit.
 mkdir -p "${ARTIFACT_DIR}"
 chmod 0777 "${ARTIFACT_DIR}" 2>/dev/null || true
+
+# Boot phase state (#147). LAUNCH_MS stays empty until the producer is
+# started, so a run that never got that far reports no phases.
+LAUNCH_MS=""
+# The wait loop's scratch copy of the producer log; not evidence (cleanup
+# saves the real one), so it lives outside the artifact directory.
+PRODUCER_SNAPSHOT="$(mktemp)"
+VIEWER_LOG="${ARTIFACT_DIR}/viewer.log"
+rm -f "${VIEWER_LOG}" "${ARTIFACT_DIR}/boot-phases.txt"
 
 log "instance=${INSTANCE} serve=${SERVE_PORT} signaling=${SIGNAL_PORT} public_ip=${PUBLIC_IP}"
 log "producer=${PRODUCER_IMAGE}"
@@ -415,6 +534,7 @@ producer_args=(-d --name "${PRODUCER_NAME}" --shm-size=2g --gpus all
 if [ -n "${PRODUCER_USER}" ]; then
   producer_args+=(--user "${PRODUCER_USER}")
 fi
+LAUNCH_MS="$(tbp_now_ms)"
 docker run "${producer_args[@]}" \
   -v "${SCENE}:${SCENE_IN_CONTAINER}:ro" \
   -e ACCEPT_EULA=Y \
@@ -423,24 +543,54 @@ docker run "${producer_args[@]}" \
   "${PRODUCER_IMAGE}" \
   "${SCENE_IN_CONTAINER}" >/dev/null
 
-log "waiting up to ${BOOT_TIMEOUT}s for: ${READY_MARKER}"
+log "waiting for the producer (#147): container -> Kit start up to ${KIT_START_TIMEOUT}s," \
+  "Kit start -> scene ready up to ${SCENE_READY_TIMEOUT}s, ${BOOT_TIMEOUT}s in all"
+log "scene ready = ${READY_MARKER}"
+# Each phase's budget runs from that phase's own start, in the producer's
+# timestamps; SECONDS keeps the total, which is the backstop over both.
 deadline=$((SECONDS + BOOT_TIMEOUT))
 ready=false
+kit_ms=""
+phase="container -> Kit start"
 while [ "${SECONDS}" -lt "${deadline}" ]; do
   if ! _container_running "${PRODUCER_NAME}"; then
-    fail "producer container exited before the streaming server started"
+    fail "producer container exited before the streaming server started (phase '${phase}')"
     docker logs "${PRODUCER_NAME}" 2>&1 | tail -n 60 || true
     exit 1
   fi
-  if _log_contains "${PRODUCER_NAME}" "${READY_MARKER}"; then
+  _snapshot_producer_log
+  now_ms="$(tbp_now_ms)"
+  # Ready ends the wait whatever phase it arrives in.
+  if _snapshot_contains "${READY_MARKER}"; then
     ready=true
     break
   fi
-  sleep 5
+  if [ -z "${kit_ms}" ] && _snapshot_contains "${KIT_START_MARKER}"; then
+    # The start line's own timestamp; if docker's prefix ever cannot be read,
+    # the moment it was seen, which is at most one poll late.
+    kit_ms="$(tbp_line_ms "${PRODUCER_SNAPSHOT}" "${KIT_START_MARKER}" || true)"
+    kit_ms="${kit_ms:-${now_ms}}"
+    phase="Kit start -> scene ready"
+    log "Kit started: the scene's start line $(tbp_secs $((kit_ms - LAUNCH_MS))) after the container was started"
+  fi
+  if [ -z "${kit_ms}" ]; then
+    if tbp_overdue "${LAUNCH_MS}" "${now_ms}" "${KIT_START_TIMEOUT}"; then
+      fail "phase 'container -> Kit start' timed out: the scene's start line '${KIT_START_MARKER}' did not appear within ${KIT_START_TIMEOUT}s of the container being started (TIER_B_KIT_START_TIMEOUT)"
+      docker logs "${PRODUCER_NAME}" 2>&1 | tail -n 60 || true
+      exit 1
+    fi
+  else
+    if tbp_overdue "${kit_ms}" "${now_ms}" "${SCENE_READY_TIMEOUT}"; then
+      fail "phase 'Kit start -> scene ready' timed out: Kit started, but '${READY_MARKER}' did not appear within ${SCENE_READY_TIMEOUT}s of it (TIER_B_SCENE_READY_TIMEOUT)"
+      docker logs "${PRODUCER_NAME}" 2>&1 | tail -n 60 || true
+      exit 1
+    fi
+  fi
+  sleep "${POLL_SECONDS}"
 done
 
 if [ "${ready}" != true ]; then
-  fail "producer did not report '${READY_MARKER}' within ${BOOT_TIMEOUT}s"
+  fail "producer did not report '${READY_MARKER}' within ${BOOT_TIMEOUT}s in all (TIER_B_BOOT_TIMEOUT, the backstop); it was still in phase '${phase}'"
   docker logs "${PRODUCER_NAME}" 2>&1 | tail -n 60 || true
   exit 1
 fi
@@ -457,6 +607,9 @@ log "producer is streaming; handing over to the browser"
 # written by the acceptance spec, in this run, or not exist.
 rm -f "${ARTIFACT_DIR}/tier-b-attestation.json"
 
+# The viewer's output is also kept in the evidence directory: the acceptance
+# spec prints its first-frame time there, the last boot phase (#147). Under
+# pipefail the pipeline's status is docker's whenever tee succeeds.
 rc=0
 docker run --rm \
   --name "${VIEWER_NAME}" \
@@ -469,7 +622,7 @@ docker run --rm \
   -e GITHUB_RUN_ID="${GITHUB_RUN_ID:-}" \
   -v "${ARTIFACT_DIR}":/artifacts \
   "${VIEWER_IMAGE}" \
-  bash /e2e/run-tier-b.sh || rc=$?
+  bash /e2e/run-tier-b.sh 2>&1 | tee "${VIEWER_LOG}" || rc=$?
 
 if [ "${rc}" -ne 0 ]; then
   fail "visual acceptance failed (exit ${rc}); producer log tail follows"

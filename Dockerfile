@@ -639,6 +639,12 @@ COPY script/ci/visual_thresholds.json /tierb/script/ci/visual_thresholds.json
 # stage above.
 COPY examples/ /examples/
 
+# The Tier B acceptance spec, for one wiring check only (#147):
+# tier_b_boot_phases.bats asserts the spec prints the first-frame line the
+# driver's parser (script/ci/tier_b_boot_phases.sh) reads back. The spec
+# itself needs a GPU and runs only in Tier B.
+COPY test/e2e/tier-b-visual.spec.ts /tier-b-spec/
+
 ARG USER
 USER "${USER}"
 

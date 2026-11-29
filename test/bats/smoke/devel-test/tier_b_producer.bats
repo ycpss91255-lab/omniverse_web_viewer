@@ -148,6 +148,64 @@ print([a for a in p._kit_args(port=49100, public_ip="") if "publicIp" in a])'
   assert_line --index 1 --partial "${marker}"
 }
 
+# why: The driver splits the boot at two more lines the scene prints, Kit's
+# start and SimulationApp's return (#147). Same failure mode as the ready
+# line if the copies drift: a phase that is silently never seen
+@test "tier_b_producer: the boot lines the scene prints are the ones the driver reads" {
+  local start app
+  start="$(sed -n "s/^KIT_START_MARKER='\(.*\)'\$/\1/p" "${DRIVER}")"
+  app="$(sed -n "s/^APP_READY_MARKER='\(.*\)'\$/\1/p" "${DRIVER}")"
+  [ -n "${start}" ]
+  [ -n "${app}" ]
+
+  run _py 'print(p.START_MARKER); print(p.APP_READY_MARKER)'
+  assert_success
+  assert_line --index 0 "${start}"
+  assert_line --index 1 "${app}"
+}
+
+# why: Where the scene prints them is what makes them phase boundaries: the
+# start line before anything of Isaac Sim is imported, the app line only once
+# SimulationApp() has returned. Checked by running main() against a stand-in
+# `isaacsim` that announces its import and its construction; the scene then
+# fails on the missing `carb`, as it would on any broken scene, and closes
+FAKE_ISAACSIM_MAIN='
+import importlib.abc, importlib.machinery
+
+class _App:
+    def __init__(self, config):
+        print("[FAKE] SimulationApp constructed", flush=True)
+    def close(self):
+        print("[FAKE] SimulationApp closed", flush=True)
+
+class _Finder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    def find_spec(self, name, path, target=None):
+        if name == "isaacsim":
+            return importlib.machinery.ModuleSpec(name, self)
+        return None
+    def create_module(self, spec):
+        return None
+    def exec_module(self, module):
+        print("[FAKE] import isaacsim", flush=True)
+        module.SimulationApp = _App
+
+sys.meta_path.insert(0, _Finder())
+sys.argv = ["tier_b_producer.py"]
+try:
+    p.main()
+except ImportError:
+    pass
+'
+@test "tier_b_producer: main prints the start line before Isaac Sim, the app line after it" {
+  run _py "${FAKE_ISAACSIM_MAIN}"
+  assert_success
+  assert_line --index 0 "$(_py 'print(p.START_MARKER)')"
+  assert_line --index 1 "[FAKE] import isaacsim"
+  assert_line --index 2 "[FAKE] SimulationApp constructed"
+  assert_line --index 3 "$(_py 'print(p.APP_READY_MARKER)')"
+  assert_output --partial "[FAKE] SimulationApp closed"
+}
+
 # why: `--help` must work on a host without Isaac Sim, which is the cheapest
 # proof that the file parses and its top level imports nothing heavy
 @test "tier_b_producer: --help works without Isaac Sim" {
