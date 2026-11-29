@@ -161,10 +161,20 @@ The contract of `test/e2e/producer/tier_b_producer.py`, the scene Tier B looks a
 | `a flag overrides the environment, spaced or with =` | Both spellings argparse accepts |
 | `a non-numeric port in the environment falls back` | Falls back to the default instead of a traceback before Kit starts |
 | `the Kit settings use the 6.x livestream paths` | 6.x ignores the 5.x `/app/livestream/*` paths silently (isaac#252: booted, reported ready, bound no port); `streamType` is what creates the stream |
-| `the livestream extension loads at Kit's boot` | Enabled after SimulationApp starts (NVIDIA's livestream example), the first session on the official image got advancing BLACK frames then `SERVER_DISCONNECTED`, 3 runs of 3, which the warm-up accepts; `--enable` at boot reached a picture 2 of 2. The flag and the name must stay adjacent |
+| `the livestream extension loads at Kit's boot` | Enabled after SimulationApp starts (NVIDIA's livestream example), the first session on the official image got advancing BLACK frames then `SERVER_DISCONNECTED`, 3 runs of 3, which the warm-up accepted until #126; `--enable` at boot reached a picture 2 of 2. The flag and the name must stay adjacent |
 | `no public address means no publicIp setting` | An empty `publicIp` would advertise an empty endpoint instead of the container's own |
 | `the line the scene prints is the line the driver waits for` | The driver waits for one exact line before a browser connects; drift between the two copies is a boot timeout with nothing in either log saying why |
 | `--help works without Isaac Sim` | Cheapest proof the file parses and its top level imports nothing heavy |
+
+## test/bats/smoke/devel-test/tier_b_warmup.bats (3)
+
+The Tier B session warm-up (#126): which session `tier-b-visual.spec.ts` accepts before it asserts a picture. The spec needs a GPU and a real Kit; the decision it makes about each session does not, so it lives in `test/e2e/tier-b-warmup.mjs` as a pure function of what the page reports. The `devel-test` stage copies the module, its test and the spec to `/tierb/` in the repo's own layout (plus `script/ci/visual_thresholds.json`), so the test reads the same thresholds the spec does.
+
+| Test | Description |
+|------|-------------|
+| `unit tests pass (node --test)` | Runs `tier-b-warmup.test.mjs`, which replays run 46061434067: a first session with advancing BLACK frames was accepted, then the spec sampled it for 120 s after it died (`SERVER_DISCONNECTED`, `NVST_R_BUSY`) instead of opening a new one |
+| `the spec takes its warm-up from the module` | The unit tests only prove the module. The spec must import it, call it once, and open sessions nowhere else (one `page.goto(` call site) |
+| `the picture poll uses the same predicate as the warm-up` | Otherwise the warm-up could accept a session the picture assertion then rejects |
 
 ## test/bats/smoke/devel-test/require_attestation.bats (17)
 
@@ -423,6 +433,10 @@ The kernel's contract -- the ONLY package touching the NVIDIA streaming library 
 
 `resolveTarget.test.js`: target fallback, query override (opt-in), `?media=` override (opt-in), unsubstituted media sentinel -> null, server sentinel pass-through, plus the two built-bundle cases -- the query override is ignored by default and an explicit `false` is the same as omitting it. (The example's `buildStreamConfig` tests moved to `stream-core` in S1/S3.)
 
+## test/e2e/tier-b-warmup.test.mjs (9, node --test)
+
+The Tier B session warm-up decision (#126), run in the `devel-test` image by `tier_b_warmup.bats`. The frame readings are copied from the log of run 46061434067 (attempt 1 failed, attempt 2 passed), and the thresholds are read from `script/ci/visual_thresholds.json`, not restated. Covers: a session with advancing black frames that then dies is rejected and the next session accepted (the #126 regression); a session with a picture is accepted on its first advancing reading, whether it is already decoding or starts from zero frames; a frozen picture is never accepted; a producer that is black on every session fails closed after the last attempt; each session gets exactly its window; `isPicture` passes the observed picture and fails the observed black and empty frames, with inclusive bounds and both luma bounds required; `classifyReading` never treats a session's first reading as advancing, and tells advancing black frames apart from a usable session.
+
 ## test/e2e/ (10, Playwright + headless Chromium)
 
 Three suites, three Playwright projects, two gates. Standalone and `@nvidia`-free (outside the npm workspaces). All drive the REAL dist served by the `runtime` image.
@@ -473,7 +487,7 @@ ONE test that owns ONE session, asserting five properties of it in order. It wra
 
 **Why one test and not five.** It was five specs in a `describe.serial` sharing a page from `beforeAll`, which reads better but does not work: the stream froze after a single frame every time, while a standalone single-test probe against the same producer, image and flags streamed 3500 frames at 1920x1080 with a mean luma of 152 for a full minute. The page cannot hold a live WebRTC session across test boundaries, so the structure that demonstrably holds a stream is the one used.
 
-**Session warm-up.** `beforeAll`-style warm-up inside the test reloads (each reload is a new session) until frames are *advancing*, up to 6 attempts of 30 s, logging each attempt. This works around isaac#245: the producer's first session(s) after boot never deliver video (measured on the old isaac image: 0 frames vs 3521 vs 3525 in 60 s; on NVIDIA's official 6.2.0.1 image since #103, the first streaming session was the 3rd, 3rd, 3rd, 3rd and 4th across five runs -- the 4th being the old cap, hence 6). The gate requires frames to ADVANCE rather than `totalVideoFrames > 0`, because a single frozen frame satisfies the latter -- exactly the false green this tier exists to eliminate. A producer that never streams exhausts the attempts and fails the run, so the warm-up cannot mask a regression.
+**Session warm-up.** `beforeAll`-style warm-up inside the test reloads (each reload is a new session) until frames are *advancing and carry a picture*, up to 6 attempts of 30 s, logging each attempt. The decision is `test/e2e/tier-b-warmup.mjs`, unit-tested by `tier-b-warmup.test.mjs`. Advancing alone is not enough (#126): run 46061434067 accepted a session whose frames advanced but were black, the session then died (`SERVER_DISCONNECTED`; the producer logged `NVST_R_BUSY` when the viewer reconnected) and the picture poll sampled 0x0 frames for 120 s with five sessions still unused. This works around isaac#245: the producer's first session(s) after boot never deliver video (measured on the old isaac image: 0 frames vs 3521 vs 3525 in 60 s; on NVIDIA's official 6.2.0.1 image since #103, the first streaming session was the 3rd, 3rd, 3rd, 3rd and 4th across five runs -- the 4th being the old cap, hence 6). The gate requires frames to ADVANCE rather than `totalVideoFrames > 0`, because a single frozen frame satisfies the latter -- exactly the false green this tier exists to eliminate. A producer that never streams exhausts the attempts and fails the run, so the warm-up cannot mask a regression.
 
 `stream-only` ONLY, deliberately. #48's acceptance criteria ask for both viewer modes; that is wrong against an Isaac-family producer, because #18 established that `usd-viewer` (the upstream sample, built UNMODIFIED per D2) only works with the kit-app-template USD Viewer and blanks against Isaac Sim BY DESIGN -- asserting a picture there would fail forever. `usd-viewer` keeps its existing per-PR config-dial cover.
 

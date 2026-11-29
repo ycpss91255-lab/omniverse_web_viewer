@@ -56,6 +56,17 @@ export function isPicture(stats, thresholds) {
  * `totalVideoFrames > 0`, and a frozen frame is the false green Tier B exists
  * to eliminate.
  *
+ * Advancing is not enough on its own (#126). A session can deliver advancing
+ * BLACK frames and then die: run 46061434067 accepted such a session, it hit
+ * `SERVER_DISCONNECTED`, the viewer's in-page reconnect got `NVST_R_BUSY`
+ * from the producer, and the spec spent its whole 120 s picture poll sampling
+ * 0x0 frames from a dead session instead of opening a new one. So a session
+ * is usable only once an advancing reading is also a picture; advancing black
+ * frames send the warm-up on to the next session like no frames do.
+ *
+ * This cannot pass a viewer that shows no picture: a producer or viewer that
+ * is black on every session exhausts the attempts and fails the gate.
+ *
  * @param {number | null} previousFrames  null on a session's first reading
  * @param {Observation} observation
  * @param {Thresholds} thresholds
@@ -67,8 +78,7 @@ export function classifyReading(previousFrames, observation, thresholds) {
   if (!advancing) {
     return 'not-advancing';
   }
-  void thresholds;
-  return 'usable';
+  return isPicture(observation.stats, thresholds) ? 'usable' : 'advancing-black';
 }
 
 /**
@@ -105,7 +115,7 @@ export async function warmUpSession({
       const observation = await observe();
       const verdict = classifyReading(previousFrames, observation, thresholds);
       if (verdict === 'usable') {
-        log(`session attempt ${attempt}/${maxAttempts}: frames advancing`);
+        log(`session attempt ${attempt}/${maxAttempts}: frames advancing with a picture`);
         return { attempt, stats: observation.stats };
       }
       if (verdict === 'advancing-black') {

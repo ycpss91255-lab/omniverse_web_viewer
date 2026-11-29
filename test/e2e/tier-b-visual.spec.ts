@@ -71,7 +71,13 @@ const FRAME_TIMEOUT_MS = 120_000;
 // family isaac#233 opened ("a Kit that boots, opens the signaling socket, and
 // then dies the moment a real client attaches"). Filed upstream; tracked in the
 // PR. So the single test below reloads -- each reload is a NEW session --
-// until frames actually flow, then asserts against that session.
+// until frames actually flow AND carry a picture, then asserts against that
+// session. Advancing frames alone are not enough (#126): a session that
+// delivered advancing BLACK frames was accepted, then died
+// (SERVER_DISCONNECTED; the producer logged NVST_R_BUSY when the viewer
+// reconnected), and the picture poll sampled 0x0 for 120 s with sessions still
+// in hand. The decision is in tier-b-warmup.mjs, unit-tested against that
+// run's readings.
 //
 // This CANNOT hide a real regression: a producer that never delivers a picture
 // exhausts the attempts and fails that test, which IS the whole gate. It only
@@ -350,8 +356,8 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
     const flowing = session !== null;
     expect(
       flowing,
-      `no session delivered ADVANCING frames in ${MAX_SESSION_ATTEMPTS} attempts of ` +
-        `${SESSION_ATTEMPT_TIMEOUT_MS} ms -- the producer is not streaming a picture`,
+      `no session delivered ADVANCING frames carrying a picture in ${MAX_SESSION_ATTEMPTS} ` +
+        `attempts of ${SESSION_ATTEMPT_TIMEOUT_MS} ms -- the producer is not streaming a picture`,
     ).toBe(true);
 
     // --- 1. the library's peer connection reached `connected` --------------
