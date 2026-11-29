@@ -24,6 +24,16 @@
 # http://127.0.0.1:${SERVE_PORT}/ answers 200 with exactly
 # /app/${VIEWER_UI_MODE}/dist/index.html while the started process is alive.
 #
+# WHAT IT DOES NOT COVER (#136)
+# -----------------------------
+# Only the image's own start command under the image's own ENV. The compose
+# deployment adds what a build step cannot run: `env_file: [.env, .env.local]`
+# (setup.toml `env_N` values override the image ENV -- an empty SERVE_PORT
+# there still restarts the container while this passes), `init`,
+# `network_mode`, `privileged`, the work volume, and `restart:` itself. A
+# host-side `./script/run.sh -t runtime -d` check needs its own CI job that
+# rebuilds runtime, which is an owner decision tracked in #136.
+#
 # Usage: runtime_default_cmd_smoke.sh <Dockerfile> [stage]   (stage: runtime)
 # Env:   VIEWER_UI_MODE, SERVE_PORT  the values the start command reads
 #        OWV_SMOKE_TIMEOUT_S         seconds to wait for a 200 (default 30)

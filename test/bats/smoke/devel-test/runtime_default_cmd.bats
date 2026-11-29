@@ -93,6 +93,10 @@ _mutate_stage() {
   _mutate_stage runtime 's/-l \$\{SERVE_PORT\}/-l 5999/'
   run "${SMOKE}" "${MUTANT}"
   assert_failure 1
+  # The process stayed alive and nothing answered: the timeout branch, not
+  # an early exit or a wrong page.
+  assert_output --partial "nothing answered 200 on http://127.0.0.1:${SERVE_PORT}/"
+  refute_output --partial "exited (status"
 }
 
 # why: A CMD that serves a fixed app ignores `VIEWER_UI_MODE`. Port and
@@ -112,6 +116,10 @@ _mutate_stage() {
   _mutate_stage runtime 's|^ENTRYPOINT \["/entrypoint.sh"\]|ENTRYPOINT ["/entrypoint-missing.sh"]|'
   run "${SMOKE}" "${MUTANT}"
   assert_failure 1
+  # It failed because the broken ENTRYPOINT was executed and died, which is
+  # only true if the smoke runs the ENTRYPOINT and not the CMD alone.
+  assert_output --partial "start command: /entrypoint-missing.sh"
+  assert_output --partial "the start command exited (status"
 }
 
 # -- the right stage, and refusal to guess -----------------------------------
