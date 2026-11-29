@@ -446,6 +446,12 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
       )
       .toBe(true);
 
+    // The last boot phase (#147): the moment the first frame WITH A PICTURE
+    // was sampled. The driver reads this line back out of this container's
+    // output (script/ci/tier_b_boot_phases.sh), and tier_b_boot_phases.bats
+    // checks the two agree on its exact shape.
+    // eslint-disable-next-line no-console
+    console.log(`[tier-b] first frame at ${new Date().toISOString()}`);
     // eslint-disable-next-line no-console
     console.log(`[tier-b] frame stats: ${JSON.stringify(stats)}`);
     saveArtifact('tier-b-frame-stats.json', JSON.stringify(stats, null, 2));
