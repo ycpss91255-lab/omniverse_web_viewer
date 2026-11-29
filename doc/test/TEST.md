@@ -557,10 +557,10 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 
 ## test/bats/smoke/devel-test/serve_parentage.bats (2)
 
-`script/ci/serve_parentage.sh`（#136）。init 是 bash 複本改名成 `tini`，真的跑出出貨的 `/entrypoint.sh serve ...`；預期的父行程 pid 由 kernel（`ps -o ppid=`）獨立回報。
+`script/ci/serve_parentage.sh`（#136）。init 是 bash 複本改名成 `tini`，透過映像的 ENTRYPOINT `/usr/local/lib/base/entrypoint.sh` 啟動 serve。基底啟動腳本會 source `/entrypoint.sh` 和輔助腳本。預期的父行程 PID 由核心（`ps -o ppid=`）獨立回報。
 
-- 出貨的 `/entrypoint.sh` 有 exec：serve 的父行程就是 init。
-- `entrypoint` 的 exec 被拿掉（只把最後一行 `exec "${@}"` 換成 `"${@}"` 的複本）：探針失敗，並指出夾在中間的 bash 父行程（PPid 與 parent comm）。
+- 基底啟動腳本有 exec，serve 的父行程就是 init。
+- 基底啟動腳本的複本只移除縮排兩格的 `exec "${@}"` 中的 `exec`，仍以傳入的參數呼叫 main 並載入原有腳本。探針會失敗並指出中間的 bash 父行程（PPid 與 parent comm）。
 
 ## test/bats/smoke/devel-test/runtime_boot_smoke.bats (24)
 

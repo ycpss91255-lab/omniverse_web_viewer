@@ -3,17 +3,17 @@
 # script/ci/serve_parentage.sh (owv#136).
 #
 # runtime-boot 要證明「serve 是 init（docker-init / tini）的直接子行程」：
-# entrypoint 最後的 `exec "${@}"` 或 CMD 的 `sh -c "exec serve ..."` 一旦
+# 基底啟動腳本最後的 `exec "${@}"` 或 CMD 的 `sh -c "exec serve ..."` 一旦
 # 掉了 exec，PID 1 與 serve 之間會多一層 shell，HTTP 照樣回 200，只看頁面
 # 的檢查完全看不出來。
 #
-# 這裡不用假的 /proc：init 是 bash 的複本改名成 tini，真的跑出
-# `tini -c '/entrypoint.sh serve ... & wait'`，serve 是真的行程、tini 是它真
-# 的父行程。預期的父行程 pid 由 kernel 獨立回報（ps -o ppid=），不是用被測
-# 函式算出來的。
+# init 是 bash 的複本改名成 tini，透過映像的 ENTRYPOINT
+# /usr/local/lib/base/entrypoint.sh 啟動 serve。基底啟動腳本會 source
+# /entrypoint.sh 和輔助腳本，最後執行傳入的命令。預期的父行程 PID 由
+# 核心獨立回報（ps -o ppid=）。
 
 SCRIPT="/ci/serve_parentage.sh"
-ENTRYPOINT="/entrypoint.sh"
+ENTRYPOINT="/usr/local/lib/base/entrypoint.sh"
 DIST="/app/stream-only/dist"
 PORT=5213
 
@@ -45,7 +45,7 @@ wait_listening() {
   return 1
 }
 
-@test "出貨的 /entrypoint.sh 有 exec：serve 的父行程就是 init" {
+@test "基底啟動腳本有 exec：serve 的父行程就是 init" {
   [ -x "${ENTRYPOINT}" ]
 
   "${INIT_BIN}" -c "${ENTRYPOINT} serve -s ${DIST} -l ${PORT} & wait" \
@@ -64,10 +64,10 @@ wait_listening() {
   [ "${status}" -eq 0 ]
 }
 
-@test "entrypoint 的 exec 被拿掉：失敗，並指出夾在中間的 bash 父行程" {
-  # 只把最後一行 exec "${@}" 換成 "${@}"，其餘與出貨檔相同。
+@test "基底啟動腳本的 exec 被拿掉：失敗，並指出夾在中間的 bash 父行程" {
+  # 只移除縮排兩格的 exec，複本仍以傳入的參數呼叫 main 並載入原有腳本。
   local noexec="${TMP}/entrypoint-noexec.sh"
-  sed 's/^exec "\${@}"$/"${@}"/' "${ENTRYPOINT}" >"${noexec}"
+  sed 's/^  exec "\${@}"$/  "${@}"/' "${ENTRYPOINT}" >"${noexec}"
   chmod +x "${noexec}"
   ! cmp -s "${ENTRYPOINT}" "${noexec}"
 
