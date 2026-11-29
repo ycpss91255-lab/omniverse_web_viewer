@@ -34,6 +34,31 @@ tbv_parse_peak() {
   printf '%s\n' "${peak}"
 }
 
+# tbv_start_sampler OUTFILE
+#   Takes the baseline with one one-shot memory.used query. When nvidia-smi is
+#   missing, fails or prints something that is not a number, warns and
+#   returns 0: measuring never decides the gate.
+tbv_start_sampler() {
+  local out
+  out="$(nvidia-smi --query-gpu=memory.used \
+    --format=csv,noheader,nounits 2>/dev/null | head -n 1)" || out=""
+  out="${out//[[:space:]]/}"
+  case "${out}" in
+    '' | *[!0-9]*)
+      echo "warning: VRAM baseline not measured (nvidia-smi gave no usable memory.used)" >&2
+      return 0
+      ;;
+  esac
+  printf '[tier-b] VRAM baseline: %s MiB\n' "${out}"
+  return 0
+}
+
+# tbv_stop_sampler
+#   Stops sampling. Always returns 0.
+tbv_stop_sampler() {
+  return 0
+}
+
 # tbv_report BASELINE FILE
 #   Prints the one-line VRAM report and, when $GITHUB_STEP_SUMMARY is set,
 #   appends a markdown table with the same fields to it. Always returns 0.
@@ -42,6 +67,10 @@ tbv_report() {
   local file="${2:-}"
   local peak info name total
   peak="$(tbv_parse_peak "${file}" 2>/dev/null)" || peak=""
+  if [ -z "${peak}" ]; then
+    echo "warning: VRAM peak not measured (no numeric sample in ${file})" >&2
+    return 0
+  fi
   info="$(nvidia-smi --query-gpu=name,memory.total \
     --format=csv,noheader,nounits 2>/dev/null | head -n 1)" || info=""
   name="${info%,*}"

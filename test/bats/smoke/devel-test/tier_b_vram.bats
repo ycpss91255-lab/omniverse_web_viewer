@@ -74,3 +74,37 @@ FAKE
   run tbv_report 1200 "${TMP}/a.txt"
   assert_success
 }
+
+# why: measuring VRAM must never decide the Tier B gate (AC4). Whatever is
+# wrong with nvidia-smi -- it errors out, prints something that is not a
+# number (`N/A`, `[Not Supported]`), or is not installed at all -- start, stop
+# and report each return 0, say `warning`, and do NOT print a VRAM-peak number
+# (an unparsable sample is not 0 MiB). Three different failure shapes.
+@test "tier_b_vram: a broken or missing nvidia-smi only warns and returns 0" {
+  local mode
+  for mode in error garbage absent; do
+    rm -f "${TMP}/bin/nvidia-smi"
+    case "${mode}" in
+      error)
+        printf '#!/usr/bin/env bash\necho "NVIDIA-SMI has failed" >&2\nexit 9\n' >"${TMP}/bin/nvidia-smi"
+        ;;
+      garbage)
+        printf '#!/usr/bin/env bash\necho "[Not Supported]"\necho "N/A"\n' >"${TMP}/bin/nvidia-smi"
+        ;;
+    esac
+    [ -e "${TMP}/bin/nvidia-smi" ] && chmod +x "${TMP}/bin/nvidia-smi"
+    printf 'N/A\n[Not Supported]\n' >"${TMP}/junk.txt"
+
+    run tbv_start_sampler "${TMP}/${mode}.out"
+    assert_success
+    assert_output --partial "warning"
+
+    run tbv_stop_sampler
+    assert_success
+
+    run tbv_report 1200 "${TMP}/junk.txt"
+    assert_success
+    assert_output --partial "warning"
+    refute_output --partial "VRAM peak:"
+  done
+}
