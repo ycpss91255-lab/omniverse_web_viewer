@@ -316,6 +316,12 @@ _write_passing_docker_stub() {
     '    for a in "$@"; do' \
     '      if [ "${a}" = "--timestamps" ]; then ts=1; fi' \
     '    done' \
+    '    # OWV_STUB_LOGS_FAIL: the daemon cannot answer `docker logs` -- its' \
+    '    # own error on stderr, exit 1, the way the CLI reports one (#147).' \
+    '    if [ -n "${OWV_STUB_LOGS_FAIL:-}" ]; then' \
+    '      printf "%s\\n" "Error response from daemon: the daemon is busy" >&2' \
+    '      exit 1' \
+    '    fi' \
     '    # OWV_STUB_LOG_SCRIPT: a producer whose log unfolds in time (#147).' \
     '    if [ -n "${OWV_STUB_LOG_SCRIPT:-}" ]; then' \
     '      exec "$(dirname "$0")/docker-logs-script" "${ts}"' \
@@ -898,14 +904,16 @@ _producer_argv() {
 # under one 900 s budget, so a slow container start ate the budget meant for
 # Kit, and a timeout could not say which part was slow. The wait is now two
 # phases, each with its own budget measured from its own start: container
-# start -> Kit's first output (TIER_B_KIT_START_TIMEOUT), then Kit's first
-# output -> the scene's ready line (TIER_B_SCENE_READY_TIMEOUT). The 900 s
-# TIER_B_BOOT_TIMEOUT stays, as the backstop over both.
+# start -> the scene's start line, printed before Kit is imported
+# (TIER_B_KIT_START_TIMEOUT), then that line -> the scene's ready line
+# (TIER_B_SCENE_READY_TIMEOUT). The 900 s TIER_B_BOOT_TIMEOUT stays, as the
+# backstop over both.
 #
 # These cases run the driver against a producer whose log unfolds IN TIME
 # (`_write_logs_script_emulator`): each line appears that many milliseconds
 # after the producer's `docker run`, stamped the way `docker logs
-# --timestamps` stamps it. The ready line is the one the scene itself builds.
+# --timestamps` stamps it. Every line the scene prints -- its start, app and
+# ready lines -- is taken from the scene itself.
 
 # _scene_ready_line -- the scene's ready line, from the scene's own function.
 _scene_ready_line() {
@@ -914,6 +922,16 @@ spec = importlib.util.spec_from_file_location('p', sys.argv[1])
 p = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
 print(p._ready_line(49399, '127.0.0.1'))" /e2e-producer/tier_b_producer.py
+}
+
+# _scene_line NAME -- one of the scene's boot-line constants (START_MARKER,
+# APP_READY_MARKER), from the scene itself.
+_scene_line() {
+  python3 -c "import importlib.util, sys
+spec = importlib.util.spec_from_file_location('p', sys.argv[1])
+p = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(p)
+print(getattr(p, sys.argv[2]))" /e2e-producer/tier_b_producer.py "$1"
 }
 
 # _log_script ROW... -- write the producer's timed log; each ROW is
@@ -928,22 +946,23 @@ _log_script() {
 }
 
 # why: A passing run states every boot phase and ends with one summary line
-# (container, Kit start, stream server, scene ready, first frame, total), in
-# the CI log and in the evidence directory alike
+# (container, Kit start, stream server, app ready, scene ready, first frame,
+# total), in the CI log and in the evidence directory alike
 @test "tier_b: a passing run reports each boot phase and one summary line" {
   _write_passing_docker_stub
   _write_attestation
   local script
   script="$(_log_script \
-    "300|[Warning] [carb] Kit is starting" \
+    "300|$(_scene_line START_MARKER)" \
     "800|Started primary stream server on signal port 49399" \
+    "1200|$(_scene_line APP_READY_MARKER)" \
     "1500|$(_scene_ready_line)")"
 
   run _run_driver_to_completion OWV_STUB_LOG_SCRIPT="${script}" \
     TIER_B_POLL_SECONDS=1
   [ "${status}" -eq 0 ]
 
-  local pattern='boot phases: container=[0-9]+\.[0-9]s kit_start=[0-9]+\.[0-9]s stream_server=[0-9]+\.[0-9]s scene_ready=[0-9]+\.[0-9]s first_frame=[0-9]+\.[0-9]s total=[0-9]+\.[0-9]s$'
+  local pattern='boot phases: container=[0-9]+\.[0-9]s kit_start=[0-9]+\.[0-9]s stream_server=[0-9]+\.[0-9]s app_ready=[0-9]+\.[0-9]s scene_ready=[0-9]+\.[0-9]s first_frame=[0-9]+\.[0-9]s total=[0-9]+\.[0-9]s$'
   run grep -cE "\[tier-b\] ${pattern}" "${DRIVER_LOG}"
   assert_output "1"
   run grep -cE "^${pattern}" "${ARTIFACTS}/boot-phases.txt"
@@ -971,6 +990,37 @@ _log_script() {
   assert_output "0"
 }
 
+# why: Output that is not the scene's start line is not Kit starting. A
+# launcher line before it, or `docker logs` failing and leaving the daemon's
+# own error where the log would be, must keep the driver in the container
+# phase -- else the scene budget would start from a moment Kit never reached
+# and the container phase's own budget would stop being checked
+@test "tier_b: other output, or docker logs failing, is not Kit starting" {
+  _write_passing_docker_stub
+  _write_attestation
+  local script started=${SECONDS}
+  script="$(_log_script "0|launcher output that is not the scene")"
+
+  run _run_driver_to_completion OWV_STUB_LOG_SCRIPT="${script}" \
+    TIER_B_POLL_SECONDS=1 TIER_B_KIT_START_TIMEOUT=2 \
+    TIER_B_SCENE_READY_TIMEOUT=60 TIER_B_BOOT_TIMEOUT=60
+  [ "${status}" -ne 0 ]
+  [ $((SECONDS - started)) -lt 30 ]
+  grep -qF "phase 'container -> Kit start' timed out" "${DRIVER_LOG}"
+  run grep -c "Kit started:" "${DRIVER_LOG}"
+  assert_output "0"
+
+  started=${SECONDS}
+  run _run_driver_to_completion OWV_STUB_LOGS_FAIL=1 \
+    TIER_B_POLL_SECONDS=1 TIER_B_KIT_START_TIMEOUT=2 \
+    TIER_B_SCENE_READY_TIMEOUT=60 TIER_B_BOOT_TIMEOUT=60
+  [ "${status}" -ne 0 ]
+  [ $((SECONDS - started)) -lt 30 ]
+  grep -qF "phase 'container -> Kit start' timed out" "${DRIVER_LOG}"
+  run grep -c "Kit started:" "${DRIVER_LOG}"
+  assert_output "0"
+}
+
 # why: The second phase has its own budget too: Kit started but the scene
 # never reported ready, so the failure names that phase and its variable,
 # and the summary still shows the Kit start it did reach
@@ -978,7 +1028,7 @@ _log_script() {
   _write_passing_docker_stub
   _write_attestation
   local script started=${SECONDS}
-  script="$(_log_script "0|[Warning] [carb] Kit is starting")"
+  script="$(_log_script "0|$(_scene_line START_MARKER)")"
 
   run _run_driver_to_completion OWV_STUB_LOG_SCRIPT="${script}" \
     TIER_B_POLL_SECONDS=1 TIER_B_KIT_START_TIMEOUT=60 \
@@ -987,7 +1037,7 @@ _log_script() {
   [ $((SECONDS - started)) -lt 30 ]
   grep -qF "phase 'Kit start -> scene ready' timed out" "${DRIVER_LOG}"
   grep -qF "TIER_B_SCENE_READY_TIMEOUT" "${DRIVER_LOG}"
-  grep -qE 'boot phases: container=[^ ]+ kit_start=[0-9]+\.[0-9]s stream_server=n/a scene_ready=n/a first_frame=n/a' "${DRIVER_LOG}"
+  grep -qE 'boot phases: container=[^ ]+ kit_start=[0-9]+\.[0-9]s stream_server=n/a app_ready=n/a scene_ready=n/a first_frame=n/a' "${DRIVER_LOG}"
 }
 
 # why: The point of #147: the scene budget is counted from Kit's start, not
@@ -998,7 +1048,7 @@ _log_script() {
   _write_attestation
   local script
   script="$(_log_script \
-    "4000|[Warning] [carb] Kit is starting" \
+    "4000|$(_scene_line START_MARKER)" \
     "5000|$(_scene_ready_line)")"
 
   run _run_driver_to_completion OWV_STUB_LOG_SCRIPT="${script}" \
@@ -1007,7 +1057,7 @@ _log_script() {
   [ "${status}" -eq 0 ]
   grep -qF "PASS: a real browser rendered" "${DRIVER_LOG}"
   # ...and the driver saw the boundary it measured from.
-  grep -qE "Kit started: first producer output [0-9]+\.[0-9]s after the container was started" "${DRIVER_LOG}"
+  grep -qE "Kit started: the scene's start line [0-9]+\.[0-9]s after the container was started" "${DRIVER_LOG}"
 }
 
 # why: The total stays as the last line of defence: with both phase budgets
@@ -1017,7 +1067,7 @@ _log_script() {
   _write_passing_docker_stub
   _write_attestation
   local script started=${SECONDS}
-  script="$(_log_script "0|[Warning] [carb] Kit is starting")"
+  script="$(_log_script "0|$(_scene_line START_MARKER)")"
 
   run _run_driver_to_completion OWV_STUB_LOG_SCRIPT="${script}" \
     TIER_B_POLL_SECONDS=1 TIER_B_KIT_START_TIMEOUT=60 \
@@ -1061,6 +1111,22 @@ _log_script() {
   grep -qF "TIER_B_KIT_START_TIMEOUT" "${DRIVER_LOG}"
 }
 
+# why: A budget with a leading zero is still decimal seconds. Bash arithmetic
+# reads `08` and `0900` as octal and dies on them (`value too great for
+# base`) -- after the producer container is already running -- and reads
+# `010` as 8. Whole seconds written either way mean what they say
+@test "tier_b: a budget with leading zeros is read as decimal seconds" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion TIER_B_KIT_START_TIMEOUT=08 \
+    TIER_B_SCENE_READY_TIMEOUT=010 TIER_B_BOOT_TIMEOUT=0900
+  [ "${status}" -eq 0 ]
+  grep -qF "container -> Kit start up to 8s" "${DRIVER_LOG}"
+  grep -qF "Kit start -> scene ready up to 10s" "${DRIVER_LOG}"
+  grep -qF "900s in all" "${DRIVER_LOG}"
+}
+
 # why: On GitHub Actions the producer's whole timestamped log goes into the
 # job log, folded in a group, on success too: it is where the phase markers
 # come from, and the evidence upload happens only on failure
@@ -1069,7 +1135,7 @@ _log_script() {
   _write_attestation
   local script
   script="$(_log_script \
-    "0|[Warning] [carb] Kit is starting" \
+    "0|$(_scene_line START_MARKER)" \
     "200|$(_scene_ready_line)")"
 
   run _run_driver_to_completion OWV_STUB_LOG_SCRIPT="${script}" \
@@ -1079,8 +1145,11 @@ _log_script() {
   assert_output "1"
   run grep -c '^::endgroup::' "${DRIVER_LOG}"
   assert_output "1"
-  run sed -n '/^::group::/,/^::endgroup::/p' "${DRIVER_LOG}"
-  assert_output --regexp '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z \[Warning\] \[carb\] Kit is starting'
+  # The scene's start line is in the group, with docker's timestamp in front.
+  run bash -c 'sed -n "/^::group::/,/^::endgroup::/p" "$1" \
+    | grep -E "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z " | grep -cF -- "$2"' \
+    _ "${DRIVER_LOG}" "$(_scene_line START_MARKER)"
+  assert_output "1"
 
   # Off CI there is no group syntax in the output.
   run _run_driver_to_completion OWV_STUB_LOG_SCRIPT="${script}" \

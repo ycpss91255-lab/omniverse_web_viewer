@@ -50,6 +50,16 @@ spec.loader.exec_module(p)
 print(p._ready_line(int(sys.argv[2]), sys.argv[3]))" "${SCENE}" "$1" "$2"
 }
 
+# _scene_const NAME -- one of the scene's own module constants (the boot
+# lines it prints), read from the scene rather than typed in here.
+_scene_const() {
+  python3 -c "import importlib.util, sys
+spec = importlib.util.spec_from_file_location('p', sys.argv[1])
+p = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(p)
+print(getattr(p, sys.argv[2]))" "${SCENE}" "$1"
+}
+
 # why: `docker logs --timestamps` prints Go's RFC3339Nano, which keeps nine
 # fraction digits but TRIMS trailing zeros -- so the same log carries
 # `.123456789Z`, `.5Z` and, on a whole second, no fraction at all. All three
@@ -93,29 +103,80 @@ print(p._ready_line(int(sys.argv[2]), sys.argv[3]))" "${SCENE}" "$1" "$2"
   assert_failure
 }
 
-# why: Kit's start is the first thing the producer's process writes: the
-# driver's entrypoint is `/isaac-sim/python.sh` running the scene, so until
-# that line nothing of Kit has run. Whatever the line says, its timestamp is
-# the phase boundary
-@test "tier_b_boot_phases: the first line of the capture is Kit's start" {
+# why: Kit's start is the scene's own first line (START_MARKER), printed
+# before Kit is imported -- not merely the first line of the capture, which
+# can be a launcher's noise or, when the capture itself failed, docker's own
+# error text. A line before it does not move the boundary
+@test "tier_b_boot_phases: Kit's start is the scene's start line, not the first line" {
+  local start
+  start="$(_scene_const START_MARKER)"
+  [ -n "${start}" ]
   printf '%s\n' \
-    "2026-11-29T02:57:41.250000001Z [Warning] [carb] first thing Kit says" \
+    "2026-11-29T02:57:40.9Z some launcher line" \
+    "2026-11-29T02:57:41.250000001Z ${start}" \
     "2026-11-29T02:58:20Z something later" \
     >"${TMP}/producer.log"
 
-  run tbp_line_ms "${TMP}/producer.log"
+  run tbp_line_ms "${TMP}/producer.log" "${start}"
   assert_success
   assert_output "$(_epoch_ms 2026 11 29 2 57 41 250)"
 }
 
-# why: An empty capture means the producer has not written anything yet: no
-# Kit start, which is what keeps the driver in the container phase
-@test "tier_b_boot_phases: an empty capture has no Kit start" {
+# why: An empty capture, a missing one, or one without the scene's start
+# line has no Kit start, which is what keeps the driver in the container phase
+@test "tier_b_boot_phases: no start line means no Kit start" {
+  local start
+  start="$(_scene_const START_MARKER)"
   : >"${TMP}/producer.log"
-  run tbp_line_ms "${TMP}/producer.log"
+  run tbp_line_ms "${TMP}/producer.log" "${start}"
   assert_failure
-  run tbp_line_ms "${TMP}/no-such.log"
+  run tbp_line_ms "${TMP}/no-such.log" "${start}"
   assert_failure
+  printf '%s\n' "Error response from daemon: dial unix /var/run/docker.sock" \
+    >"${TMP}/daemon-error.log"
+  run tbp_line_ms "${TMP}/daemon-error.log" "${start}"
+  assert_failure
+}
+
+# why: SimulationApp returning is the end of Kit's own boot (extensions,
+# renderer, the cold-cache RTX compile); the scene prints APP_READY_MARKER
+# right then, and that is the point that splits Kit's boot from the scene
+@test "tier_b_boot_phases: the app-ready point is the scene's app line" {
+  local app
+  app="$(_scene_const APP_READY_MARKER)"
+  [ -n "${app}" ]
+  printf '%s\n' \
+    "2026-11-29T02:57:41Z $(_scene_const START_MARKER)" \
+    "2026-11-29T02:59:38.75Z ${app}" \
+    >"${TMP}/producer.log"
+
+  run tbp_line_ms "${TMP}/producer.log" "${app}"
+  assert_success
+  assert_output "$(_epoch_ms 2026 11 29 2 59 38 750)"
+}
+
+# why: Kit's stream server line changed between Kit generations: Kit 110
+# (Isaac Sim 6.x) logs `Started primary stream server on signal port N`
+# (isaac script/ci/stream_smoke.sh, isaac#291), Kit 107 logged `Streaming
+# server started.` (this repo's own measurement, the driver's READY_MARKER
+# note). Either is the stream server point
+@test "tier_b_boot_phases: the stream server point is either Kit generation's line" {
+  printf '%s\n' \
+    "2026-11-29T02:57:41Z booting" \
+    "2026-11-29T02:58:12.4Z [Info] [omni.kit.livestream.app] Started primary stream server on signal port 49399" \
+    >"${TMP}/kit110.log"
+  printf '%s\n' \
+    "2026-11-29T02:57:41Z booting" \
+    "2026-11-29T02:57:55Z Streaming server started." \
+    >"${TMP}/kit107.log"
+
+  run tbp_stream_server_ms "${TMP}/kit110.log"
+  assert_success
+  assert_output "$(_epoch_ms 2026 11 29 2 58 12 400)"
+
+  run tbp_stream_server_ms "${TMP}/kit107.log"
+  assert_success
+  assert_output "$(_epoch_ms 2026 11 29 2 57 55 0)"
 }
 
 # why: The scene-ready time is the line the scene prints, located by the
@@ -145,7 +206,9 @@ print(p._ready_line(int(sys.argv[2]), sys.argv[3]))" "${SCENE}" "$1" "$2"
 # "absent" as some time, or a phase would be reported that never happened
 @test "tier_b_boot_phases: a marker that is not in the capture is not found" {
   printf '%s\n' "2026-11-29T02:57:41Z booting" >"${TMP}/producer.log"
-  run tbp_line_ms "${TMP}/producer.log" "${TBP_STREAM_SERVER_MARKER}"
+  run tbp_stream_server_ms "${TMP}/producer.log"
+  assert_failure
+  run tbp_line_ms "${TMP}/producer.log" "$(_scene_const APP_READY_MARKER)"
   assert_failure
 }
 
@@ -184,9 +247,9 @@ print(p._ready_line(int(sys.argv[2]), sys.argv[3]))" "${SCENE}" "$1" "$2"
   local launch=1000000
   run tbp_summary "${launch}" \
     $((launch + 600)) $((launch + 1800)) $((launch + 33800)) \
-    $((launch + 132400)) $((launch + 136500))
+    $((launch + 120000)) $((launch + 132400)) $((launch + 136500))
   assert_success
-  assert_output "boot phases: container=0.6s kit_start=1.2s stream_server=32.0s scene_ready=98.6s first_frame=4.1s total=136.5s"
+  assert_output "boot phases: container=0.6s kit_start=1.2s stream_server=32.0s app_ready=86.2s scene_ready=12.4s first_frame=4.1s total=136.5s"
 }
 
 # why: A point the log never showed (here the stream server line) is `n/a`,
@@ -196,9 +259,9 @@ print(p._ready_line(int(sys.argv[2]), sys.argv[3]))" "${SCENE}" "$1" "$2"
   local launch=1000000
   run tbp_summary "${launch}" \
     $((launch + 600)) $((launch + 1800)) "" \
-    $((launch + 132400)) ""
+    $((launch + 120000)) $((launch + 132400)) ""
   assert_success
-  assert_output "boot phases: container=0.6s kit_start=1.2s stream_server=n/a scene_ready=130.6s first_frame=n/a total=132.4s"
+  assert_output "boot phases: container=0.6s kit_start=1.2s stream_server=n/a app_ready=118.2s scene_ready=12.4s first_frame=n/a total=132.4s"
 }
 
 # why: The phase budgets are whole seconds measured from the phase's own
