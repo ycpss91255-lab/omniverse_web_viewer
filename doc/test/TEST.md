@@ -329,6 +329,55 @@ CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`ch
 | `gate: an unknown result fails` | 新的狀態值不能被當成通過 |
 | `gate: unreadable or empty needs fail` | |
 
+## test/bats/smoke/devel-test/ci_commit_attribution.bats (6)
+
+PR / merge queue 的 commit 署名檢查（#162）。直接執行 base subtree 的 `check_commit_attribution.sh`，對象是真的暫存 git repo 與真的 commit range；腳本由 devel-test stage 複製到 `/base-ci/`。
+
+| Test | Description |
+|------|-------------|
+| `check_commit_attribution.sh: PR 範圍內有署名 trailer 的 commit 會失敗並指名 sha (#162)` | 核心情境：範圍內有帶署名 trailer 的 commit 必須非 0 並印出該 sha |
+| `check_commit_attribution.sh: PR 範圍內只有一筆一般 commit 時會通過 (#162)` | 一般 commit 應通過，回報檢查了一筆 commit，且不輸出錯誤 |
+| `check_commit_attribution.sh: PR 範圍內兩筆 commit 含人工簽署 trailer 時會通過 (#162)` | 兩筆 commit 中有一筆帶人工簽署 trailer 時應通過，回報兩筆且不輸出錯誤 |
+| `check_commit_attribution.sh: push 有署名 trailer 時會通過並輸出通知 (#162)` | push 範圍含 AI 署名時仍應通過並輸出通知 |
+| `check_commit_attribution.sh: PR 範圍中間的署名 trailer 會失敗並指名 sha (#162)` | HEAD 無 AI 署名時，仍須因範圍中間的 AI 署名而失敗並印出該筆 sha |
+| `main.yaml: commit-attribution job 接上 base 腳本並列入 gate.needs (#162)` | 解析 main.yaml：job 唯一 run 為 base 腳本、fetch-depth 為 0、env 與 `changes` 相同，且列入 `gate.needs` |
+
+## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
+
+`script/ci/*.py` 的 Python line coverage 關卡（#85）。關卡本身是 devel-test stage 最後的 RUN（在 `COVERAGE_PROCESS_START` 底下跑一次 bats，再 `coverage report`，低於 `test/coverage-gate/python.coveragerc` 的 `fail_under = 90` 就讓 build 失敗）；這裡測那個 RUN 看不到的接線與分母。rcfile 與 `.pth` hook 都是 devel-test 實際安裝的那一份。
+
+| Test | Description |
+|------|-------------|
+| `pycov: a plain and an isolated python3 subprocess are both measured` | specs 用子行程跑 CI 腳本，一般與 `-I -B` 兩種叫法都要量得到 |
+| `pycov: the startup hook is inert without COVERAGE_PROCESS_START` | 沒設環境變數時不載入 coverage |
+| `pycov: the report fails below the threshold` | 門檻是真的：資料不足時 report 以 exit 2 失敗 |
+| `pycov: every script under /ci is in the denominator, run or not` | 沒跑到的檔案以 0% 算進分母，不會因為沒人測就消失 |
+
+## test/bats/smoke/devel-test/coverage_gate_wiring.bats (18)
+
+兩個 line coverage 關卡（#85）的**接線**結構鎖。`python_coverage_gate.bats` 證明 rcfile 與 hook 有用，但沒證明 build 有用到它們；這裡讀 `/lint/Dockerfile` 與 `/coverage/stream-core.package.json`（devel-test 安裝的那兩份），比照 `release_gate_workflow.bats` 的做法：每個性質證兩次，出貨的檔案必須成立，拿掉那一項的副本必須被擋並點名；`_mutate` 的 sed 沒改到任何東西就直接失敗。接受案例把出貨檔案改成另一種等價寫法，檢查不是逐字比對。
+
+| Test | Description |
+|------|-------------|
+| `wiring: the shipped Dockerfile wires the Python coverage gate` | devel-test 裝了 `.pth` hook 與 rcfile，且有一個 RUN 在 `COVERAGE_PROCESS_START` 底下跑 bats 再 `coverage report` |
+| `wiring: python gate accepts an equivalent spelling of the RUN` | `coverage` 直接叫、`--rcfile <path>`、combine 不加 `-q` 都要收 |
+| `wiring: python gate refuses a bats run without COVERAGE_PROCESS_START` | 子行程量不到，關卡只剩空殼 |
+| `wiring: python gate refuses a RUN without coverage report` | 量了也不會讓 build 失敗 |
+| `wiring: python gate refuses a masked coverage report` | `\|\| true` 吃掉失敗 |
+| `wiring: python gate refuses a threshold override on the command line` | `--fail-under=0` 等於拿掉關卡 |
+| `wiring: python gate refuses ';' between the bats run and combine` | bats 失敗也會繼續往下 |
+| `wiring: python gate refuses a stage without the startup hook` | 沒有 `.pth`，子行程不啟動 coverage |
+| `wiring: the shipped files wire the JS coverage gate` | stream-core `test` script 開 coverage、門檻 >= 90、範圍 `src/`；`stream-only-build` 與 `example` 都不遮蔽地跑它；runtime 從 `stream-only-build` 建 |
+| `wiring: js gate accepts an equivalent spelling of flag and call` | `--test-coverage-lines 95`、`npm --workspace=stream-core test` 都要收 |
+| `wiring: js gate refuses a test script without --test-coverage-lines` | 只印表不擋 build |
+| `wiring: js gate refuses a threshold below 90` | 門檻被調低 |
+| `wiring: js gate refuses a test script without --experimental-test-coverage` | 沒開 coverage，門檻不生效 |
+| `wiring: js gate refuses an exclude that shrinks the denominator` | `--test-coverage-exclude` 把檔案移出分母 |
+| `wiring: js gate refuses a test script that masks its exit status` | package script 自己 `\|\| true` |
+| `wiring: js gate refuses stream-only-build without the stream-core tests` | 出貨的 bundle 不受關卡管 |
+| `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
+| `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
+
 ## test/bats/smoke/devel-test/release_gate_workflow.bats (195)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
@@ -488,12 +537,14 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 
 <!-- generated: catalogue sections -->
 
-## packages/stream-core/test/ (42, node --test)
+## packages/stream-core/test/ (45, node --test)
 
-The kernel's contract -- the ONLY package touching the NVIDIA streaming library (lazy import; tests run registry-free).
+The kernel's contract -- the ONLY package touching the NVIDIA streaming library (lazy import; tests run registry-free). The `test` script runs with `--experimental-test-coverage --test-coverage-lines=90` over `src/**` (#85), so a line-coverage drop below 90% fails the build stage that runs it.
 
 - `buildStreamConfig.test.js` (17): valid server+port config shape (DIRECT essentials incl. `remote-video`/`remote-audio` ids), string-port coercion, hostname accept; rejects empty/whitespace/sentinel/metachar server, non-numeric / non-integer / out-of-range port; media-port arg -- omitted when unset/null, pinned when valid int, string coerced, non-integer / out-of-range throw (D1); and the reconnect budget pinned at 5, the library's own default (#101). It REPLACES #98's spec, which pinned 6 on the model "6 x ~2 s is ~12 s, inside the 15 s window": measured, each attempt costs ~10 s of an internal sign-in timeout no public config field reaches, so the budget is not computable from the config and nothing is sized against it any more -- the verdict waits for the library's own STOPPED instead.
 - `manifest.test.js` (3): the library this package wraps, which nothing asserted before #98 -- `connectStream`'s `_lib` seam keeps the real library off the test path so the specs run registry-free, which is the right trade for testing behaviour and exactly why the DECLARATION needs its own check. Peer declared, pinned to a 6.x range, and the renamed 5.x package absent from every dependency field.
+- `index.test.js` (2): the barrel the apps import as `stream-core` exports exactly `buildStreamConfig` / `buildStreamProps` / `connectStream` / `describeStreamError`, each the module implementation itself. Node counts only files a test loads, so without this the barrel sat outside the coverage denominator (#85).
+- `sources.test.js` (1): imports every `.js` under `src/`, listed off the directory rather than written down. Node's coverage counts only files a test process loads and `--test-coverage-include` filters that set without adding to it, so a new src file that neither the barrel nor a test imports would otherwise be missing from the denominator instead of counting at 0% (#85).
 - `connectStream.test.js` (12): `buildStreamProps` defaults all 5 lifecycle handlers to no-ops, preserves config fields, caller handler wins. Status translation (#101, 4): the library's `onStreamStatusChange` reaches the caller as `onGaveUp` for STOPPED and for nothing else -- so no status can claim the stream is live, which is the readout's job from rendered frames alone; the comparison is against the `StreamStatus` the loaded library exports (the fake uses non-real values, so a hardcoded `=== 4` fails); and without a `StreamStatus` the translator reports nothing. Instance API (#101, 5): through the `_lib` seam -- a stand-in for the library MODULE, replacing the old `_connect` function seam that skipped exactly the part that differs -- `connectStream` constructs an `AppStreamer` and connects through the INSTANCE, never the deprecated static (whose fake rejects, since the real one keeps working and would not fail loudly); connects with the caller handlers and the status translation in place; returns a handle whose `terminate()` passes `false` so the Kit app is never stopped, works before the lazily loaded library exists, and whose `connected` rejects with the library's own value unwrapped.
 - `describeStreamError.test.js` (10): the renderer for a failed connect. The shapes are read out of the shipped bundle, not invented -- twenty-two `throw{action,status,info:"..."}` sites (re-counted against 6.8.2 under #98, up from 18 in 5.6.0; 6.x also throws real `Error`s in 10 places, which makes the `message` case a live path) where `info` holds the only actionable sentence, which `String(e)` flattened to `[object Object]`. Covers: `info` surfaced whole (including multi-line), `Error.message`, a bare string, `message` as fallback, an object with neither serialised rather than stringified, a non-string `info` serialised, `null`/`undefined` given a stable sentence, a circular object, and a throwing getter -- the last two because this runs inside a `.catch()` on the boot path, so a renderer that throws leaves the viewer with no message at all
 
@@ -570,8 +621,8 @@ ONE test that owns ONE session, asserting five properties of it in order. It wra
 
 ## Where they run
 
-- bats: `devel-test` stage. The stage `COPY`s `test/bats/smoke/devel-test/` into `/smoke_test/`, on top of `.base/test/smoke/` (the shared specs + `test_helper.bash`); both trees flatten into that one directory, so `load "${BATS_TEST_DIRNAME}/test_helper"` resolves and `bats /smoke_test/` runs repo and base specs together. The directory name IS the stage name (base ADR-00000012): every spec sits under `devel-test/` because that is the only stage in this repo that runs bats. `derive_image_tag.bats`, `tier_b_visual_e2e.bats`, `tier_b_producer.bats`, `tier_b_warmup.bats`, `release_gate_workflow.bats` and `example_demo.bats` could not run anywhere else in any case (`/ci/`, `/e2e-producer/`, `/tierb/`, `/workflows/` and `/examples/` exist only here); `omniverse_web_viewer_env.bats` asserts `/app/*/dist` + `/entrypoint.sh`, which `runtime` also has, but `runtime-test` runs `RUNTIME_SMOKE_CMD` (serve + curl) rather than bats, so a `shared/` tree would name a second consumer that does not exist -- add a runtime-test bats block first, then move that one file. That stage also ShellCheck-lints `script/ci/` (copied to `/ci/`), which nothing was linting before #66.
-- node: each package's build stage (`stream-only-build` runs stream-core + stream-only tests; the `example` stage runs stream-core + example tests) and locally via `npm -w <pkg> test`. One exception is not a package: `test/e2e/tier-b-warmup.test.mjs` runs under `node --test` in `devel-test`, invoked by `tier_b_warmup.bats` against the `/tierb/` copy (the module, its test, the spec and `script/ci/visual_thresholds.json`, kept at their repo-relative paths).
+- bats: `devel-test` stage. The single `bats /smoke_test/` run is measured for Python line coverage of `/ci/*.py` and followed by `coverage report`, which fails the stage below 90% (#85; config `test/coverage-gate/python.coveragerc`). The stage `COPY`s `test/bats/smoke/devel-test/` into `/smoke_test/`, on top of `.base/test/smoke/` (the shared specs + `test_helper.bash`); both trees flatten into that one directory, so `load "${BATS_TEST_DIRNAME}/test_helper"` resolves and `bats /smoke_test/` runs repo and base specs together. The directory name IS the stage name (base ADR-00000012): every spec sits under `devel-test/` because that is the only stage in this repo that runs bats. `derive_image_tag.bats`, `tier_b_visual_e2e.bats`, `tier_b_producer.bats`, `tier_b_warmup.bats`, `release_gate_workflow.bats` and `example_demo.bats` could not run anywhere else in any case (`/ci/`, `/e2e-producer/`, `/tierb/`, `/workflows/` and `/examples/` exist only here); `omniverse_web_viewer_env.bats` asserts `/app/*/dist` + `/entrypoint.sh`, which `runtime` also has, but `runtime-test` runs `RUNTIME_SMOKE_CMD` (serve + curl) rather than bats, so a `shared/` tree would name a second consumer that does not exist -- add a runtime-test bats block first, then move that one file. That stage also ShellCheck-lints `script/ci/` (copied to `/ci/`), which nothing was linting before #66.
+- node: each package's build stage (`stream-only-build` runs stream-core + stream-only tests; the `example` stage runs stream-core + example tests) and locally via `npm -w <pkg> test`. One exception is not a package: `test/e2e/tier-b-warmup.test.mjs` runs under `node --test` in `devel-test`, invoked by `tier_b_warmup.bats` against the `/tierb/` copy (the module, its test, the spec and `script/ci/visual_thresholds.json`, kept at their repo-relative paths). stream-core's run carries the 90% line-coverage gate in both stages (#85).
 - runtime smoke: `runtime-test` stage serves BOTH app dists and curls each for 200, then runs two POSTURE REGRESSION GUARDS against the same image (none of the three is counted above; they are stage gates, not spec files):
   - **no passwordless root.** Running as the runtime `USER`, it asserts that `sudo -n true` cannot succeed -- a `sudo` that is absent, or present and refuses, both pass. The `sys` sudoers grant was inherited into every published image for its whole life and nothing noticed, so the posture is only true while something asks the question an attacker with a foothold would ask.
   - **no toolchain in the shipped image.** It asserts that `git`, `npm`, `npx`, `corepack` and `sudo` are all absent, which is the ADR-0001 invariant ("no npm ... no dev toolchain") the built image did not hold until it was checked. `curl` is deliberately NOT in that list -- it is the HTTP client of the two `FROM runtime` test stages.
