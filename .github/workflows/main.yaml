@@ -686,7 +686,7 @@ jobs:
       # failure and a multi-GB pull does not eat the acceptance step's budget.
       #
       # The reference comes FROM the driver rather than being repeated here:
-      # the producer is pinned by DIGEST (it runs with `--network=host --gpus
+      # the producer is pinned by DIGEST (it runs with `--gpus
       # all` on this persistent shared GPU host, and registry tags are mutable
       # -- see the driver's own note and the busybox pin above), and a second
       # copy of that digest in this file is a

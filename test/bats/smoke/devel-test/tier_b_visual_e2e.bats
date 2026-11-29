@@ -135,7 +135,7 @@ _signal_driver() {
   return "${rc}"
 }
 
-# The producer runs as root with --network=host --ipc=host --gpus all on a
+# The producer runs as root with --ipc=host --gpus all on a
 # PERSISTENT self-hosted GPU runner, and GHCR tags are mutable -- the workflow
 # says so itself, and pins its busybox by digest for the weaker case. isaac#244
 # is an open defect in this image, so a re-push under the same tag is likely.
@@ -153,7 +153,7 @@ _signal_driver() {
 # enough for the driver to reach its boot-wait loop and stay there, which is
 # the state under test. The script is copied into the image at `/ci/`.
 
-# why: The producer runs as root with `--network=host --ipc=host --gpus all`
+# why: The producer runs as root with `--ipc=host --gpus all`
 # on the persistent GPU runner, and GHCR tags are mutable; the workflow's
 # pull step asks the driver for the reference, so this covers the pull too
 @test "tier_b: the producer image is pinned by digest, not by a mutable tag" {
@@ -615,6 +615,41 @@ _producer_argv() {
   run _producer_argv
   assert_output --partial "--shm-size=2g"
   refute_output --partial "--ipc=host"
+}
+
+# why: owv#167 -- with --network=host Kit bound its signaling/media ports in
+# the shared runner's namespace, so a Kit stream from another job on the same
+# host collided with it (NVST_R_BUSY). No container may share the host's
+# network namespace and none may publish a port to it: the producer gets its
+# own namespace and nothing is reachable from outside. Asserted on the real
+# argv of EVERY `docker run` the driver emits, not on a single line
+@test "tier_b: no docker run uses the host network or publishes a port" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion
+  [ "${status}" -eq 0 ]
+
+  # Both the producer and the viewer must have been started.
+  [ "$(wc -l <"${ARGV_LOG}")" -ge 2 ]
+
+  local line arg
+  while IFS= read -r line; do
+    for arg in ${line}; do
+      case "${arg}" in
+        --network=host | --net=host | -p | --publish | --publish=* | -P | --publish-all)
+          printf 'forbidden arg "%s" in: %s\n' "${arg}" "${line}" >&2
+          return 1
+          ;;
+      esac
+    done
+    case "${line}" in
+      *"--network host"* | *"--net host"*)
+        printf 'host network in: %s\n' "${line}" >&2
+        return 1
+        ;;
+    esac
+  done <"${ARGV_LOG}"
 }
 
 # why: The official image refuses to start without ACCEPT_EULA=Y (approved by
