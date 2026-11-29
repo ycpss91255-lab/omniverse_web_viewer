@@ -358,6 +358,63 @@ test('stalled frames announce the recoverable state, resumed frames clear it (#6
   expect(await statusDisplay(page)).toBe('none');
 });
 
+// #113. The streaming library nulls `#remote-video.srcObject` at the start of
+// every session-start attempt, so during a stall against this dead host the
+// element is EMPTIED roughly every 12 s, and its decoded-frame counter reads 0
+// again. The watchdog compared readings for inequality, so it took that reset
+// for frame progress and hid the `reconnecting` readout -- with no frame on
+// screen -- until five more still polls announced the stall a second time.
+// Recorded on every run of the escalation spec below, on two hosts: readout
+// shown at +5.2 s, element emptied at +10.7 s, readout gone at +11.2 s, back
+// at +16.2 s.
+//
+// The emptying is the LIBRARY's own: nothing here touches the element after
+// the stall, and the spec fails as vacuous if no `emptied` event arrives.
+test('an element the library empties during a stall does not read as a picture (#113)', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const status = page.locator('#stream-status');
+  await page.evaluate(() => {
+    const video = document.getElementById('remote-video') as HTMLVideoElement;
+    const emptied: number[] = [];
+    (window as unknown as { __OWV_EMPTIED__: number[] }).__OWV_EMPTIED__ = emptied;
+    video.addEventListener('emptied', () => emptied.push(performance.now()));
+  });
+  const emptiedCount = (): Promise<number> =>
+    page.evaluate(
+      () => (window as unknown as { __OWV_EMPTIED__: number[] }).__OWV_EMPTIED__.length,
+    );
+
+  await startLoopback(page);
+  await expectFramesFlowing(page);
+  await expect(status).toBeHidden();
+  await stallFrames(page);
+  await expect(status).toContainText(/reconnect/i, { timeout: RECOVERABLE_TIMEOUT_MS });
+
+  const before = await emptiedCount(page);
+  await expect
+    .poll(emptiedCount, {
+      message: 'the library never emptied the element during the stall, so this proved nothing',
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(before);
+
+  // Sampled, not looked at once: the defect was the readout DISAPPEARING one
+  // poll after the reset, so the hold spans several watchdog polls.
+  const holdUntil = Date.now() + 3_000;
+  const gone: string[] = [];
+  while (Date.now() < holdUntil) {
+    if ((await statusDisplay(page)) === 'none') {
+      gone.push(`${Math.round(await pageNow(page))} ms`);
+    }
+    await page.waitForTimeout(100);
+  }
+  expect(gone, 'the readout vanished over an element with no picture').toEqual([]);
+  await expect(status).toContainText(/reconnect/i);
+  await expect(status).not.toHaveClass(/error/);
+});
+
 test('an unrecovered stall escalates to a distinct terminal state, which a real stream then clears (#57, #58, #62, #73)', async ({
   page,
 }) => {
