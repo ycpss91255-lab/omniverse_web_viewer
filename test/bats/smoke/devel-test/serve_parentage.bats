@@ -63,3 +63,28 @@ wait_listening() {
   run bash "${SCRIPT}" "${PORT}" "${INIT_PID}"
   [ "${status}" -eq 0 ]
 }
+
+@test "entrypoint 的 exec 被拿掉：失敗，並指出夾在中間的 bash 父行程" {
+  # 只把最後一行 exec "${@}" 換成 "${@}"，其餘與出貨檔相同。
+  local noexec="${TMP}/entrypoint-noexec.sh"
+  sed 's/^exec "\${@}"$/"${@}"/' "${ENTRYPOINT}" >"${noexec}"
+  chmod +x "${noexec}"
+  ! cmp -s "${ENTRYPOINT}" "${noexec}"
+
+  "${INIT_BIN}" -c "${noexec} serve -s ${DIST} -l ${PORT} & wait" \
+    >"${TMP}/init.log" 2>&1 &
+  INIT_PID=$!
+  wait_listening
+
+  # 預期值來自 kernel：serve 的父行程是 init 底下那層 bash，不是 init。
+  local mid serve
+  mid="$(pgrep -P "${INIT_PID}")"
+  [ "$(printf '%s\n' "${mid}" | wc -l)" -eq 1 ]
+  serve="$(pgrep -P "${mid}" -x serve || pgrep -P "${mid}" -f 'serve')"
+  [ -n "${serve}" ]
+
+  run bash "${SCRIPT}" "${PORT}" "${INIT_PID}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"PPid=${mid}"* ]]
+  [[ "${output}" == *"parent comm=entrypoint-noexec"* || "${output}" == *"parent comm=bash"* ]]
+}

@@ -523,11 +523,12 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 
 `script/ci/check_release_gates.sh` and `script/ci/check_release_gates.py` are the checker, not counted specs.
 
-## test/bats/smoke/devel-test/serve_parentage.bats (1)
+## test/bats/smoke/devel-test/serve_parentage.bats (2)
 
 `script/ci/serve_parentage.sh`（#136）。init 是 bash 複本改名成 `tini`，真的跑出出貨的 `/entrypoint.sh serve ...`；預期的父行程 pid 由 kernel（`ps -o ppid=`）獨立回報。
 
 - 出貨的 `/entrypoint.sh` 有 exec：serve 的父行程就是 init。
+- `entrypoint` 的 exec 被拿掉（只把最後一行 `exec "${@}"` 換成 `"${@}"` 的複本）：探針失敗，並指出夾在中間的 bash 父行程（PPid 與 parent comm）。
 
 ## test/bats/smoke/devel-test/runtime_boot_smoke.bats (24)
 
