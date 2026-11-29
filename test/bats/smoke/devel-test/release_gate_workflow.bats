@@ -3140,7 +3140,7 @@ YAML
 # why: `[gate-needs-runtime-boot]` -- gate 不 needs 它，PR 與 merge queue 上
 # 它失敗也不會紅
 @test "gates: dropping runtime-boot from gate's needs is caught" {
-  _mutate 's/needs: \[changes, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e\]/needs: [changes, call-docker-build, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]/'
+  _mutate 's/needs: \[changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e\]/needs: [changes, commit-attribution, call-docker-build, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[gate-needs-runtime-boot]"
