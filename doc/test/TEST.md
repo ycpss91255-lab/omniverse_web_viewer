@@ -77,7 +77,7 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `a tagged section header is not called a scalar` | `viewer: !!map` with an indented body: same, for a TAG |
 | `an aliased section header is not called a scalar` | The anchor's direct companion, missed by the round that added anchor handling. `viewer: *v` is an ALIAS: every parser resolves it to the anchored node, so the file is valid and `viewer:` really does supply a mapping. "Set to a value rather than opening a section" is provably false about it, and the remedy that follows describes work already done. What is true is that this line-based reader does not FOLLOW the reference |
 | `env: every CMD that serves the bundle execs it (PID 1 gets SIGTERM)` | MEASURED on the published `0.3.0` image: `docker top` shows `sh -c serve ...` as PID 1, `docker kill -s TERM` leaves the container running, and `docker stop` takes 10.2 s ending in SIGKILL. With `exec` the same image stops in 0.24 s, exit 0. Asserts the MECHANISM in `/lint/Dockerfile` (counted both ways, so a fourth CMD without `exec` is red) because the behaviour needs a container lifecycle and nothing in this repo runs one -- bats runs inside an image, `runtime-test` smoke-tests at build time |
-## test/bats/smoke/devel-test/example_demo.bats (7)
+## test/bats/smoke/devel-test/example_demo.bats (8)
 
 | Test | Description |
 |------|-------------|
@@ -88,6 +88,7 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `example: resolveTarget unit tests pass (node --test)` | Runs the example's own glue tests in-image |
 | `example: onStart does not claim the stream is live (#63)` | `onStart` fires when an ATTEMPT begins and re-fires on every session-start retry, so `streaming <server>:<port>` reports a live stream with nothing connected. Fixed in `apps/stream-only` on 2026-08-14; this second consumer of the same stream-core interface kept the defect for three weeks and was edited again in between, because nothing asserted it. Over the source, not a rendered page: the demo has no browser suite, and the trade is admitted rather than skipped |
 | `example: a failed connect is not rendered with String()` | The library rejects with plain objects (`throw{action,status,info:"..."}`), so `String(e)` is `[object Object]` and the only actionable sentence is discarded. Asserts `describeStreamError` is used instead |
+| `example: stage block names no usd-viewer path (owv#152)` | The example stage borrows the default mode dir as a path alias; its block (incl. comments) must not name `usd-viewer`, an app it does not build |
 
 ## test/bats/smoke/devel-test/readme_operator_claims.bats (4)
 
