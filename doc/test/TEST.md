@@ -15,7 +15,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 
 <!-- generated: catalogue sections -->
 
-## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (56)
+## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (59)
 
 Two-app config-injection model (S5): the build preserves sentinel-bearing chunks as `*.js.tmpl` per app dir (`/app/usd-viewer/dist`, `/app/stream-only/dist`); the entrypoint resolves `VIEWER_UI_MODE` (app selector), validates every value, and re-renders ONLY the active app's templates on every boot with 3 seds (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
 
@@ -77,6 +77,9 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `a tagged section header is not called a scalar` | `viewer: !!map` with an indented body: same, for a TAG |
 | `an aliased section header is not called a scalar` | The anchor's direct companion, missed by the round that added anchor handling. `viewer: *v` is an ALIAS: every parser resolves it to the anchored node, so the file is valid and `viewer:` really does supply a mapping. "Set to a value rather than opening a section" is provably false about it, and the remedy that follows describes work already done. What is true is that this line-based reader does not FOLLOW the reference |
 | `env: every CMD that serves the bundle execs it (PID 1 gets SIGTERM)` | MEASURED on the published `0.3.0` image: `docker top` shows `sh -c serve ...` as PID 1, `docker kill -s TERM` leaves the container running, and `docker stop` takes 10.2 s ending in SIGKILL. With `exec` the same image stops in 0.24 s, exit 0. Asserts the MECHANISM in `/lint/Dockerfile` (counted both ways, so a fourth CMD without `exec` is red) because the behaviour needs a container lifecycle and nothing in this repo runs one -- bats runs inside an image, `runtime-test` smoke-tests at build time |
+| `env: every ENTRYPOINT is base's orchestrator, not the bringup` | The entry point is base's orchestrator in all three booting stages, so base's logging / watchdog / exec plumbing updates with the subtree instead of being frozen in a repo-owned copy (#77) |
+| `env: the bringup at /entrypoint.sh carries no exec and no base plumbing` | The bringup is SOURCED by the orchestrator, so an `exec` in it pre-empts the watchdog and a base helper source in it runs that helper twice (#77, base bringup-residue detector) |
+| `env: the entry point replaces itself with the CMD (same PID)` | The entry point exec's the CMD (same PID), so `docker stop`'s SIGTERM reaches the workload instead of stopping at a forking parent |
 ## test/bats/smoke/devel-test/example_demo.bats (7)
 
 | Test | Description |
