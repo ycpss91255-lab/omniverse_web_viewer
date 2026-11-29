@@ -139,7 +139,7 @@ print(getattr(p, sys.argv[2]))" "${SCENE}" "$1"
 }
 
 # why: SimulationApp returning is the end of Kit's own boot (extensions,
-# renderer, the cold-cache RTX compile); the scene prints APP_READY_MARKER
+# the renderer); the scene prints APP_READY_MARKER
 # right then, and that is the point that splits Kit's boot from the scene
 @test "tier_b_boot_phases: the app-ready point is the scene's app line" {
   local app

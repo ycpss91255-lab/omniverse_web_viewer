@@ -67,7 +67,7 @@ READY_MARKER = "[PRODUCER] empty lit stage streaming"
 #   START_MARKER      first thing main() does, before anything of Isaac Sim
 #                     is imported -- Kit's boot starts here
 #   APP_READY_MARKER  as soon as SimulationApp() returns -- Kit's own boot
-#                     (extensions, renderer, a cold-cache RTX compile) is over
+#                     (extensions, the renderer) is over
 #                     and only the scene is left to build
 # Ours rather than Kit's own lines because Kit's console carries warnings and
 # up only by default, and its wording changes between Kit generations. The
