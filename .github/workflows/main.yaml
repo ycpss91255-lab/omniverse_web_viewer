@@ -140,6 +140,29 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: python3 script/ci/changed_scope.py | tee -a "${GITHUB_OUTPUT}"
 
+  # ------------------------- commit 署名檢查（#162） -------------------------
+  # PR 與 merge queue 範圍內任一 commit 帶 AI 署名就失敗。直接跑 base subtree
+  # 的腳本（不複製），base 升級時規則同步。非 pull_request / merge_group 事件
+  # 腳本自己印 notice 並 exit 0，所以不加 `if:`，job 永遠 success、不會 SKIPPED。
+  commit-attribution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout (full history, so base..head can be listed)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Check commit attribution
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          # pull_request 與 merge_group 各自只有一邊有值。
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: bash ./.base/script/ci/check_commit_attribution.sh
+
   call-docker-build:
     # 只改文件的 PR 不 build（#106）。tag 上 `viewer` 一律是 true，所以發版
     # 路徑的 build 不受影響；`changes` 沒成功時這裡被跳過，call-release 與
@@ -808,7 +831,7 @@ jobs:
   # publish-image keep needing tier-b-visual-e2e directly, so this `always()`
   # can never let a release through.
   gate:
-    needs: [changes, call-docker-build, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]
+    needs: [changes, commit-attribution, call-docker-build, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:
