@@ -25,14 +25,14 @@ DIRECT 配置工厂本身**不在**本示例中：`buildStreamConfig` 位于 `st
 先构建镜像，然后用 host networking 运行它，并将其指向一个正在运行的串流（`SIGNALING_SERVER` 是运行 Kit/Isaac 串流的主机）：
 
 ```bash
-just build -t example
-just run -t example -d
+just docker build -t example
+just docker run -t example -d
 # then open http://<host-ip>:8080
 ```
 
-entrypoint 会在每次启动时，从 `SIGNALING_SERVER` / `SIGNALING_PORT` / `MEDIA_PORT`（env）或 `/etc/host.yaml`（`network.public_ip`）将 `__OWV_SERVER__` / `__OWV_PORT__` / `__OWV_MEDIA_PORT__` 替换进构建好的 bundle 中。`just run` 是从生成的 `.env` 读取这些值 -- 请修改 `setup.conf` 的 `[environment]`，然后重新运行 `./script/setup.sh apply`。
+entrypoint 会在每次启动时，从 `SIGNALING_SERVER` / `SIGNALING_PORT` / `MEDIA_PORT`（env）或 `/etc/host.yaml`（`network.public_ip`）将 `__OWV_SERVER__` / `__OWV_PORT__` / `__OWV_MEDIA_PORT__` 替换进构建好的 bundle 中。`just docker run` 是从生成的 `.env` 读取这些值 -- 请修改 `setup.toml` 的 `[environment]`，然后重新运行 `./script/setup.sh apply`。
 
-若只想为单次运行指定目标而不改动上述两者，就直接启动容器（`just run` 在 detached 模式下不会转发 `-e`）：
+若只想为单次运行指定目标而不改动上述两者，就直接启动容器（`just docker run` 在 detached 模式下不会转发 `-e`）：
 
 ```bash
 docker run --rm -d --network=host \
