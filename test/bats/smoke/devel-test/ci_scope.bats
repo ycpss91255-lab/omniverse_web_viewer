@@ -96,6 +96,23 @@ _scope() {
   assert_output "viewer=true"
 }
 
+# why: merge queue（#109）裡的每一筆和 PR 一樣依範圍選：只改文件的 PR 在
+# 佇列裡也不佔 GPU
+@test "scope: a merge_group touching only docs selects nothing" {
+  head="$(_pr_with README.md doc/test/TEST.md)"
+  run _scope EVENT_NAME=merge_group BASE_SHA="${BASE}" HEAD_SHA="${head}"
+  assert_success
+  assert_output "viewer=false"
+}
+
+# why: 佇列裡改到程式的那一筆必須跑 Tier B，畫面壞掉的變更才進不了 main
+@test "scope: a merge_group touching code selects the viewer" {
+  head="$(_pr_with apps/stream-only/src/main.ts)"
+  run _scope EVENT_NAME=merge_group BASE_SHA="${BASE}" HEAD_SHA="${head}"
+  assert_success
+  assert_output "viewer=true"
+}
+
 # why: 拿不到 base / head 時判斷不出來，寧可多跑一次 GPU
 @test "scope: a PR with no base or head selects the viewer" {
   run _scope EVENT_NAME=pull_request
