@@ -27,7 +27,12 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | 4 | `external` | 系統整合測試 | System integration testing | 接真的外部系統：真的 Kit producer（NVIDIA 的 Isaac Sim 映像）、真的 GPU runner |
 | 5 | `acceptance` | 驗收測試 | Acceptance testing | 使用者能不能用：維護者在真的 GPU 主機上開瀏覽器看到串流畫面。結果只代表那一臺機器 |
 
-**第 3、4 層的分界是外部依賴**（.github#56「界線說明」）：外部可以模擬就是第 3 層；只要接真的外部系統就是第 4 層。所以同樣是 Playwright，`config-dial` / `status-loopback` 在第 3 層，`tier-b-visual` 在第 4 層。靜態檢查（lint、byte-compile）與門檻（coverage）不是測試層級，另列一列。
+**第 3、4 層的分界是外部依賴**（.github#56「界線說明」，以及 owner 2026-11-29 的釐清：https://github.com/ycpss91255-lab/.github/issues/56#issuecomment-7250043770 ）：外部可以模擬就是第 3 層；只要接真的外部系統就是第 4 層。真的外部系統只指 org 外的東西，例如 NVIDIA 官方映像、GitHub API、GHCR 推送與拉取的副作用、硬體。**org 內其他 repo 發佈、版本固定的映像算內部元件**，用到它不會讓測試升到第 4 層。
+
+- 同樣是 Playwright，`config-dial` / `status-loopback` 在第 3 層，`tier-b-visual` 在第 4 層（接 NVIDIA 官方 `nvcr.io/nvidia/isaac-sim` 與 GPU 硬體）。
+- `devel-test` stage 的 ShellCheck、Hadolint、bats 來自 base 發佈、版本固定的 test-tools 映像（`Dockerfile` 的 `FROM ${TEST_TOOLS_IMAGE} AS test-tools-stage`）。這個映像是內部元件，所以 bats 檔案照它們自己的範圍分在第 1、2 層，不因此升到第 4 層。
+
+靜態檢查（lint、byte-compile）與門檻（coverage）不是測試層級，另列一列。
 
 ### 每個 suite 的層級
 
@@ -44,7 +49,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 `VIEWER_UI_MODE` 選擇；不 serve、不開瀏覽器，所以不是第 3 層 |
-| `readme_operator_claims.bats` | 2 `integration` | 四語 README 寫給使用者的設定範例，與 `setup.toml`、`setup.sh` 收集的文法之間的介面 |
+| `readme_operator_claims.bats` | 2 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現 |
 | `release_gate_workflow.bats` | 2 `integration` | `check_release_gates.py` 讀真的 `.github/workflows/main.yaml`，並對它的變體斷言；checker 與 workflow 兩個自家產物一起用真的。workflow 本身不被執行 |
 | base 提供的 specs（`.base/dist/test/bats/smoke/{shared,devel-test}/`：`entrypoint.bats`、`reproducibility.bats`、`display_env.bats`、`script_help.bats`） | 依 base 的分類 | base 擁有，與 owv 的 specs 在同一次 `bats /smoke_test/` 執行；層級由 base 的對照決定（base ADR-18 只採四層，見 software_factory#59 第 7 點），owv 不另行歸類 |
 | `runtime-test` stage（serve 兩個 dist + curl 200，加兩個 posture guard） | 3 `e2e` | 對要出貨的 `runtime` 映像本身斷言：serve 起得來、沒有 passwordless root、沒有 toolchain |
@@ -57,18 +62,19 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 
 ### 每一層在哪些階段執行（`main.yaml` 現況）
 
-`call-docker-build`（base 的 `build-worker.yaml`）build `devel-test`、`devel`、`runtime-test`、`runtime` 與 `extra_stages: e2e-test`，第 1–3 層與靜態檢查都是這些 stage 的 `RUN`，所以跟著同一個 job 執行。它依 `changes` job（`script/ci/changed_scope.py`）的 `viewer` 決定要不要跑：PR 與 merge queue 只要改到任何一個不是文件的檔案（`*.md`、`doc/`、`LICENSE` 以外）就跑；push 到 main、tag、手動 dispatch 一律跑。
+`call-docker-build`（base 的 `build-worker.yaml`）build `devel-test`、`devel`、`runtime-test`、`runtime` 與 `extra_stages: e2e-test`，第 1–3 層與靜態檢查都是這些 stage 的 `RUN`，所以跟著同一個 job 執行。它依 `changes` job（`script/ci/changed_scope.py`）的 `viewer` 決定要不要跑：PR 與 merge queue 只要改到任何一個不是文件的檔案（`*.md`、`doc/`、`LICENSE` 以外）就跑；push 到 main、tag、手動 dispatch 一律跑。另外 `build-worker.yaml` 的 `build` job 有同 repo guard：**fork PR 的 build 會被跳過，第 1–3 層與靜態檢查都不跑**，該 workflow 的結果 check 會失敗並要求改從同 repo branch 送出；merge queue 因為 `main.yaml` 傳了 `merge_group_same_repo: 'true'` 而視為同 repo。
 
 | 層級 | PR | merge queue（`merge_group`） | push 到 main | tag（`v*.*.*`、`-rcN`） |
 |---|---|---|---|---|
-| 靜態檢查 | 非文件變更時全部 | 非文件變更時全部 | 全部 | 全部 |
-| 1 `unit` | 非文件變更時全部 | 非文件變更時全部 | 全部 | 全部 |
-| 2 `integration` | 非文件變更時全部 | 非文件變更時全部 | 全部 | 全部 |
-| 3 `e2e` | 非文件變更時全部 | 非文件變更時全部 | 全部 | 全部 |
+| 靜態檢查（有接上 stage 的部分，見下方「與規範不一致」） | 同 repo branch 的非文件變更：ShellCheck、Hadolint、`stream-only` 的 eslint、byte-compile | 非文件變更時同左 | 同左 | 同左 |
+| 1 `unit` | 同 repo branch 的非文件變更：全部 | 非文件變更時全部 | 全部 | 全部 |
+| 2 `integration` | 同 repo branch 的非文件變更：全部 | 非文件變更時全部 | 全部 | 全部 |
+| 3 `e2e` | 同 repo branch 的非文件變更：全部 | 非文件變更時全部 | 全部 | 全部 |
 | 4 `external`（Tier B） | 同 repo branch 的非文件變更 | 非文件變更 | 一律 | 一律，且是 `call-release` 與 `publish-image` 的硬性 `needs`（`require-picture-evidence` 再驗 attestation） |
 | 5 `acceptance` | 不跑 | 不跑 | 不跑 | 不在 CI；維護者在正式版 `vX.Y.Z` 前確認 |
 
 - 選擇的單位是整個 build，不是個別 suite：只要不是純文件變更，第 1–3 層就全量跑，沒有「只跑受影響的測試」。
+- 靜態檢查不是全部都有跑：`packages/stream-core` 的 `lint` script 沒有任何 stage 執行，`example` stage 的 eslint 不在 CI 的 build 路徑上（見「與規範不一致的地方」）。
 - merge queue 只等 `gate` 一個 check（`script/ci/gate_result.py`，#109）。
 - 手動 dispatch 跑第 1–3 層；第 4 層只在勾選 `run_tier_b` 或填了 `publish_image_tag` 時跑。
 - **即將改變**：#142 會讓 Tier B 不在 PR 上跑，只在 merge queue、push 到 main、tag、手動 dispatch 跑（第 4 層 PR 欄變成「不跑」）。#136 追蹤第 3 層缺少的「照部署方式啟動」：用 compose 起 `runtime` service（`env_file`、`init`、`restart` 等）目前沒有任何測試執行。
