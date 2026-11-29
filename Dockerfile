@@ -627,6 +627,13 @@ COPY .base/dist/test/bats/smoke/shared/ /smoke_test/
 COPY .base/dist/test/bats/smoke/devel-test/ /smoke_test/
 COPY test/bats/smoke/devel-test/ /smoke_test/
 
+# The Tier B session warm-up (#126) is checked by tier_b_warmup.bats: its
+# unit tests under node --test, and the spec's wiring to it. Copied in the
+# repo's own layout so the test resolves visual_thresholds.json the same way
+# it does from a checkout.
+COPY test/e2e/tier-b-warmup.mjs test/e2e/tier-b-warmup.test.mjs test/e2e/tier-b-visual.spec.ts /tierb/test/e2e/
+COPY script/ci/visual_thresholds.json /tierb/script/ci/visual_thresholds.json
+
 # Example source is checked by example_demo.bats (contract + node --test);
 # the full example build (lint / vite / serve smoke) runs in the `example`
 # stage above.
