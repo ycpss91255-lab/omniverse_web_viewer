@@ -879,6 +879,15 @@ PR_SCOPE_TESTS = frozenset(
     )
 )
 
+# merge queue（#109）裡的一筆。`gate` 把被跳過的 Tier B 算成通過，所以 Tier B
+# 的條件必須有一個頂層選項認得這個事件，否則 queue 會在沒看過畫面的情況下合併。
+MERGE_GROUP_EVENT_TESTS = frozenset(
+    (
+        "github.event_name=='merge_group'",
+        "'merge_group'==github.event_name",
+    )
+)
+
 
 def is_tag_ref_test(term):
     return canon_key(term) in TAG_REF_TESTS
@@ -1632,6 +1641,20 @@ def check(wf):
                 "on: lists schedule. Run Tier B per PR by scope instead (#106).",
             )
 
+    # --- 0b. the merge queue can see this workflow (#109) -----------------
+    # main merges only through the merge queue, which waits for `gate`. A
+    # workflow the merge_group event does not start reports nothing there, and
+    # every queued PR then sits until the queue's timeout.
+    trigger_events = (
+        list(on) if isinstance(on, (dict, list)) else [on] if on else []
+    )
+    if "merge_group" not in trigger_events:
+        violation(
+            "merge-queue-trigger",
+            "on: has no merge_group trigger, so the merge queue never gets "
+            "`gate` and every queued PR waits until it times out (#109).",
+        )
+
     # --- 0. every condition in the file is a well-formed expression -------
     # An expression whose parentheses do not balance outside its string
     # literals cannot be split into terms, so every structural property below
@@ -1929,6 +1952,23 @@ def check(wf):
                     "alternative, so a docs-only PR would take the GPU. "
                     "term: %s" % (TIER_B, term.strip()),
                 )
+
+    # --- 8b. Tier B runs in the merge queue (#109) ------------------------
+    # The queue's required check is `gate`, which counts a SKIPPED Tier B as a
+    # pass. So a Tier B condition with no top-level alternative for the
+    # merge_group event lets the queue merge a change no one has seen a
+    # picture of.
+    if tier_b_if and not any(
+        {canon_key(c) for c in top_terms(canon(term), "&")}
+        & MERGE_GROUP_EVENT_TESTS
+        for term in top_terms(tier_b_if, "|")
+    ):
+        violation(
+            "tier-b-runs-in-merge-queue",
+            "%s's condition has no top-level alternative for "
+            "github.event_name == 'merge_group', so the merge queue's `gate` "
+            "passes with Tier B skipped. if: %s" % (TIER_B, tier_b_if),
+        )
 
     # --- 9. the one need that must never be skipped -----------------------
     # tier-b-visual-e2e needs verify-tag-shape, and a SKIPPED need skips its

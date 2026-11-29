@@ -24,6 +24,12 @@ on:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-*'
   pull_request:
+  # main 一律經過 merge queue 合併（#109）：排進佇列的 PR 會以「合進 main 之後
+  # 的結果」跑一次這個 workflow，queue 等的是 `gate`。少了這個觸發，queue 等不
+  # 到任何 check，排進去的 PR 會卡到逾時。check_release_gates.py 會擋住它被
+  # 拿掉。
+  merge_group:
+    types: [checks_requested]
   # 沒有 `schedule`（#106，對齊 isaac#434）。Tier B 以前每晚跑一次，從
   # 2026-09-06 起每晚都紅、兩個多月沒有人處理（#104）：每晚跑的檢查沒有發揮
   # 作用。現在改成依變更範圍在 PR 上跑（`changes` job），push 到 main 和 tag
@@ -128,8 +134,9 @@ jobs:
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # pull_request 與 merge_group 各自只有一邊有值。
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: python3 script/ci/changed_scope.py | tee -a "${GITHUB_OUTPUT}"
 
   call-docker-build:
@@ -625,6 +632,8 @@ jobs:
       || (github.event_name == 'pull_request'
           && needs.changes.outputs.viewer == 'true'
           && github.event.pull_request.head.repo.full_name == github.repository)
+      || (github.event_name == 'merge_group'
+          && needs.changes.outputs.viewer == 'true')
       || (github.event_name == 'workflow_dispatch'
           && (inputs.run_tier_b || inputs.publish_image_tag != ''))
     runs-on: [self-hosted, gpu]
@@ -796,7 +805,8 @@ jobs:
   # 狀態（GitHub 對 path-filtered required check 建議的做法；isaac#434 的
   # `gate`）。`always()` 執行：success 與 skipped 算通過，failure 與 cancelled
   # 算失敗，`changes` 沒成功也算失敗（規則見 script/ci/gate_result.py）。
-  # owv 目前沒有設 required check；之後要設 branch protection 時就指定它。
+  # 它是 merge queue 唯一的 required check（#109，與 isaac 相同）：ruleset
+  # 只指定 `gate`，之後增減 job 不必改 ruleset。
   #
   # NOT A RELEASE GATE: nothing `needs` this job. call-release and
   # publish-image keep needing tier-b-visual-e2e directly, so this `always()`
