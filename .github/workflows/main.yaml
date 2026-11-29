@@ -154,7 +154,13 @@ jobs:
       # (FROM runtime) that boots the served dists in headless Chromium and
       # asserts the bundle dials the injected server/port (+ media). No GPU,
       # no Isaac, no self-hosted runner -- runs per-PR on the hosted builder.
-      extra_stages: e2e-test
+      #
+      # `example`（#116）：examples/embedded-site-demo 的展示站。它的 RUN 跑
+      # eslint、單元測試、vite build 與 sentinel 檢查，但不在這裡就沒有任何
+      # job build 它，展示站壞掉的變更可以全綠合併。ci_stage_coverage.bats
+      # 從這一行與 Dockerfile 推導每一個 stage 是否 build 得到，拿掉 example
+      # 會紅。
+      extra_stages: e2e-test,example
       # The Dockerfile's runtime-test stage bakes a strong default
       # RUNTIME_SMOKE_CMD (serve + curl 200 for BOTH /app/usd-viewer/dist
       # and /app/stream-only/dist), so passing it here is optional. We pass
