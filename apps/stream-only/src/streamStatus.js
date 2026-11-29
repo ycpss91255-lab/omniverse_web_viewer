@@ -145,6 +145,19 @@
 // gaveUp() is a claim like any other and passes the same media guard as every
 // verdict (#75): a picture that is playing outranks it, and stopping the
 // library then would take that picture away, so `abandon` is not called.
+//
+// Progress means ADVANCED, not "differs" (issue #113). The library nulls
+// `#remote-video.srcObject` at the start of every session-start attempt, and
+// the element's decoded-frame counter then reads 0 again. Every comparison
+// above used to be an inequality, so that reset counted as frame progress:
+// measured in a real browser during a stall against a dead host, the
+// `reconnecting` readout vanished ~0.5 s after the library's next attempt
+// emptied the element -- nothing on screen -- and came back five polls later,
+// when the stall was counted again from scratch (and its ceiling re-armed). A
+// counter that went back is media that went AWAY. So a reading below the
+// baseline only moves the baseline down to it, and what counts as a picture is
+// a reading above it -- which a new stream handed to the element produces one
+// frame later.
 
 // display:none toggle lives in index.html CSS (`#stream-status.hidden`).
 const HIDDEN_CLASS = 'hidden';
@@ -376,13 +389,14 @@ export function createStatusController(statusEl, videoEl, logger = console, opti
   // differs between its two callers is only WHICH reading they measure against.
   // No baseline (the element cannot report progress) or an unchanged reading is
   // not evidence, which is what keeps a stream that never delivers a frame
-  // exactly where it is.
+  // exactly where it is -- and nor is a reading BELOW it (#113): the counter
+  // went back because the element lost its media, not because a frame arrived.
   function framesMovedSince(baseline) {
     if (baseline === null) {
       return false;
     }
     const progress = readFrameProgress(videoEl);
-    return progress !== null && progress !== baseline;
+    return progress !== null && progress > baseline;
   }
 
   // Evidence allowed to reopen the terminal state (#73): progress past where it
@@ -402,9 +416,10 @@ export function createStatusController(statusEl, videoEl, logger = console, opti
   // accepted deliberately. A retry landing in the gap between two frames sees
   // nothing move and is let through -- the next sample withdraws what it wrote
   // (see sampleFrameProgress). And an element whose counter RESETS -- handed a
-  // new stream, or having its media torn out from under it -- reads as moved,
-  // which errs towards saying nothing; the very next sample re-baselines, so a
-  // genuinely dead element is back to arming its window one poll later.
+  // new stream, or having its media torn out from under it -- reads as NOT
+  // moving (#113), so a claim is let through over it; the next sample
+  // re-baselines, and a new stream that is really playing withdraws the claim
+  // one poll later through the same path.
   function framesAdvancingNow() {
     return framesMovedSince(lastProgress);
   }
@@ -586,16 +601,25 @@ export function createStatusController(statusEl, videoEl, logger = console, opti
       // already terminal -- so the only reading that means anything is one that
       // has moved. hide() re-checks it and un-latches on it; armWatchdog() then
       // re-baselines the ordinary stall watch on the stream that is now
-      // running. A picture that stays frozen just keeps the watch going.
-      if (progress !== terminalProgress) {
+      // running. A picture that stays frozen just keeps the watch going, and
+      // one whose counter went BACK (the element was emptied, #113) only moves
+      // the baseline: what reopens the latch is frames past that.
+      if (progress > terminalProgress) {
         hide();
         armWatchdog();
       } else {
+        terminalProgress = progress;
         scheduleSample();
       }
       return;
     }
-    if (progress !== lastProgress) {
+    if (progress < lastProgress) {
+      // The element lost its media (#113) -- the library empties it at every
+      // session-start attempt. Not a frame: the baseline moves down to the
+      // reset, and the sample counts as still, like any other without a frame.
+      lastProgress = progress;
+    }
+    if (progress > lastProgress) {
       lastProgress = progress;
       stillSamples = 0;
       // The picture moved, so whatever the readout says is out of date: a loss
