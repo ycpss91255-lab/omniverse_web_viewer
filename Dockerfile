@@ -639,6 +639,9 @@ COPY examples/ /examples/
 # and data location live in the rcfile, the single source for all three.
 COPY test/coverage-gate/owv_coverage.pth /usr/lib/python3/dist-packages/owv_coverage.pth
 COPY test/coverage-gate/python.coveragerc /coverage/python.coveragerc
+# Read by coverage_gate_wiring.bats, which locks the JS gate (the flags in
+# stream-core's `test` script) the way it locks the RUN below. Data only.
+COPY packages/stream-core/package.json /coverage/stream-core.package.json
 
 ARG USER
 USER "${USER}"
