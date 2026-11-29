@@ -220,9 +220,13 @@ RUN SUDO_FORCE_REMOVE=yes apt-get purge -y git sudo && \
            /usr/bin/npm /usr/bin/npx /usr/bin/corepack && \
     rm -rf /var/lib/apt/lists/*
 
+# The repo's BRINGUP, not the container ENTRYPOINT (#77): base's orchestrator
+# (installed by the next COPY, named by this stage's ENTRYPOINT) sources it.
 COPY --chmod=0755 "./${ENTRYPOINT_FILE}" "/entrypoint.sh"
-# Host-side log tee helper (base#328 / base#368). No-op when [logging]
-# local_path is unset; sourced unconditionally by script/entrypoint.sh.
+# base's runtime directory: the orchestrator (entrypoint.sh) plus the helpers
+# it sources -- logging.sh (host log tee, no-op until [logging] local_path is
+# set) and watchdog.sh (no-op until WATCHDOG_CHECK is set). The directory, not
+# a file list, so a subtree pull brings whatever base ships here.
 COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
 
 # Both app dists at the path the entrypoint serves: /app/<mode>/dist.
@@ -245,7 +249,7 @@ ENV VIEWER_UI_MODE="stream-only"
 
 WORKDIR "${HOME}/work"
 
-ENTRYPOINT ["/entrypoint.sh"]
+ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 # `exec serve`, not `serve`. Without it `sh` stays PID 1 and `serve` is its
 # child, so the SIGTERM Docker sends on stop goes to a shell that does not
 # forward it: MEASURED on the published 0.3.0 image, `docker top` shows
@@ -325,7 +329,7 @@ ENV SERVE_PORT="5173"
 # value the bats smoke suite observes as "the shipped default".
 ENV VIEWER_UI_MODE="stream-only"
 
-ENTRYPOINT ["/entrypoint.sh"]
+ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 CMD ["sh", "-c", "exec serve -s /app/${VIEWER_UI_MODE}/dist -l ${SERVE_PORT}"]
 
 ############################## runtime-test ##############################
@@ -387,8 +391,8 @@ ARG GROUP="${USER_GROUP}"
 ARG ENTRYPOINT_FILE="script/entrypoint.sh"
 
 COPY --chmod=0755 "./${ENTRYPOINT_FILE}" "/entrypoint.sh"
-# Same log tee helper as the runtime/devel stages: this stage builds from
-# devel-base, so those COPYs are not inherited and must be repeated.
+# Same orchestrator + helpers as the runtime/devel stages: this stage builds
+# from devel-base, so those COPYs are not inherited and must be repeated.
 COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
 
 USER "${USER}"
@@ -441,7 +445,7 @@ ENV EXAMPLE_PORT="8080"
 # stream-only would name a directory this stage does not build.
 ENV VIEWER_UI_MODE="usd-viewer"
 
-ENTRYPOINT ["/entrypoint.sh"]
+ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 CMD ["sh", "-c", "exec serve -s /app/${VIEWER_UI_MODE}/dist -l ${EXAMPLE_PORT}"]
 
 ############################## devel-test ##############################
