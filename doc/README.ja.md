@@ -2,9 +2,8 @@
 
 **[English](../README.md)** | **[繁體中文](README.zh-TW.md)** | **[简体中文](README.zh-CN.md)** | **[日本語](README.ja.md)**
 
-Omniverse Kit ストリーミングアプリケーション（Isaac Sim、USD Viewer など）向けの、汎用かつ Kit 非依存のブラウザベース WebRTC ビューアサイドカー。イメージは [`ycpss91255-lab/base`](https://github.com/ycpss91255-lab/base) 上に構築され、起動時に `VIEWER_UI_MODE` で次の 2 つの静的アプリのいずれかを選択して配信します:
+Omniverse Kit ストリーミングアプリケーション（Isaac Sim、USD Viewer など）向けの、汎用かつ Kit 非依存のブラウザベース WebRTC ビューアサイドカー。イメージは [`ycpss91255-lab/base`](https://github.com/ycpss91255-lab/base) 上に構築され、起動時に `VIEWER_UI_MODE` で次の 静的アプリを選択して配信します（owv#153 以降は `stream-only` のみ受け付け、上流の `usd-viewer` は削除されました）:
 
-- **`usd-viewer`** — NVIDIA の [`web-viewer-sample`](https://github.com/NVIDIA-Omniverse/web-viewer-sample) v1.5.2 を未改変でビルド。ランディング画面、フル USD Viewer UI、任意アプリのストリーミングを提供し、すべてインタラクティブに（クリックで）到達します。
 - **`stream-only`** — `stream-core` パッケージ上に構築した自前のフルスクリーン自動接続アプリ。クリック不要でストリームへ直行します。Isaac Sim および任意のヘッドレスストリーム利用者向け。
 
 イメージは静的ページを配信するだけで、ブラウザの JS が Kit アプリの WebRTC シグナリング/メディアポートに直接接続します。このコンテナに GPU は不要です。
@@ -41,7 +40,6 @@ just docker run -t runtime -d
 
 # 3. Open Chrome -> http://<host-ip>:5173
 #    stream-only (default): auto-connects into the full-screen stream, no click
-#    usd-viewer: click the landing screen to choose a view
 ```
 
 デフォルトのホスト IP やポートを変更するには、`setup.toml` を編集してください:
@@ -105,7 +103,7 @@ docker run --rm -d --name owv \
 | `SIGNALING_PORT` | `49100` | WebRTC シグナリングポート（Kit アプリの `--/app/livestream/port` と一致させる必要があります） |
 | `MEDIA_PORT` | null（ネゴシエーション） | WebRTC メディアポート — 未設定なら SDP でネゴシエーション、設定すると固定（D1、`stream-only` アプリのみ） |
 | `SERVE_PORT` | `5173` | 静的ファイルサーバーがリッスンするポート |
-| `VIEWER_UI_MODE` | `stream-only` | アプリセレクタ：`usd-viewer`（上流 sample、インタラクティブ）または `stream-only`（自前のフルスクリーン自動接続アプリ。Isaac Sim / ヘッドレス利用者向け） |
+| `VIEWER_UI_MODE` | `stream-only` | アプリセレクタ：`stream-only` のみ受け付けます（自前のフルスクリーン自動接続アプリ。Isaac Sim / ヘッドレス利用者向け）。それ以外の値（削除された上流 sample モードを含む、owv#153）はコンテナを exit 1 で終了させます |
 
 `VIEWER_UI_MODE` は entrypoint がどのアプリを配信するかを選択するもので、アセットには注入されません。`SIGNALING_SERVER`、`SIGNALING_PORT`、`MEDIA_PORT` は注入されるセンチネルです: ビルドはセンチネルを含む各チャンクを `*.js.tmpl` として保存し、entrypoint は起動のたびに `*.js.tmpl -> *.js` を再レンダリングします（冪等 — 再起動や値の変更は次回起動時に反映）。バリデーションがエスケープそのものです: 無効な値はコンテナを失敗させ（`exit 1`）、壊れた JS を焼き込みません。拒否されるのは: `A-Za-z0-9.-` 以外の文字を含む `SIGNALING_SERVER`、および `SIGNALING_PORT` / `MEDIA_PORT` / `SERVE_PORT` のいずれかが「先頭ゼロなしの 1..65535 の整数」でない場合です — したがって `80x`、`0`、`99999`、`049100` はすべて失敗します。先頭ゼロの規則は些末ではありません: ポートのセンチネルは引用符なしで置換されるため、`049100` は裸の `049100` トークンとしてレンダリングされ、strict mode では `SyntaxError` となり、コンテナは正常に起動したのにビューアは真っ黒になります。`SERVE_PORT` は設定されている場合のみ検査されます（`example` ステージは `EXAMPLE_PORT` で配信します）。また、素のポート番号でも `serve -l` のエンドポイントでも構いません — `SERVE_PORT=tcp://127.0.0.1:5173` はループバックのみにバインドし、これがビューアを全インターフェースで待ち受けさせない唯一の方法です。対応する形式はちょうど 2 つ、`<port>` と `tcp://<host>:<port>` です。`serve -l` はさらに 2 形式を挙げていますが、どちらもうっかりではなく明示的に拒否します: UNIX ドメインソケット（`unix:/path/to/socket.sock`）はこのコンテナの利用者から到達できず（ブラウザは URL を叩き、イメージ自身の serve スモークも 2 つの e2e ランナーも `http://127.0.0.1:<port>` を curl します）、Windows の名前付きパイプ（`pipe:\\.\pipe\Name`）は公開される linux/amd64 イメージには存在し得ないためです。メディアセンチネルは `stream-only` バンドル（その `streamTarget.json`）にのみ存在し、`usd-viewer` は server + port のみを持ち、メディアは SDP でネゴシエーションします。配信されるバンドルはそのレンダリング結果のみをターゲットとします: `?server=`/`?port=`/`?media=` のクエリ文字列は `npm run dev` 用の利便機能であり、ビルドされたバンドルでは無視されるため、リンク 1 本で稼働中のビューアを別のホストへ向け直すことはできません。
 
@@ -137,7 +135,6 @@ docker run --rm -d --name owv \
 
 ## トラブルシューティング
 
-- **画面が真っ白でエラーも出ない** — 通常は UI モードと Kit アプリの不一致です。`usd-viewer` モードは kit-app-template の USD Viewer でのみ動作します。Isaac Sim や他の Kit アプリに対しては準備完了ポーリングが完了せず、何も描画されず、エラーも表示されません。`stream-only` に切り替えてください（`VIEWER_UI_MODE=stream-only`、または `host.yaml` の `viewer.ui_mode`）。
 - **接続拒否 / ストリームが表示されない** — `SIGNALING_SERVER` / `SIGNALING_PORT` が動作中の Kit アプリを指していること、およびその Kit アプリで NVCF ライブストリームが有効になっていることを確認してください。リモートブラウザの場合は `host.yaml` で `network.public_ip` を設定してください。`stream-only` では、接続を試みている間は `connecting to <server>:<port>...` と表示されます — 最初のフレームが描画されるまで判断材料がないため、ストリームが成立したとは決して主張しません。約 20 秒経っても映像が届かない場合は `no video from the source -- it never started. Check that it is running, then reload.` に変わります。プロデューサが後から起動した場合、実際のフレームが届いた時点でこのメッセージは自動的に消えます。ビューアはバックグラウンドでセッション開始のリトライを続けており、描画されたフレームはビューア自身が先に下した判断より優先されるためで、このケースで再読み込みは不要です。またフレームが届き続けている間、これらのリトライは沈黙します。再生中の映像はリトライの主張より優先されるため、正常に動作しているストリームの上に読み出しが描き直されることはありません。
 - **セッション中に映像が固まり、`stream stopped -- waiting for frames to resume...` または `stream ended -- the source is gone` と表示される**（`stream-only` のみ） — ストリーム開始後に Kit のプロデューサが消えました。ビューアはストリーミングライブラリからの通知で気づきますが、ライブラリが何も知らせない場合は映像そのものから判断します（約 5 秒間、新しいフレームが来なければ十分です）。前者は映像が戻るかどうかをビューアが待っている状態です。自動で再接続は行われないため、約 15 秒以内に新しいフレームが描画されなければ後者の終了メッセージに切り替わります。Kit アプリの復旧後にページを再読み込みするのが新しいストリームを得る通常の方法ですが、フレームが実際に再び届き始めた場合は、正常に再生されている映像の上に残り続けることなく、このメッセージも自動的に消えます。ストリーミングホスト上の Kit プロセスを確認してください。
 - **コンテナが起動直後に終了する** — エントリポイントはレンダリング前に設定を検証し、無効な値はエラーメッセージとともに拒否され、壊れたビューアは起動しません。拒否されるのは: `SIGNALING_PORT` / `MEDIA_PORT` が「先頭ゼロなしの 1..65535 の整数」でない場合 — `80x`、`0`、`99999`、`049100` はすべて失敗します。`SERVE_PORT` はその整数か、ポート部分が同じ規則を満たす `tcp://<host>:<port>` エンドポイントのどちらかでなければ拒否されます（`serve -l` の残り 2 形式 `unix:` / `pipe:` は理由付きで明示的に拒否します）。ほかに、不明な `VIEWER_UI_MODE`、または不正な文字を含む `SIGNALING_SERVER`（`host.yaml` の値末尾に紛れ込んだインライン `#` コメントを含む）、存在するが読み取れない `host.yaml`、あるいは `public_ip` を読み取り対象のセクション（`network:`）の外に書いた `host.yaml`。最後のケースは黙って無視せず拒否します — 無視すれば env / デフォルトのまま起動し、誰も選んでいないアドレスへ接続することになるからです。位置を誤った `ui_mode:` はコンテナを終了させ**ません**: 標準エラー出力に報告され、ビューアは実際に有効なモードで起動します。表示された環境変数 / `host.yaml` の値を修正してください。

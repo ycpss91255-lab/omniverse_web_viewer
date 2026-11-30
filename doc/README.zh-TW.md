@@ -2,9 +2,8 @@
 
 **[English](../README.md)** | **[繁體中文](README.zh-TW.md)** | **[简体中文](README.zh-CN.md)** | **[日本語](README.ja.md)**
 
-通用、與 Kit 解耦的瀏覽器 WebRTC 檢視器 sidecar，用於 Omniverse Kit 串流應用程式（Isaac Sim、USD Viewer 等）。映像檔建置於 [`ycpss91255-lab/base`](https://github.com/ycpss91255-lab/base) 之上，啟動時依 `VIEWER_UI_MODE` 選擇下列兩個靜態應用程式之一來提供服務：
+通用、與 Kit 解耦的瀏覽器 WebRTC 檢視器 sidecar，用於 Omniverse Kit 串流應用程式（Isaac Sim、USD Viewer 等）。映像檔建置於 [`ycpss91255-lab/base`](https://github.com/ycpss91255-lab/base) 之上，啟動時依 `VIEWER_UI_MODE` 選擇要提供的靜態應用程式（自 owv#153 起僅接受 `stream-only`，上游 `usd-viewer` 已移除）來提供服務：
 
-- **`usd-viewer`** — NVIDIA 的 [`web-viewer-sample`](https://github.com/NVIDIA-Omniverse/web-viewer-sample) v1.5.2，未經修改建置。提供著陸畫面、完整 USD Viewer UI 以及任意應用程式串流，全部以互動方式（點擊）進入。
 - **`stream-only`** — 我們自家的全螢幕自動連線應用程式，建構於 `stream-core` 套件之上。直接進入串流、無需點擊；專為 Isaac Sim 與任何無頭串流消費端設計。
 
 映像檔僅提供靜態頁面；瀏覽器 JS 直接連線至 Kit 應用程式的 WebRTC 信令/媒體埠。此容器不需要 GPU。
@@ -41,7 +40,6 @@ just docker run -t runtime -d
 
 # 3. Open Chrome -> http://<host-ip>:5173
 #    stream-only (default): auto-connects into the full-screen stream, no click
-#    usd-viewer: click the landing screen to choose a view
 ```
 
 若要覆寫預設的主機 IP 或連接埠，請編輯 `setup.toml`：
@@ -104,7 +102,7 @@ docker run --rm -d --name owv \
 | `SIGNALING_PORT` | `49100` | WebRTC 信令埠（必須與 Kit 應用程式的 `--/app/livestream/port` 一致） |
 | `MEDIA_PORT` | null（協商） | WebRTC 媒體埠 — 未設定則透過 SDP 協商，設定則固定（D1，僅 `stream-only` 應用程式適用） |
 | `SERVE_PORT` | `5173` | 靜態檔案伺服器監聽的連接埠 |
-| `VIEWER_UI_MODE` | `stream-only` | 應用程式選擇器：`usd-viewer`（上游 sample，互動式）或 `stream-only`（我們自家的全螢幕自動連線應用程式，給 Isaac Sim / 無頭消費端） |
+| `VIEWER_UI_MODE` | `stream-only` | 應用程式選擇器：僅接受 `stream-only`（我們自家的全螢幕自動連線應用程式，給 Isaac Sim / 無頭消費端）。其他值（含已移除的上游 sample 模式，owv#153）會讓容器以 exit 1 結束 |
 
 `VIEWER_UI_MODE` 選擇 entrypoint 提供哪個應用程式，它不會被注入到資源中。`SIGNALING_SERVER`、`SIGNALING_PORT` 與 `MEDIA_PORT` 是被注入的 sentinel：建置會將每個帶有 sentinel 的 chunk 保存為 `*.js.tmpl`，entrypoint 在每次啟動時重新渲染 `*.js.tmpl -> *.js`（具冪等性 — 重啟或數值變更會在下次啟動被採用）。驗證即是逸出處理：無效值會讓容器失敗（`exit 1`），而非烤進壞掉的 JS。會被拒絕的有：`SIGNALING_SERVER` 含 `A-Za-z0-9.-` 以外的字元；`SIGNALING_PORT`、`MEDIA_PORT`、`SERVE_PORT` 任一不是「1..65535 且不帶前導零」的整數 — 因此 `80x`、`0`、`99999`、`049100` 都會失敗。前導零這條不是龜毛：埠的 sentinel 是不帶引號代入的，`049100` 會渲染成裸的 `049100` token，在 strict mode 是 `SyntaxError`，容器啟動正常但檢視器一片黑。`SERVE_PORT` 只在有設定時檢查（`example` stage 用的是 `EXAMPLE_PORT`），且可以是單純的埠號或 `serve -l` 的 endpoint — `SERVE_PORT=tcp://127.0.0.1:5173` 只綁 loopback，這是唯一能讓檢視器不監聽所有介面的方式。支援的形式正好兩種：`<port>` 與 `tcp://<host>:<port>`。`serve -l` 另外還列了兩種，兩種都是「指名拒絕」而非漏掉：UNIX domain socket（`unix:/path/to/socket.sock`）沒有任何本容器的消費方定址得到（瀏覽器打的是 URL，映像自身的 serve 冒煙與兩個 e2e runner 都是 curl `http://127.0.0.1:<port>`），而 Windows 具名管道（`pipe:\\.\pipe\Name`）在發布的 linux/amd64 映像裡根本不可能存在。媒體 sentinel 僅存在於 `stream-only` bundle（其 `streamTarget.json`）；`usd-viewer` 僅帶 server + port，並透過 SDP 協商媒體。已提供服務的 bundle 只以該次渲染為目標來源：`?server=`/`?port=`/`?media=` query string 僅是 `npm run dev` 的便利功能，build 出來的 bundle 會忽略它，因此無法用一條連結把執行中的 viewer 指向別的主機。
 
@@ -136,7 +134,6 @@ docker run --rm -d --name owv \
 
 ## 疑難排解
 
-- **畫面空白、無錯誤訊息** — 通常是 UI 模式與 Kit 應用程式不匹配。`usd-viewer` 模式僅適用於 kit-app-template 的 USD Viewer；對 Isaac Sim 或其他 Kit 應用程式而言，就緒輪詢永遠不會完成，畫面不會渲染任何內容，也不會顯示錯誤。請切換為 `stream-only`（`VIEWER_UI_MODE=stream-only`，或 `host.yaml` 中的 `viewer.ui_mode`）。
 - **連線被拒 / 串流始終未出現** — 檢查 `SIGNALING_SERVER` / `SIGNALING_PORT` 是否指向正在執行的 Kit 應用程式，且該 Kit 應用程式已啟用 NVCF livestream。若是遠端瀏覽器，請在 `host.yaml` 中設定 `network.public_ip`。在 `stream-only` 模式下，檢視器嘗試連線期間顯示 `connecting to <server>:<port>...` — 它不會宣稱串流已經成功，因為在第一個影格渲染出來之前根本無從得知；若約 20 秒後仍沒有畫面，訊息會變成 `no video from the source -- it never started. Check that it is running, then reload.`。若生產端稍後才啟動，只要真正的影格開始送達，該訊息就會自行消失：檢視器在背景仍持續重試 session 啟動，而已渲染的影格優先於檢視器自己稍早下的判斷 — 這種情況不需要重新整理。而且只要影格持續送達，這些背景重試就會保持安靜：正在播放的畫面優先於重試所宣稱的任何事，讀出區不會被重新畫到一個正常運作的串流之上。
 - **串流中途畫面凍結，並顯示 `stream stopped -- waiting for frames to resume...` 或 `stream ended -- the source is gone`**（僅 `stream-only`） — 串流開始後 Kit 生產端消失了。檢視器會從串流函式庫得知，若函式庫沒有任何通知，也會直接從畫面本身判斷：約 5 秒沒有新影格就足以判定。前者表示檢視器正在等待畫面是否回來；系統不會自動替你重新連線，若約 15 秒內沒有新影格，會升級為後者的終止訊息。待 Kit 應用程式恢復後重新整理頁面，通常才是取得新串流的方式；但只要影格真的重新開始送達，該訊息就會自行消失，而不會壓在正常播放的畫面上。請檢查串流主機上的 Kit 程序。
 - **容器啟動後立即結束** — entrypoint 在渲染前會驗證設定，無效值會被拒絕並印出錯誤訊息，而非啟動一個壞掉的檢視器。會被拒絕的有：`SIGNALING_PORT`、`MEDIA_PORT` 不是「1..65535 且不帶前導零」的整數 — `80x`、`0`、`99999`、`049100` 都會失敗；`SERVE_PORT` 既不是這樣的整數、也不是埠部分同樣合規的 `tcp://<host>:<port>` endpoint（`serve -l` 其餘兩種形式 `unix:` / `pipe:` 會被指名拒絕）；未知的 `VIEWER_UI_MODE`；或含非法字元的 `SIGNALING_SERVER`（包含 `host.yaml` 值尾端誤帶的行內 `#` 註解）；存在但讀不到的 `host.yaml`；以及把 `public_ip` 寫在讀取範圍（`network:` section）之外的 `host.yaml` — 最後這種會被拒絕而非忽略，因為忽略就等於退回 env / 預設值啟動，去連一個沒人選過的位址。位置寫錯的 `ui_mode:` **不會**讓容器退出：它會在 stderr 被回報，檢視器則以實際生效的模式啟動。請依錯誤訊息修正對應的環境變數 / `host.yaml` 值。
