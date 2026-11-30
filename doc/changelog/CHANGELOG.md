@@ -4,6 +4,7 @@
 
 ### Breaking
 
+- `VIEWER_UI_MODE` 與 host.yaml `viewer.ui_mode` 的 serve 層選擇器移除，entrypoint 固定 render 並 serve `/app/stream-only/dist`（owv#154，Refs #37）。殘留的 `VIEWER_UI_MODE`（任何值，含 `usd-viewer` 與亂值）或 `viewer.ui_mode` 現在被靜默忽略、容器照常啟動，不再像 owv#153 那樣 exit 1；isaac 或舊 `.env` 還帶著它不會壞。刪掉只測選擇器機制的 bats 案例（預設值、`usd-viewer` 拒絕、優先序、flat-key 警告、export、invalid），新增 `legacy_ui_mode_ignored.bats` 驗證殘留設定被忽略。
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added

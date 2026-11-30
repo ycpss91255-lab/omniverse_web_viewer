@@ -48,7 +48,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
-| `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 `VIEWER_UI_MODE` 選擇；不 serve、不開瀏覽器，所以不是第 3 層 |
+| `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
 | `readme_operator_claims.bats` | 2 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現 |
 | `release_gate_workflow.bats` | 2 `integration` | `check_release_gates.py` 讀真的 `.github/workflows/main.yaml`，並對它的變體斷言；checker 與 workflow 兩個自家產物一起用真的。workflow 本身不被執行 |
 | base 提供的 specs（`.base/dist/test/bats/smoke/{shared,devel-test}/`：`entrypoint.bats`、`reproducibility.bats`、`display_env.bats`、`script_help.bats`） | 依 base 的分類 | base 擁有，與 owv 的 specs 在同一次 `bats /smoke_test/` 執行；層級由 base 的對照決定（base ADR-18 只採四層，見 software_factory#59 第 7 點），owv 不另行歸類 |
@@ -103,9 +103,9 @@ org 統一介面 `test --changed` / `test --all` / `test --level <unit|integrati
 
 <!-- generated: catalogue sections -->
 
-## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (58)
+## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (38)
 
-Two-app config-injection model (S5): the build preserves sentinel-bearing chunks as `*.js.tmpl` per app dir (`/app/usd-viewer/dist`, `/app/stream-only/dist`); the entrypoint resolves `VIEWER_UI_MODE` (app selector), validates every value, and re-renders ONLY the active app's templates on every boot with 3 seds (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
+Two-app config-injection model (S5): the build preserves sentinel-bearing chunks as `*.js.tmpl` per app dir (`/app/usd-viewer/dist`, `/app/stream-only/dist`); the entrypoint validates every value and re-renders the stream-only app's templates on every boot with 3 seds (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
 
 | Test | Description |
 |------|-------------|
@@ -114,43 +114,27 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `SIGNALING_SERVER env defaults to 127.0.0.1` | Runtime env default |
 | `SIGNALING_PORT env defaults to 49100` | Runtime env default |
 | `SERVE_PORT env defaults to 5173` | Runtime env default |
-| `VIEWER_UI_MODE env defaults to stream-only` | App-selector default (D7) |
 | `both app dist dirs exist (devel has both modes)` | `/app/usd-viewer/dist` + `/app/stream-only/dist` both present |
 | `usd-viewer build preserves server/port templates, no media sentinel` | Per-app sentinel shape: usd-viewer carries server/port ONLY |
 | `stream-only bundle ships the ov-web-rtc chunk, not the renamed 5.x one` | The shipped bundle carries the 6.x library chunk and not the renamed 5.x one -- manifests are declarations, this is the artifact (#98) |
 | `stream-only build preserves all three sentinels in templates` | stream-only carries server/port/media (from `streamTarget.json`) |
 | `default mode (stream-only) renders defaults + clears sentinels` | Render path: sentinels gone from `*.js`, kept in `*.js.tmpl` |
 | `default mode renders ONLY the stream-only dir, not usd-viewer` | Mode isolation -- inactive app untouched |
-| `VIEWER_UI_MODE=usd-viewer is rejected as removed (owv#153)` | removed ui_mode is rejected with a readable message (env path) |
-| `viewer.ui_mode: usd-viewer in host.yaml is rejected as removed (owv#153)` | removed ui_mode is rejected with the same message when host.yaml supplies it (quoted, and bare with a trailing comment) |
-| `VIEWER_UI_MODE=stream-only renders the stream-only dir` | App selector switches the render target |
 | `stream-only unset MEDIA_PORT renders literal null (negotiate, D1)` | Media default = null = SDP negotiation |
 | `stream-only MEDIA_PORT=47998 pins the media port` | Media knob pinned when set (D1) |
 | `re-render is idempotent with changed values (de-one-shot, #17)` | Second render wins, first value gone |
 | `host.yaml public_ip takes precedence over env` | `host.yaml` > env > default |
 | `host.yaml inline comment is stripped from the value` | `yaml_value` comment handling (#104-class) |
 | `host.yaml public_ip in a FOREIGN section does not win` | `/etc/host.yaml` is shared with other containers by design (isaac#65); an unscoped lookup let a foreign section's `public_ip` silently repoint the viewer, exit 0 and HTTP 200 |
-| `host.yaml ui_mode in a FOREIGN section is ignored, not enum-checked` | The same unscoped lookup made a foreign `ui_mode` fail our enum and refuse to boot |
 | `a FLAT host.yaml key is refused, not silently ignored` | Scoping the lookup to `network:` / `viewer:` stopped matching column 0, so a flat `public_ip:` went from working to being ignored -- exit 0, HTTP 200, dialling the env default instead of the address in the file. Refused with the section named, not guessed at (exit 1) |
 | `a top-level key does not refuse when the section supplies the value` | The refusal must not fire on a properly configured file: `/etc/host.yaml` is SHARED (isaac#65), so a stray top-level key someone else's container reads is ordinary, and our own section still wins |
-| `a top-level ui_mode does not block a viewer the env configures` | Only the `public_ip` half of the case above was covered, and the `ui_mode` half was where the refusal over-fired: a missing `viewer:` section is the NORMAL documented state (the mode usually comes from env), so the refusal precondition was met on ordinary correct files and the container would not boot over a key another container owns |
-| `a top-level ui_mode is named when nothing else supplies a mode` | The genuine case -- an operator who meant that key for us -- is still TOLD, on stderr, naming the mode actually in effect; it is not enforced, because the built-in default is itself a supported configuration and refusing would block a valid boot too |
-| `a top-level ui_mode is not reported when the viewer section supplies it` | The note must not become background noise on a correctly written file |
-| `a present-but-incomplete section is described as present, not missing` | Both flat-key messages said "but no `<section>:` section supplying it", which is false when the section exists and simply lacks the key (`viewer:` / `theme: "dark"` / `ui_mode: "x"`). An operator reading "no `viewer:` section" against a file whose first line is `viewer:` learns the message is guesswork; the two cases also want different fixes |
 | `the refusal describes a present-but-incomplete section correctly` | `refuse_flat_key` shares the phrasing and predates the warning, so it is corrected in the same change rather than left as the odd one out |
 | `a genuinely absent section is still described as absent` | The fix must not have swapped one wrong sentence for another |
-| `an empty key inside the section is not reported as a missing key` | `flat_key_reason()` had two branches -- section present, section absent -- for four states. A section that DOES carry our key with an EMPTY value takes the flat-key path (the scoped lookup returns nothing) and was then told the section "does not supply `ui_mode`" about a `ui_mode:` sitting plainly inside it, and told to indent a key that is already indented. Both halves are provably false about the file in front of the operator; the remedy now names the empty key and asks for a value |
 | `the refusal names an empty key rather than a missing one` | The same shape on the `public_ip` side reaches the `exit 1` REFUSAL, where the stated reason is the only thing the operator has. It stays a refusal -- an empty `public_ip:` plus a column-0 one is still a file that would otherwise dial an address nobody chose -- but with the true reason, and nothing is rendered from the column-0 key |
-| `a section key that is really a scalar is not called a section` | `viewer: "not-a-section"` is a top-level SCALAR, but the presence probe only matched `^viewer:` and so reported it as a section that exists -- and the remedy that follows ("indent it under `viewer:`") produces invalid YAML, a mapping key indented under a scalar value. An operator who does what the message says ends up with a file worse than the one they had |
-| `a flat_ui_mode_supplier in the environment invents no host.yaml note` | The supplier variable was never initialised and was read as `${flat_ui_mode_supplier:-}` in a script that is the container ENTRYPOINT, so `docker run -e flat_ui_mode_supplier=...` with NO `/etc/host.yaml` mounted printed a fabricated diagnostic about a file that does not exist, with operator text spliced into the boot log. Behaviour was unaffected -- not a bypass, but a log saying something untrue |
-| `an inherited flat_ui_mode_supplier reaches the exec'd command intact` | Initialising the variable stopped the fabricated note, but under the OBVIOUS name. A bare assignment does not create a fresh shell-local: an inherited variable keeps its export attribute, so `docker run -e flat_ui_mode_supplier=x` handed the CMD an EMPTIED variable it had set itself. The entrypoint is the last thing between compose and the workload and must not quietly rewrite the environment it passes on, so the name it works with is now the internal `_flat_ui_mode_supplier` |
-| `the flat-ui_mode warning does not rewrite the operator's variable` | The same on the path that actually USES the supplier, which is where an assignment to the obvious name would certainly have fired: the warning is still emitted, still names the real supplier, and the operator's variable reaches the `exec`'d command untouched |
 | `an unreadable host.yaml fails the container, not falls back` | awk's failure was swallowed, so a mode-000 / wrong-owner file booted silently on env/defaults and dialled an address nobody chose (exit 1) |
-| `entrypoint exports the resolved VIEWER_UI_MODE for the CMD` | Export-before-exec so the CMD serves the resolved dir |
 | `non-numeric SIGNALING_PORT is rejected` | Validation (exit 1) |
 | `SIGNALING_PORT with a leading zero is rejected` | `049100` renders as the bare token `049100`, a strict-mode SyntaxError -> black page from a container that started fine (exit 1) |
 | `out-of-range SIGNALING_PORT is rejected` | 1..65535, same rule MEDIA_PORT always had (exit 1) |
-| `invalid VIEWER_UI_MODE is rejected` | Enum validation (exit 1) |
 | `non-numeric MEDIA_PORT is rejected` | Optional-knob validation (exit 1) |
 | `out-of-range MEDIA_PORT is rejected` | 1..65535 (exit 1) |
 | `MEDIA_PORT with a leading zero is rejected` | Same bare-token substitution, same SyntaxError (exit 1) |
@@ -159,14 +143,18 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `a malformed tcp:// serve endpoint is rejected` | Host with no port, and a host with a bad port, both fail fast (exit 1) |
 | `a unix:/pipe: serve endpoint is refused by name` | `serve --help` documents four endpoint forms; only the two NETWORK ones are supported. A UNIX socket is unreachable by the browser and by every HTTP gate here, a Windows named pipe cannot exist in the published linux/amd64 image, and the message says that instead of reporting a bad integer (exit 1) |
 | `SIGNALING_SERVER with shell/sed metacharacters is rejected` | Validation IS the escaping (security) |
-| `a flow mapping is not called a scalar` | `viewer: {ui_mode: "stream-only"}` is a real mapping written on one line. Deciding "scalar" from "there is text after the colon" reported it as a section set to a value, which is provably false about the file on the operator's screen -- the exact class of diagnostic these helpers exist to end. It now gets its own true reason and its own true remedy |
-| `an anchored section header is not called a scalar` | `viewer: &anchor` with an indented body: a YAML ANCHOR is a node property, not the value, and the section below it is an ordinary block mapping |
-| `a tagged section header is not called a scalar` | `viewer: !!map` with an indented body: same, for a TAG |
-| `an aliased section header is not called a scalar` | The anchor's direct companion, missed by the round that added anchor handling. `viewer: *v` is an ALIAS: every parser resolves it to the anchored node, so the file is valid and `viewer:` really does supply a mapping. "Set to a value rather than opening a section" is provably false about it, and the remedy that follows describes work already done. What is true is that this line-based reader does not FOLLOW the reference |
 | `env: every CMD that serves the bundle execs it (PID 1 gets SIGTERM)` | MEASURED on the published `0.3.0` image: `docker top` shows `sh -c serve ...` as PID 1, `docker kill -s TERM` leaves the container running, and `docker stop` takes 10.2 s ending in SIGKILL. With `exec` the same image stops in 0.24 s, exit 0. Asserts the MECHANISM in `/lint/Dockerfile` (counted both ways, so a fourth CMD without `exec` is red) because the behaviour needs a container lifecycle and nothing in this repo runs one -- bats runs inside an image, `runtime-test` smoke-tests at build time |
 | `env: every ENTRYPOINT is base's orchestrator, not the bringup` | The entry point is base's orchestrator in all three booting stages, so base's logging / watchdog / exec plumbing updates with the subtree instead of being frozen in a repo-owned copy (#77) |
 | `env: base's upgrade detectors find no entrypoint or bringup residue` | The bringup is SOURCED by the orchestrator, so an `exec` in it pre-empts the watchdog and a base helper source in it runs that helper twice; base's own upgrade detectors (entrypoint_orchestrator / bringup_residue) must find nothing to warn about (#77) |
 | `env: the entry point replaces itself with the CMD (same PID)` | The entry point exec's the CMD (same PID), so `docker stop`'s SIGTERM reaches the workload instead of stopping at a forking parent |
+## test/bats/smoke/devel-test/legacy_ui_mode_ignored.bats (1)
+
+owv#154 移除 serve 層 app 選擇器後，殘留的 `VIEWER_UI_MODE` 與 host.yaml `viewer.ui_mode` 被靜默忽略。
+
+| Test | Description |
+|------|-------------|
+| `legacy VIEWER_UI_MODE and host.yaml viewer.ui_mode are ignored (owv#154)` | 真的 entrypoint 在 env 帶 `stream-only` / `usd-viewer` / 亂值 / 空值，以及 host.yaml 的 `viewer.ui_mode` 寫成引號值、裸值加行尾註解、亂值時，都以 exit 0 結束，且 stream-only dist 的 `*.js` 仍被 render 成測試給的 `SIGNALING_SERVER`；以前 `usd-viewer` 與亂值會 exit 1 |
+
 ## test/bats/smoke/devel-test/example_demo.bats (8)
 
 | Test | Description |

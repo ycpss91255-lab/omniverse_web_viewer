@@ -416,41 +416,12 @@ if [ -f /etc/host.yaml ]; then
   else
     refuse_flat_key public_ip network /etc/host.yaml
   fi
-
-  yaml_ui_mode="$(yaml_value viewer ui_mode /etc/host.yaml)"
-  if [ -n "${yaml_ui_mode}" ]; then
-    VIEWER_UI_MODE="${yaml_ui_mode}"
-  elif yaml_top_level_key ui_mode /etc/host.yaml; then
-    # Deferred to after the default is applied below, so the warning can name
-    # the mode ACTUALLY in effect without duplicating the default literal. The
-    # supplier is decided here, while VIEWER_UI_MODE still holds only what the
-    # environment gave us: non-empty means an operator (or the image ENV) chose
-    # a mode for THIS container, empty means nothing did and the built-in
-    # default is about to. That difference does not change whether we boot --
-    # the built-in default is itself a supported configuration, per the
-    # back-compat note above -- it changes what the operator is told, which is
-    # where it is actually useful.
-    if [ -n "${VIEWER_UI_MODE:-}" ]; then
-      _flat_ui_mode_supplier="the VIEWER_UI_MODE env"
-    else
-      _flat_ui_mode_supplier="the built-in default; nothing else supplied one"
-    fi
-  fi
 fi
 
 # Resolve final values (built-in defaults). MEDIA_PORT has NO default:
 # unset = the library negotiates media via SDP (D1 back-compat).
 SIGNALING_SERVER="${SIGNALING_SERVER:-127.0.0.1}"
 SIGNALING_PORT="${SIGNALING_PORT:-49100}"
-VIEWER_UI_MODE="${VIEWER_UI_MODE:-stream-only}"
-
-# The deferred half of the flat-ui_mode note above: emitted here so it can name
-# the resolved mode. Fires only when /etc/host.yaml carried a column-0
-# `ui_mode:` AND our own `viewer:` section supplied nothing.
-if [ -n "${_flat_ui_mode_supplier}" ]; then
-  warn_flat_key ui_mode viewer /etc/host.yaml \
-    "${VIEWER_UI_MODE}" "${_flat_ui_mode_supplier}"
-fi
 
 # Validate before substituting. Each value lands in a browser-executed
 # JS bundle via sed, so a bad value must fail the container fast rather
@@ -487,22 +458,6 @@ reject_bad_port() {
 }
 
 reject_bad_port "signaling port" "${SIGNALING_PORT}"
-case "${VIEWER_UI_MODE}" in
-  stream-only) ;;
-  usd-viewer)
-    echo "entrypoint: ui_mode 'usd-viewer' has been removed" \
-         "(upstream web-viewer-sample is archived, owv#153);" \
-         "the only supported value is 'stream-only'." \
-         "Unset VIEWER_UI_MODE / viewer.ui_mode in /etc/host.yaml," \
-         "or set it to stream-only." >&2
-    exit 1
-    ;;
-  *)
-    echo "entrypoint: invalid ui_mode '${VIEWER_UI_MODE}'" \
-         "(expected stream-only)" >&2
-    exit 1
-    ;;
-esac
 # MEDIA_PORT is OPTIONAL (D1): unset -> rendered as the literal `null`
 # (the stream-only app omits mediaPort and the library SDP-negotiates).
 # When set it must be an integer 1..65535, same rule as the signaling port --
@@ -576,10 +531,9 @@ if [ -n "${SERVE_PORT:-}" ]; then
   esac
 fi
 
-# VIEWER_UI_MODE selects which app dist to render + serve (D7); the CMD
-# reads the same resolved value via ${VIEWER_UI_MODE}, so export it.
-export VIEWER_UI_MODE
-assets_dir="/app/${VIEWER_UI_MODE}/dist/assets"
+# owv#154: stream-only is the only app; the serve-layer selector is gone.
+# A leftover VIEWER_UI_MODE / viewer.ui_mode is ignored, never read.
+assets_dir="/app/stream-only/dist/assets"
 
 # Render every pristine template -> served *.js for the ACTIVE app only.
 # nullglob so a missing template set yields an empty array (caught below)
@@ -588,7 +542,7 @@ shopt -s nullglob
 templates=("${assets_dir}"/*.js.tmpl)
 if [ "${#templates[@]}" -eq 0 ]; then
   echo "entrypoint: no ${assets_dir}/*.js.tmpl found;" \
-       "cannot render stream config for ui_mode '${VIEWER_UI_MODE}'" >&2
+       "cannot render stream config for stream-only" >&2
   exit 1
 fi
 for tmpl in "${templates[@]}"; do
