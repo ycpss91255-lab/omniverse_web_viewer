@@ -62,7 +62,7 @@ _mutate_stage() {
 @test "the shipped runtime CMD serves the default app with no override" {
   run "${SMOKE}" "${DOCKERFILE}"
   assert_success
-  assert_output --partial "serves /app/${VIEWER_UI_MODE}/dist"
+  assert_output --partial "serves /app/stream-only/dist"
 }
 
 # why: Second spelling of a valid deployment: the operator selects another
@@ -70,7 +70,18 @@ _mutate_stage() {
 # `env_N = KEY=VALUE` turns into. The same CMD must follow it (owv#153:
 # stream-only is the only app, so only the port can vary).
 @test "the shipped runtime CMD follows an operator-selected port" {
-  VIEWER_UI_MODE=stream-only SERVE_PORT=5191 run "${SMOKE}" "${DOCKERFILE}"
+  SERVE_PORT=5191 run "${SMOKE}" "${DOCKERFILE}"
+  assert_success
+  assert_output --partial "serves /app/stream-only/dist"
+}
+
+# why: owv#154 removed the VIEWER_UI_MODE selector: stream-only is the only
+# app, so the start command and its smoke must not depend on that variable.
+# With it unset, the shipped runtime CMD must still serve stream-only's
+# index.html on `SERVE_PORT`; a CMD that still expands `${VIEWER_UI_MODE}`
+# would serve `/app//dist` and never answer 200.
+@test "the shipped runtime CMD serves stream-only with VIEWER_UI_MODE unset" {
+  run env -u VIEWER_UI_MODE "${SMOKE}" "${DOCKERFILE}"
   assert_success
   assert_output --partial "serves /app/stream-only/dist"
 }
@@ -97,16 +108,6 @@ _mutate_stage() {
   # an early exit or a wrong page.
   assert_output --partial "nothing answered 200 on http://127.0.0.1:${SERVE_PORT}/"
   refute_output --partial "exited (status"
-}
-
-# why: A CMD that serves a fixed app ignores `VIEWER_UI_MODE`. Port and
-# status are fine, so only comparing the served page with the selected
-# app's index.html catches it.
-@test "a runtime CMD that ignores VIEWER_UI_MODE fails" {
-  _mutate_stage runtime 's|/app/\$\{VIEWER_UI_MODE\}/dist|/app/usd-viewer/dist|'
-  VIEWER_UI_MODE=stream-only run "${SMOKE}" "${MUTANT}"
-  assert_failure 1
-  assert_output --partial "not /app/stream-only/dist/index.html"
 }
 
 # why: The ENTRYPOINT is half of the start command; a broken one must fail
@@ -146,7 +147,7 @@ _mutate_stage() {
 # why: Shell-form CMD is wrapped by Docker in `/bin/sh -c`; rather than
 # re-implement that, the smoke refuses anything but one-line exec form.
 @test "a shell-form runtime CMD is refused rather than guessed at" {
-  _mutate_stage runtime 's|^CMD \[.*\]$|CMD exec serve -s /app/${VIEWER_UI_MODE}/dist -l ${SERVE_PORT}|'
+  _mutate_stage runtime 's|^CMD \[.*\]$|CMD exec serve -s /app/stream-only/dist -l ${SERVE_PORT}|'
   run "${SMOKE}" "${MUTANT}"
   assert_failure 2
 }
@@ -155,7 +156,7 @@ _mutate_stage() {
 # already on `SERVE_PORT` would answer 200 for a CMD that is broken. The
 # smoke must refuse to start rather than report that server's answer.
 @test "a SERVE_PORT that is already answering is refused, not passed" {
-  serve -s "/app/${VIEWER_UI_MODE}/dist" -l 5193 >/dev/null 2>&1 &
+  serve -s "/app/stream-only/dist" -l 5193 >/dev/null 2>&1 &
   BLOCKER_PID="$!"
   local _
   for _ in $(seq 1 40); do

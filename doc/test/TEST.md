@@ -332,7 +332,7 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 
 ## test/bats/smoke/devel-test/runtime_default_cmd.bats (10)
 
-`script/ci/runtime_default_cmd_smoke.sh` 的覆蓋（#115）。這支腳本把 `runtime` stage 的 `ENTRYPOINT` + `CMD` 從 Dockerfile 讀出來、照 Docker 的方式執行，要求 `SERVE_PORT` 回的頁面就是所選 app 的 `index.html`。`e2e-test` stage（FROM runtime）用真的 image ENV 跑它；這裡證明它分辨得出壞掉的啟動指令。每個壞掉的 Dockerfile 都是從真的 `/lint/Dockerfile` 在單一 stage 內 sed 一行衍生，並檢查確實有改到。
+`script/ci/runtime_default_cmd_smoke.sh` 的覆蓋（#115）。這支腳本把 `runtime` stage 的 `ENTRYPOINT` + `CMD` 從 Dockerfile 讀出來、照 Docker 的方式執行，要求 `SERVE_PORT` 回的頁面就是 stream-only 的 `index.html`。`e2e-test` stage（FROM runtime）用真的 image ENV 跑它；這裡證明它分辨得出壞掉的啟動指令。每個壞掉的 Dockerfile 都是從真的 `/lint/Dockerfile` 在單一 stage 內 sed 一行衍生，並檢查確實有改到。
 
 界線：這些 case 在 `devel-test`（FROM devel）裡跑，所以執行的是 `runtime` stage 的 `CMD` / `ENTRYPOINT` 文字，搭配的卻是 `devel` stage 的 ENV 與 `/entrypoint.sh`。它們抓得到 runtime 啟動指令文字的錯誤；runtime stage 自己的 ENV 壞掉（例如刪掉 `ENV SERVE_PORT`）只有 `e2e-test` stage 的那一步抓得到（腳本會因 `SERVE_PORT is unset` 以 exit 2 讓 build 失敗）。
 
@@ -342,7 +342,7 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | `the shipped runtime CMD follows an operator-selected port` | 第二種合法寫法：另一個 `SERVE_PORT`（owv#153 後只剩 stream-only） |
 | `a runtime CMD reading a misspelled port variable fails (#115)` | issue 的重現：`${SERVE_PORTX}`，serve 回 `ARG_MISSING_REQUIRED_LONGARG` |
 | `a runtime CMD listening on a port other than SERVE_PORT fails` | 程序活著但 `SERVE_PORT` 沒人回應 |
-| `a runtime CMD that ignores VIEWER_UI_MODE fails` | 寫死 app 路徑，只有比對 `index.html` 抓得到 |
+| `the shipped runtime CMD serves stream-only with VIEWER_UI_MODE unset` | owv#154：選擇器移除後，CMD 不得依賴該變數；未設時仍 serve `/app/stream-only/dist` 並回 200 |
 | `a broken runtime ENTRYPOINT fails` | ENTRYPOINT 也是啟動指令的一半 |
 | `a broken CMD in another stage does not change the runtime verdict` | 改壞 `devel` 的 CMD 不影響結果，證明讀的是 `runtime` stage |
 | `a Dockerfile with no runtime stage is a usage error` | 沒有 runtime stage 是 exit 2，不是通過 |

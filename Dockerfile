@@ -90,7 +90,7 @@ RUN apt-get update && \
 # config override, not a code patch) carrying the server/port sentinels the
 # entrypoint renders at boot. The resulting dist is staged at
 # /app/usd-viewer/dist so the lean runtime COPYs it to the same path the
-# uniform entrypoint serves (/app/${VIEWER_UI_MODE}/dist). No __OWV_MEDIA_PORT__
+# uniform entrypoint serves (/app/stream-only/dist). No __OWV_MEDIA_PORT__
 # sentinel here -- usd-viewer keeps upstream's native SDP media negotiation
 # (D1 back-compat default).
 FROM devel-base AS usd-viewer-build
@@ -238,14 +238,9 @@ ENV HOME="/home/${USER_NAME}"
 
 # Interim runtime ENV defaults (until Phase-2 base-A2 .env). MEDIA_PORT has
 # NO default: unset = null = the library negotiates media via SDP (D1).
-# VIEWER_UI_MODE defaults to stream-only (#97): usd-viewer is built from an
-# archived upstream whose blank-screen failure against a non-USD-Viewer Kit app
-# is permanently unfixed, so it is a poor place to land an operator who set
-# nothing. usd-viewer stays selectable.
 ENV SIGNALING_SERVER="127.0.0.1"
 ENV SIGNALING_PORT="49100"
 ENV SERVE_PORT="5173"
-ENV VIEWER_UI_MODE="stream-only"
 
 WORKDIR "${HOME}/work"
 
@@ -260,7 +255,7 @@ ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 # stops in 0.24 s with exit code 0. The `${...}` still expand because `sh -c`
 # is still the one doing the expanding; `exec` only replaces the shell with
 # the process it was going to fork.
-CMD ["sh", "-c", "exec serve -s /app/${VIEWER_UI_MODE}/dist -l ${SERVE_PORT}"]
+CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
 
 ############################## devel ##############################
 # Interactive dev image: full toolchain + sources for building in place, PLUS
@@ -327,10 +322,9 @@ ENV SIGNALING_PORT="49100"
 ENV SERVE_PORT="5173"
 # Matches runtime's default (#97). devel-test is FROM devel, so this is the
 # value the bats smoke suite observes as "the shipped default".
-ENV VIEWER_UI_MODE="stream-only"
 
 ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
-CMD ["sh", "-c", "exec serve -s /app/${VIEWER_UI_MODE}/dist -l ${SERVE_PORT}"]
+CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
 
 ############################## runtime-test ##############################
 # Install-check smoke for the LEAN runtime image. Mirrors `FROM devel AS
@@ -403,7 +397,7 @@ WORKDIR /app
 # whole npm workspace must be present and installed at the root (an isolated
 # install of only the example can no longer resolve stream-core). The built
 # example dist is served via the default mode dir (path alias, owv#152) so the
-# generic entrypoint renders it (VIEWER_UI_MODE=stream-only).
+# generic entrypoint renders it (fixed /app/stream-only/dist, owv#154).
 COPY --chown="${USER}":"${GROUP}" package.json package-lock.json .npmrc /app/
 COPY --chown="${USER}":"${GROUP}" packages/stream-core /app/packages/stream-core
 COPY --chown="${USER}":"${GROUP}" examples/embedded-site-demo /app/examples/embedded-site-demo
@@ -440,10 +434,9 @@ ENV EXAMPLE_PORT="8080"
 # Path alias (owv#152), not a mode choice: the entrypoint accepts only two
 # fixed mode names, so this stage borrows the default mode's dist path. It
 # builds no stream-only app, so the directory does not collide.
-ENV VIEWER_UI_MODE="stream-only"
 
 ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
-CMD ["sh", "-c", "exec serve -s /app/${VIEWER_UI_MODE}/dist -l ${EXAMPLE_PORT}"]
+CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${EXAMPLE_PORT}"]
 
 ############################## devel-test ##############################
 # Resolves to test-tools:local (local build.sh) or ghcr.io/.../test-tools:vX.Y.Z (CI).
