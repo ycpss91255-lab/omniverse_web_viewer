@@ -27,9 +27,10 @@
 #
 # Pipeline (#17, S5): each app build injects up to three sentinels into its
 # bundle (server / port / media) and preserves each sentinel-bearing chunk as
-# a pristine *.js.tmpl. VIEWER_UI_MODE is an APP SELECTOR (D7): it picks which
-# app's dist the entrypoint renders + serves (/app/stream-only/dist; the
-# usd-viewer value was removed, owv#153), NOT a value rendered into a bundle. This bringup
+# a pristine *.js.tmpl. The only app served is stream-only (owv#154 removed the
+# serve-layer selector, owv#153 removed usd-viewer): the entrypoint renders the
+# templates under /app/stream-only/dist, nothing is rendered into a bundle by
+# an app choice. This bringup
 # validates every operator-supplied value, then re-renders the ACTIVE app's
 # *.js.tmpl -> *.js on EVERY boot. Re-rendering from the pristine template
 # (rather than editing *.js in place) makes the substitution idempotent: a
@@ -52,10 +53,9 @@ set -euo pipefail
 # DESIGN a file shared with other containers on the host (isaac#65, cited two
 # comments down); the live isaac host.yaml already carries a second top-level
 # `livestream:` block, so a key colliding with one of ours is ordinary rather
-# than exotic. Unscoped, a foreign `ui_mode:` failed our enum and the container
-# refused to boot, and a foreign `public_ip:` in an EARLIER section won -- the
+# than exotic. Unscoped, a foreign `public_ip:` in an EARLIER section won -- the
 # viewer then silently dialled the wrong host, exit 0, HTTP 200, every gate
-# green. Scoping the lookup to `network:` / `viewer:` means only the keys this
+# green. Scoping the lookup to `network:` means only the keys this
 # file's own schema defines can steer the viewer.
 #
 # A top-level key (column 0) opens or closes the section; only INDENTED keys
@@ -83,7 +83,7 @@ yaml_value() {
 
 # yaml_top_level_key <key> <file>: true when `<key>:` appears at COLUMN 0.
 #
-# Scoping the lookup above to `network:` / `viewer:` closed a real hole (a
+# Scoping the lookup above to `network:` closed a real hole (a
 # foreign section's key steering this viewer) but opened a quieter one: before
 # it, `^[[:space:]]*key:` also matched column 0, so a FLAT host.yaml --
 # `public_ip: "10.9.9.9"` with no `network:` above it -- used to work. After
@@ -96,31 +96,6 @@ yaml_value() {
 # at column 0 in a file shared with other containers (isaac#65) is addressed to
 # nobody in particular, and quietly steering the viewer from it is what the
 # scoping fix exists to prevent.
-#
-# THE TWO KEYS ARE NOT SYMMETRIC, and treating them as one rule was a bug of
-# its own. `refuse_flat_key` fires when OUR OWN SCOPED LOOKUP produced no
-# value, and that precondition means opposite things for the two keys:
-#
-#   - public_ip: a missing `network:` section is anomalous. That section is
-#     the whole reason this file is read, so a file with none of it, plus a
-#     column-0 `public_ip:`, is a file someone wrote FOR us and mis-shaped.
-#     Refusing is right, and the failure it prevents is the bad one -- a
-#     plausible page dialling an address nobody chose, exit 0 and HTTP 200.
-#
-#   - ui_mode: a missing `viewer:` section is the NORMAL, DOCUMENTED state
-#     ("A host.yaml with only a network section leaves the viewer value
-#     untouched", below), because VIEWER_UI_MODE is routinely supplied by env
-#     instead. So the precondition is met on ordinary, correct files, and
-#     refusing there blocks a properly configured viewer from booting over a
-#     key another container owns -- a narrower restatement of the very bug the
-#     scoping fix above was written for.
-#
-# It cannot be made precise, either. `network:` + `public_ip:` + a column-0
-# `ui_mode:` is BYTE-FOR-BYTE the file an operator writes when they meant that
-# key for us and got the shape wrong, AND the file that results when another
-# container simply owns a top-level `ui_mode:`. Nothing in the file separates
-# them, so any refusal rule necessarily blocks the innocent one. ui_mode is
-# therefore TOLD, not refused: see warn_flat_key. Not silent, and not fatal.
 yaml_top_level_key() {
   awk -v key="$1" '
     $0 ~ "^" key ":" { found = 1; exit }
@@ -141,7 +116,7 @@ yaml_top_level_key() {
 # was itself provably wrong about three VALID files, and told the operator to
 # fix something already correct:
 #
-#   viewer: {ui_mode: "stream-only"}   a FLOW MAPPING. It is a real mapping
+#   viewer: {key: "value"}             a FLOW MAPPING. It is a real mapping
 #                                      supplying the key -- just written on
 #                                      one line, which this line-based reader
 #                                      does not scan. Saying it "is set to a
@@ -238,8 +213,7 @@ yaml_section_has_key() {
 # refuse_flat_key <key> <section> <file>: exit 1 when <key> is at column 0 and
 # the scoped lookup found nothing, so a misplaced key is never silently
 # ignored. Called only after the scoped lookup came back empty, and only for
-# network.public_ip -- see the asymmetry note above yaml_top_level_key for why
-# viewer.ui_mode uses warn_flat_key instead.
+# network.public_ip.
 # flat_key_reason <key> <section> <file>: the clause naming WHY our scoped
 # lookup came back empty. It used to say "but no '<section>:' section supplying
 # it", which is FALSE whenever the section is there and merely lacks the key,
@@ -337,63 +311,12 @@ refuse_flat_key() {
   fi
 }
 
-# warn_flat_key <key> <section> <file> <effective> <supplier>: say on STDERR
-# that a column-0 <key> was not read, and name the value actually in effect
-# plus where it came from. NEVER exits -- that is the whole point, and the
-# reason it exists next to refuse_flat_key rather than as a flag on it. See
-# the asymmetry note above yaml_top_level_key: for ui_mode the refusal
-# precondition is met by ordinary correct files, so refusing blocks a properly
-# configured viewer over a key another container owns. Naming the key and the
-# value actually in effect is the strongest thing that is still safe: the
-# operator who mis-shaped their own file reads one line and fixes it, and the
-# operator whose neighbour owns that key still boots.
-warn_flat_key() {
-  local key="$1" section="$2" file="$3" effective="$4" supplier="$5"
-  echo "entrypoint: ${file} has a top-level '${key}:' and" \
-       "$(flat_key_reason "${key}" "${section}" "${file}");" \
-       "this file's keys are read from their own" \
-       "section only, so that value was NOT read. In effect: '${effective}'" \
-       "(from ${supplier}). If that key was meant for this viewer," \
-       "$(flat_key_fix "${key}" "${section}" "${file}")" \
-       "(see config/host.yaml.example) and it wins. If it" \
-       "belongs to another container sharing this file (isaac#65), nothing" \
-       "needs doing -- this line is the only trace either way" >&2
-}
-
 # Per-host config (mounted by caller from config/host.yaml). When
 # present, network.public_ip overrides the SIGNALING_SERVER env var --
 # keeps a single source of truth for the host IP across all containers
 # that read the same yaml (e.g. ycpss91255-lab/isaac#65).
-# viewer.ui_mode follows the same precedence as public_ip: host.yaml
-# viewer.ui_mode > VIEWER_UI_MODE env > built-in default. A host.yaml
-# with only a network section leaves the viewer value untouched
-# (back-compat) -- and, because that is NORMAL rather than anomalous, a
-# column-0 `ui_mode:` is reported and ignored where a column-0 `public_ip:` is
-# refused; see the asymmetry note above yaml_top_level_key.
 # Ports (SIGNALING_PORT / MEDIA_PORT / SERVE_PORT) are
 # workload runtime params delivered via env/.env (D8), NOT host.yaml.
-# Initialised HERE so `set -u` has something to read, and under a
-# LEADING-UNDERSCORE, INTERNAL name because this file runs in the container's
-# entry-point shell: base's orchestrator sources it, so its environment is
-# operator- and compose-controlled on the way in, and the orchestrator ends in
-# `exec "${@}"` on the way out, so a bare name is both read from and handed to
-# somebody else's environment.
-#
-# Reading the obvious name was the first half of that: with `docker run -e
-# flat_ui_mode_supplier=...` and NO /etc/host.yaml mounted at all, the block
-# below never runs, the deferred warning fires anyway, and the boot log states
-# that a file which does not exist carries a key it does not have, with the
-# operator's own text spliced in as the supplier.
-#
-# ASSIGNING the obvious name is the other half, and initialising it did not
-# fix that -- it introduced it. The assignment does not create a fresh
-# shell-local: an inherited variable keeps its export attribute, so this line
-# would EMPTY a variable the operator set and hand that emptied version to the
-# exec'd process. The environment this entrypoint passes on is not its to
-# edit. Under the `_` prefix neither half can happen: nothing named
-# `flat_ui_mode_supplier` is read here, and nothing of that name is altered in
-# what the CMD inherits.
-_flat_ui_mode_supplier=""
 
 if [ -f /etc/host.yaml ]; then
   # An UNREADABLE host.yaml is an operator mistake, not an absent file, and it
