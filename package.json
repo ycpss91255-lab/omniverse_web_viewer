@@ -2,7 +2,7 @@
   "name": "omniverse-web-viewer-workspace",
   "version": "0.0.0",
   "private": true,
-  "description": "npm workspace root: stream-core kernel + viewer apps + examples. usd-viewer (src/ submodule) is built directly, not a workspace package.",
+  "description": "npm workspace root: stream-core kernel + viewer apps + examples.",
   "workspaces": [
     "packages/*",
     "apps/*",
