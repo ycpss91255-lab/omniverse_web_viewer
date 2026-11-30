@@ -13,7 +13,7 @@
 
 ### Removed
 
-- build：移除 `src` submodule（NVIDIA `web-viewer-sample` 1.5.2）、`.gitmodules`、`overlay/stream.config.json` 與 Dockerfile devel 階段的 upstream 安裝（`COPY src/`、無 lockfile 的 `npm install`）（owv#156，Refs #37）。Dockerfile 現在只剩 `npm ci` 與鎖定版本的 `npm install -g`，新增 `no_upstream_submodule.bats` 釘住。
+- build：移除 `src` submodule（NVIDIA `web-viewer-sample` 1.5.2）、`.gitmodules`、`overlay/stream.config.json` 與 Dockerfile devel 階段的 upstream 安裝（`COPY src/`、無 lockfile 的 `npm install`）（owv#156，Refs #37）。Dockerfile 現在只剩 `npm ci` 與鎖定版本的 `npm install -g`，新增 `no_upstream_submodule.bats` 釘住（Dockerfile 文字，以及由新的 `ctx-listing` stage 列出的 build context 頂層不得有 `src` / `overlay` / `.gitmodules`）。`package.json` description 與相關註解、ADR 0001 一併對齊。
 
 ### Changed
 - build：移除 `usd-viewer-build` 階段、runtime / devel 的 usd-viewer dist COPY，`RUNTIME_SMOKE_CMD`（Dockerfile 與 workflow）改為只 serve stream-only dist（owv#155）。image 不再含 `/app/usd-viewer`。

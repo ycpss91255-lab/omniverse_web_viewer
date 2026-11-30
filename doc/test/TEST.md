@@ -164,13 +164,14 @@ owv#155：image 不再 build 或出貨 usd-viewer dist（owv#153 / owv#154 之�
 | `both RUNTIME_SMOKE_CMD copies decode to one stream-only-only serve+curl (#155)` | Dockerfile ARG 預設值（shell 解碼）與 workflow `build_args`（YAML 解碼）兩份 smoke 命令解碼後逐位元相同；每份只 serve `entrypoint.sh` 的 `assets_dir` 推出的 dist、curl 同一個 port、不含 `usd-viewer`。以前兩份都 serve `/app/usd-viewer/dist` 與 `/app/stream-only/dist` |
 | `image ships no usd-viewer dist and keeps the stream-only dist (owv#155)` | Dockerfile 不含 `usd-viewer-build`；devel-test image 沒有 `/app/usd-viewer`，`entrypoint.sh` serve 的 stream-only dist 仍有 `index.html` |
 
-## test/bats/smoke/devel-test/no_upstream_submodule.bats (1)
+## test/bats/smoke/devel-test/no_upstream_submodule.bats (2)
 
 owv#156：移除 `src` submodule、`overlay/` 與 devel 階段的 upstream 安裝後，Dockerfile 不得再引入它們。
 
 | Test | Description |
 |------|-------------|
 | `Dockerfile has no COPY from src/ or overlay/ and no unpinned npm install` | 真的 Dockerfile 的 `COPY` 來源不含 `src/`、`overlay/`；每個 `npm install` 都是 `-g <name>@<x.y.z>`。matcher 先對正反 fixture 自我驗證 |
+| `build context has no src submodule checkout, overlay/ or .gitmodules` | `ctx-listing` stage 把 build context 頂層條目列成 `/lint/ctx-top-level.txt`；不得有 `src`、`overlay`、`.gitmodules`，且清單含 `Dockerfile`、`packages` 以確認是真的頂層清單（檔案層級，補 Dockerfile 文字檢查看不到的部分） |
 
 ## test/bats/smoke/devel-test/example_demo.bats (8)
 

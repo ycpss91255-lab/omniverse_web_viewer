@@ -369,6 +369,14 @@ ENV EXAMPLE_PORT="8080"
 ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${EXAMPLE_PORT}"]
 
+############################## ctx-listing ##############################
+# owv#156: records the TOP-LEVEL entries of the build context so devel-test can
+# assert file-level facts (no `src` gitlink checkout, no `overlay/`, no
+# `.gitmodules`) that bats cannot otherwise see. Nothing from this stage ships.
+FROM busybox:1.36.1 AS ctx-listing
+COPY . /ctx
+RUN ls -A /ctx > /ctx-top-level.txt
+
 ############################## devel-test ##############################
 # Resolves to test-tools:local (local build.sh) or ghcr.io/.../test-tools:vX.Y.Z (CI).
 # hadolint ignore=DL3006
@@ -448,6 +456,7 @@ COPY --from=kcov-builder /usr/local/bin/kcov /usr/local/bin/kcov
 
 COPY .hadolint.yaml /lint/.hadolint.yaml
 COPY Dockerfile /lint/Dockerfile
+COPY --from=ctx-listing /ctx-top-level.txt /lint/ctx-top-level.txt
 # script/*.sh = repo entrypoint.sh + the wrapper symlinks (BuildKit
 # dereferences them; the targets live inside the build context).
 COPY script/*.sh /lint/

@@ -64,3 +64,16 @@ _unpinned_npm_install() {
   run _unpinned_npm_install "${DOCKERFILE}"
   [ -z "${output}" ] || { echo "unpinned npm install: ${output}" >&2; false; }
 }
+
+# File-level check of the build context (top-level entries, listed by the
+# ctx-listing stage): the gitlink checkout `src`, `overlay/` and `.gitmodules`
+# must be gone. Spellings differ (file vs dir), so match by exact entry name.
+@test "build context has no src submodule checkout, overlay/ or .gitmodules" {
+  local listing="/lint/ctx-top-level.txt"
+  [ -s "${listing}" ]
+  # Self-check: the listing is a real top-level listing (anchors present).
+  grep -qx "Dockerfile" "${listing}"
+  grep -qx "packages" "${listing}"
+  run grep -xE 'src|overlay|\.gitmodules' "${listing}"
+  [ -z "${output}" ] || { echo "leftover context entries: ${output}" >&2; false; }
+}
