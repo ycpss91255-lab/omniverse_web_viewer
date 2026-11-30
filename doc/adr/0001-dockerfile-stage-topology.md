@@ -84,12 +84,13 @@ they do not know exists.
 
 - `sys -> devel-base` is the shared foundation (`devel-base` installs `node` +
   `serve`).
-- `usd-viewer-build` and `stream-only-build` are `FROM devel-base`, each runs
-  its own build, and stages its dist at `/app/<mode>/dist`.
-- `runtime` is `FROM devel-base` and `COPY --from` both dists. It is the only
-  shippable image and stays lean.
+- `stream-only-build` is `FROM devel-base`, runs its build, and stages its dist
+  at `/app/stream-only/dist`. The `usd-viewer-build` stage was removed in
+  owv#155 (upstream archived, see #37).
+- `runtime` is `FROM devel-base` and `COPY --from` the stream-only dist. It is
+  the only shippable image and stays lean.
 - `devel` is a SIBLING `FROM devel-base` for interactive development; it also
-  `COPY --from` both dists so the uniform entrypoint (`serve /app/$mode/dist`)
+  `COPY --from` the stream-only dist so the entrypoint
   behaves identically to `runtime` for `devel-test`.
 - `runtime-test` / `e2e-test` are `FROM runtime`; `devel-test` is `FROM devel`.
 - `example` is a fourth `FROM devel-base` sibling: it builds and serves
