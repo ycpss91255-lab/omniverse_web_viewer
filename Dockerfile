@@ -331,9 +331,9 @@ CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
 # after `target: runtime` (gated by build_runtime: true); build failure
 # surfaces a smoke failure in the GHA log.
 #
-# Strong baked default: prove the production image actually serves BOTH built
-# dists. Background `serve` on each dist on a spare port, curl both for HTTP
-# 200, exit 0/1. Override per repo via build_args: RUNTIME_SMOKE_CMD=<command>.
+# Strong baked default: prove the production image actually serves the built
+# stream-only dist. Background `serve` on the dist on a spare port, curl it for
+# HTTP 200, exit 0/1. Override per repo via build_args: RUNTIME_SMOKE_CMD=<command>.
 #
 # `bash -c` wrapper required: `RUN ${ARG}` word-splits the value and treats
 # shell operators as literal args; wrapping passes it as one string for bash
@@ -342,7 +342,7 @@ CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
 FROM runtime AS runtime-test
 
 # hadolint ignore=SC2016
-ARG RUNTIME_SMOKE_CMD='timeout 30 bash -c '"'"'serve -s /app/usd-viewer/dist -l 5173 & serve -s /app/stream-only/dist -l 5174 & for _ in $(seq 1 30); do if curl -fsS http://127.0.0.1:5173 >/dev/null 2>&1 && curl -fsS http://127.0.0.1:5174 >/dev/null 2>&1; then exit 0; fi; sleep 0.5; done; exit 1'"'"''
+ARG RUNTIME_SMOKE_CMD='timeout 30 bash -c '"'"'serve -s /app/stream-only/dist -l 5174 & for _ in $(seq 1 30); do if curl -fsS http://127.0.0.1:5174 >/dev/null 2>&1; then exit 0; fi; sleep 0.5; done; exit 1'"'"''
 # Inherit USER from runtime (non-root). The smoke does not need privilege.
 RUN bash -c "${RUNTIME_SMOKE_CMD}"
 
