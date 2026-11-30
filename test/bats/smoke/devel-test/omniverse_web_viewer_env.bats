@@ -5,19 +5,10 @@
 # helpers in test_helper.bash (assert_cmd_installed, assert_file_exists,
 # assert_dir_exists, assert_file_owned_by, ...) to keep assertions terse.
 #
-# Config-pipeline model (S5): the entrypoint renders /app/stream-only/dist's
-# *.js.tmpl on every boot (owv#154: the app selector is gone), after validating every operator value. Each app's
-# build preserves its sentinel-bearing chunks as pristine *.js.tmpl:
-#   - usd-viewer    carries __OWV_SERVER__ + "__OWV_PORT__"        (server/port)
-#   - stream-only   carries those PLUS "__OWV_MEDIA_PORT__"        (+media, D1)
-# The render path is proven with DISTINCTIVE server IPs / ports that cannot
-# appear except via sentinel substitution. The render is idempotent: it always
-# re-renders from the pristine *.js.tmpl, never from a previously-rendered *.js.
-#
-# devel-test is FROM devel, so BOTH /app/usd-viewer/dist and
-# /app/stream-only/dist exist here for the bats to exercise.
+# The entrypoint validates operator values and renders the stream-only bundle
+# from pristine *.js.tmpl files on each boot. The templates carry the server,
+# signaling port, and media port sentinels.
 
-USD_ASSETS="/app/usd-viewer/dist/assets"
 STREAM_ASSETS="/app/stream-only/dist/assets"
 
 # The process the image actually starts, read out of the Dockerfile this image
@@ -41,13 +32,6 @@ teardown() {
   # later test sees a clean (env/default-only) state regardless of order.
   sudo rm -f /etc/host.yaml 2>/dev/null || true
 }
-
-# why: Two-app config-injection model (S5): the build preserves
-# sentinel-bearing chunks as `*.js.tmpl` per app dir
-# (`/app/usd-viewer/dist`, `/app/stream-only/dist`); the entrypoint validates every value, and re-renders
-# ONLY the active app's templates on every boot with 3 seds
-# (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
-
 
 # why: Entrypoint check
 @test "entrypoint.sh is installed and executable" {
@@ -75,21 +59,9 @@ teardown() {
   assert [ "${SERVE_PORT}" = "5173" ]
 }
 
-# why: `/app/usd-viewer/dist` + `/app/stream-only/dist` both present
-@test "both app dist dirs exist (devel has both modes)" {
-  assert_dir_exists "${USD_ASSETS}"
+# why: The stream-only bundle is present in devel
+@test "stream-only dist assets exist" {
   assert_dir_exists "${STREAM_ASSETS}"
-}
-
-# why: Per-app sentinel shape: usd-viewer carries server/port ONLY
-@test "usd-viewer build preserves server/port templates, no media sentinel" {
-  run grep -rF "__OWV_SERVER__" "${USD_ASSETS}/" --include="*.js.tmpl"
-  assert_success
-  run grep -rF "__OWV_PORT__" "${USD_ASSETS}/" --include="*.js.tmpl"
-  assert_success
-  # usd-viewer keeps upstream native SDP media negotiation -- no media sentinel.
-  run grep -rF "__OWV_MEDIA_PORT__" "${USD_ASSETS}/" --include="*.js.tmpl"
-  assert_failure
 }
 
 # The manifests are asserted in the node specs, and they are declarations. This
@@ -121,9 +93,6 @@ teardown() {
   assert_success
 }
 
-# The default is stream-only since #97, and that is the mode carrying the
-# media sentinel (D1) -- so unlike the usd-viewer default it replaced, the
-# default render has all THREE sentinels to clear, not two.
 # why: Render path: sentinels gone from `*.js`, kept in `*.js.tmpl`
 @test "default mode (stream-only) renders defaults + clears sentinels" {
   run "${ENTRYPOINT_CMD}" true
@@ -140,19 +109,6 @@ teardown() {
   assert_success
   run grep -rF "49100" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
-}
-
-# Same proof as before #97, in the opposite direction: the default render
-# must land in stream-only and leave usd-viewer pristine.
-# why: Mode isolation -- inactive app untouched
-@test "default mode renders ONLY the stream-only dir, not usd-viewer" {
-  # Distinctive server that must only appear in the active (stream-only) dir.
-  SIGNALING_SERVER="10.1.1.1" run "${ENTRYPOINT_CMD}" true
-  assert_success
-  run grep -rF "10.1.1.1" "${STREAM_ASSETS}/" --include="*.js"
-  assert_success
-  run grep -rF "10.1.1.1" "${USD_ASSETS}/" --include="*.js"
-  assert_failure
 }
 
 # why: Media default = null = SDP negotiation
@@ -275,13 +231,8 @@ teardown() {
   run "${ENTRYPOINT_CMD}" true
   assert_failure
   assert_output --partial "top-level 'public_ip:'"
-  # And it must not have quietly dialled the default instead. Checked in BOTH
-  # app dirs: the entrypoint refused, so the value belongs in neither, and
-  # naming only the inactive dir would make this assertion vacuous whenever
-  # the default moves (as it did in #97).
+  # The refused value must not reach the stream-only bundle.
   run grep -rF "10.9.9.9" "${STREAM_ASSETS}/" --include="*.js"
-  assert_failure
-  run grep -rF "10.9.9.9" "${USD_ASSETS}/" --include="*.js"
   assert_failure
 }
 
@@ -353,10 +304,7 @@ teardown() {
   refute_output --partial "indent it under 'network:'"
   assert_output --partial "give the empty 'public_ip:' already inside 'network:' a value"
   # And it must not have quietly dialled anything from the column-0 key.
-  # Both dirs, for the same reason as the FLAT-key test above.
   run grep -rF "10.9.9.9" "${STREAM_ASSETS}/" --include="*.js"
-  assert_failure
-  run grep -rF "10.9.9.9" "${USD_ASSETS}/" --include="*.js"
   assert_failure
 }
 

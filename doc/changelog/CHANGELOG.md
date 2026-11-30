@@ -12,6 +12,7 @@
 - CI：PR / merge queue 接上 base subtree 的 `check_commit_attribution.sh`，範圍內任一 commit 帶 AI 署名即失敗（owv#162）。`main.yaml` 新增 `commit-attribution` job（`fetch-depth: 0`，EVENT_NAME / BASE_SHA / HEAD_SHA 與 `changes` 相同）並列入 `gate.needs`，失敗會讓 `gate` 失敗。devel-test stage 取得該腳本（複製到 `/base-ci/`），並新增 `ci_commit_attribution.bats`：用真實暫存 git repo 驗證無 AI 署名的範圍（含人工簽署 trailer）會通過、push 事件會通過並輸出通知，以及範圍內即使只有中間的 commit 帶 AI 署名也會失敗並指名該 sha，並確認 `main.yaml` 確實接線。
 
 ### Changed
+- build：移除 `usd-viewer-build` 階段、runtime / devel 的 usd-viewer dist COPY，`RUNTIME_SMOKE_CMD`（Dockerfile 與 workflow）改為只 serve stream-only dist（owv#155）。image 不再含 `/app/usd-viewer`。
 - runtime-test 的 serve smoke 只驗 `/app/stream-only/dist`（owv#155，Refs #37）：Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 `main.yaml` 的 `build_args` 不再 serve `/app/usd-viewer/dist`，與 entrypoint 實際 serve 的 dist 一致。新增 `no_usd_viewer_dist.bats` 鎖住兩份命令解碼後相同且不含 `usd-viewer`。
 - CI：`runtime_boot_smoke.sh` 不再把 `VIEWER_UI_MODE` 覆寫成已被 entrypoint 拒絕的 `usd-viewer`（owv#153）。`ui_mode` 只剩 `stream-only`，沒有可覆寫的另一個合法值，所以保持出貨值、不參與「覆寫值等於 image 預設值」的比對；served-page 檢查只認 `stream-only`，以 usd-viewer 的 dist 當錯誤頁面的對照。
 - CI：Tier B 的 `runs-on` 宣告實測 VRAM label `vram-gb-2`（峰值 1593 MiB，run 46357920047，RTX 2000 Ada 16 GB），讓 Tier B 可與其他 GPU job 共用同一張卡（owv#174）。`check_release_gates.py` 仍只要求 `self-hosted` 與 `gpu`，不需改動；`release_gate_workflow.bats` 新增用 YAML parser 驗證 label 與容量的測試，並把 13 個 `_mutate` 的 sed 錨點改成共用變數。scale set 必須註冊 `vram-gb-2`，否則 Tier B 會一直排隊。

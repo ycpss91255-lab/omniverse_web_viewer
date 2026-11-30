@@ -84,8 +84,8 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 
 | 指令 | 涵蓋 |
 |---|---|
-| `just docker build test` | build `devel-test` 目標，連帶 build `stream-only-build` 與 `usd-viewer-build`：靜態檢查（ShellCheck、Hadolint、`stream-only` 的 eslint）、第 1 層（stream-core、stream-only 的 `node --test`，全部 bats 第 1 層檔案，含 example 的 `node --test`）、第 2 層（bats 第 2 層檔案），以及 base 的 specs。**不含** `runtime-test`（第 3 層的 serve smoke 與 posture guard）與 `example` stage（example 的 eslint 與完整 build） |
-| `just docker build e2e-test` | build `e2e-test` 目標（`FROM runtime`，連帶 build `stream-only-build` 與 `usd-viewer-build`，所以包含其中的第 1 層 node 測試與 eslint）：第 3 層的 `config-dial` 與 `status-loopback`。**不含** bats 與 `runtime-test` |
+| `just docker build test` | build `devel-test` 目標，連帶 build `stream-only-build`：靜態檢查（ShellCheck、Hadolint、`stream-only` 的 eslint）、第 1 層（stream-core、stream-only 的 `node --test`，全部 bats 第 1 層檔案，含 example 的 `node --test`）、第 2 層（bats 第 2 層檔案），以及 base 的 specs。**不含** `runtime-test`（第 3 層的 serve smoke 與 posture guard）與 `example` stage（example 的 eslint 與完整 build） |
+| `just docker build e2e-test` | build `e2e-test` 目標（`FROM runtime`，連帶 build `stream-only-build`，所以包含其中的第 1 層 node 測試與 eslint）：第 3 層的 `config-dial` 與 `status-loopback`。**不含** bats 與 `runtime-test` |
 | （本機沒有） | `runtime-test`（第 3 層的 serve smoke 與兩個 posture guard）目前只在 CI 跑：`compose.yaml` 由 base 的 `setup.sh` 產生，沒有 `runtime-test` service（#136「另一項」） |
 | `script/ci/tier_b_visual_e2e.sh`（只在 CI 的 self-hosted GPU runner） | 第 4 層。不在本機跑：GPU 是共用的 CI runner |
 | 無 | 第 5 層是人工驗收 |
@@ -104,9 +104,9 @@ org 統一介面 `test --changed` / `test --all` / `test --level <unit|integrati
 
 <!-- generated: catalogue sections -->
 
-## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (38)
+## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (36)
 
-Two-app config-injection model (S5): the build preserves sentinel-bearing chunks as `*.js.tmpl` per app dir (`/app/usd-viewer/dist`, `/app/stream-only/dist`); the entrypoint validates every value and re-renders the stream-only app's templates on every boot with 3 seds (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
+Two-app config-injection model (S5): the build preserves sentinel-bearing chunks as `*.js.tmpl` per app dir (`/app/stream-only/dist`); the entrypoint validates every value and re-renders the stream-only app's templates on every boot with 3 seds (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
 
 | Test | Description |
 |------|-------------|
@@ -115,12 +115,10 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `SIGNALING_SERVER env defaults to 127.0.0.1` | Runtime env default |
 | `SIGNALING_PORT env defaults to 49100` | Runtime env default |
 | `SERVE_PORT env defaults to 5173` | Runtime env default |
-| `both app dist dirs exist (devel has both modes)` | `/app/usd-viewer/dist` + `/app/stream-only/dist` both present |
-| `usd-viewer build preserves server/port templates, no media sentinel` | Per-app sentinel shape: usd-viewer carries server/port ONLY |
+| `stream-only dist assets exist` | `/app/stream-only/dist` is present in devel |
 | `stream-only bundle ships the ov-web-rtc chunk, not the renamed 5.x one` | The shipped bundle carries the 6.x library chunk and not the renamed 5.x one -- manifests are declarations, this is the artifact (#98) |
 | `stream-only build preserves all three sentinels in templates` | stream-only carries server/port/media (from `streamTarget.json`) |
 | `default mode (stream-only) renders defaults + clears sentinels` | Render path: sentinels gone from `*.js`, kept in `*.js.tmpl` |
-| `default mode renders ONLY the stream-only dir, not usd-viewer` | Mode isolation -- inactive app untouched |
 | `stream-only unset MEDIA_PORT renders literal null (negotiate, D1)` | Media default = null = SDP negotiation |
 | `stream-only MEDIA_PORT=47998 pins the media port` | Media knob pinned when set (D1) |
 | `re-render is idempotent with changed values (de-one-shot, #17)` | Second render wins, first value gone |
@@ -156,13 +154,14 @@ owv#154 移除 serve 層 app 選擇器後，殘留的 `VIEWER_UI_MODE` 與 host.
 |------|-------------|
 | `legacy VIEWER_UI_MODE and host.yaml viewer.ui_mode are ignored (owv#154)` | 真的 entrypoint 在 env 帶 `stream-only` / `usd-viewer` / 亂值 / 空值，以及 host.yaml 的 `viewer.ui_mode` 寫成引號值、裸值加行尾註解、亂值時，都以 exit 0 結束，且 stream-only dist 的 `*.js` 仍被 render 成測試給的 `SIGNALING_SERVER`；以前 `usd-viewer` 與亂值會 exit 1 |
 
-## test/bats/smoke/devel-test/no_usd_viewer_dist.bats (1)
+## test/bats/smoke/devel-test/no_usd_viewer_dist.bats (2)
 
 owv#155：image 不再 build 或出貨 usd-viewer dist（owv#153 / owv#154 之後 entrypoint 只 serve stream-only）。
 
 | Test | Description |
 |------|-------------|
 | `both RUNTIME_SMOKE_CMD copies decode to one stream-only-only serve+curl (#155)` | Dockerfile ARG 預設值（shell 解碼）與 workflow `build_args`（YAML 解碼）兩份 smoke 命令解碼後逐位元相同；每份只 serve `entrypoint.sh` 的 `assets_dir` 推出的 dist、curl 同一個 port、不含 `usd-viewer`。以前兩份都 serve `/app/usd-viewer/dist` 與 `/app/stream-only/dist` |
+| `image ships no usd-viewer dist and keeps the stream-only dist (owv#155)` | Dockerfile 不含 `usd-viewer-build`；devel-test image 沒有 `/app/usd-viewer`，`entrypoint.sh` serve 的 stream-only dist 仍有 `index.html` |
 
 ## test/bats/smoke/devel-test/example_demo.bats (8)
 

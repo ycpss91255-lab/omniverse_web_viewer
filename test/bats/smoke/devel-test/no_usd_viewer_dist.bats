@@ -96,3 +96,13 @@ PY
     assert_success
   done
 }
+
+# why: owv#155. The Dockerfile builds no usd-viewer stage and the devel-test
+# image (FROM devel) therefore carries no /app/usd-viewer, while the
+# stream-only dist the entrypoint serves is still present.
+@test "image ships no usd-viewer dist and keeps the stream-only dist (owv#155)" {
+  run grep -n 'usd-viewer-build' "${DOCKERFILE}"
+  [ "${status}" -eq 1 ]
+  [ ! -e /app/usd-viewer ]
+  [ -f "$(_entrypoint_dist)/index.html" ]
+}
