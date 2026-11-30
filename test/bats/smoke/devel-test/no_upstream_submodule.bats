@@ -1,0 +1,66 @@
+#!/usr/bin/env bats
+#
+# owv#156: the usd-viewer upstream submodule (`src/`) and `overlay/` are gone,
+# so the Dockerfile must not COPY from either, and must not run an unpinned
+# (lockfile-less) `npm install`.
+#
+# The Dockerfile is the only repo file devel-test can see (at /lint/Dockerfile);
+# the git tree (gitlink, .gitmodules, overlay/) is checked by CI commands.
+# The path prefixes below are the literal ones from the issue acceptance
+# criteria, not derived from the Dockerfile.
+
+DOCKERFILE="/lint/Dockerfile"
+
+setup() {
+  load "${BATS_TEST_DIRNAME}/test_helper"
+  WORK_DIR="$(mktemp -d)"
+}
+
+teardown() {
+  rm -rf "${WORK_DIR}"
+}
+
+# Join backslash continuations, drop comments. Reads $1, writes stdout.
+_logical_lines() {
+  sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}' "$1" | grep -vE '^[[:space:]]*#'
+}
+
+# Print each non-`--from` COPY source that is `src`, `src/...` or `overlay/...`.
+# Reads a Dockerfile path in $1.
+_forbidden_copy_sources() {
+  _logical_lines "$1" | awk '
+    $1 == "COPY" {
+      if ($0 ~ /--from=/) next
+      n = 0
+      for (i = 2; i <= NF; i++) if ($i !~ /^--/) a[++n] = $i
+      for (i = 1; i < n; i++)
+        if (a[i] == "src" || a[i] ~ /^src\// || a[i] ~ /^overlay\//) print a[i]
+    }'
+}
+
+# Print every `npm install` command that is NOT `-g|--global <name>@<x.y.z>`.
+_unpinned_npm_install() {
+  _logical_lines "$1" | grep -oE 'npm install[^&;|]*' \
+    | grep -vE '^npm install +(-g|--global) +[^ ]+@[0-9]+\.[0-9]+\.[0-9]+ *$' || true
+}
+
+@test "Dockerfile has no COPY from src/ or overlay/ and no unpinned npm install" {
+  # Matcher self-check: fixtures show both matchers bite and accept legal forms.
+  printf '%s\n' 'COPY src/package.json src/.npmrc /app/' \
+    'COPY overlay/stream.config.json /app/x' \
+    'RUN npm install' > "${WORK_DIR}/bad.Dockerfile"
+  printf '%s\n' 'COPY --from=b /app/dist /app/dist' \
+    'COPY package.json /app/' \
+    'RUN npm install -g serve@14.2.6 && \' '    npm install --global foo@1.2.3' \
+    > "${WORK_DIR}/good.Dockerfile"
+  [ "$(_forbidden_copy_sources "${WORK_DIR}/bad.Dockerfile" | wc -l)" -eq 3 ]
+  [ -z "$(_forbidden_copy_sources "${WORK_DIR}/good.Dockerfile")" ]
+  [ "$(_unpinned_npm_install "${WORK_DIR}/bad.Dockerfile" | wc -l)" -eq 1 ]
+  [ -z "$(_unpinned_npm_install "${WORK_DIR}/good.Dockerfile")" ]
+
+  run _forbidden_copy_sources "${DOCKERFILE}"
+  [ -z "${output}" ] || { echo "forbidden COPY sources: ${output}" >&2; false; }
+
+  run _unpinned_npm_install "${DOCKERFILE}"
+  [ -z "${output}" ] || { echo "unpinned npm install: ${output}" >&2; false; }
+}

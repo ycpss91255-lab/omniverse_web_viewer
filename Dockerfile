@@ -146,7 +146,7 @@ RUN npm ci && \
 #     stages use -- runtime-test's RUNTIME_SMOKE_CMD and test/e2e/run-in-image.sh
 #     -- and removing it while `node` (which has global fetch) remains would buy
 #     no real containment, only a rewrite of that contract.
-# Also: NO src/ submodule, NO app node_modules, NO source tree.
+# Also: NO app node_modules, NO source tree.
 #
 # Removed HERE rather than never-installed because devel-base must have curl to
 # fetch nodesource, and stream-only-build and devel need the toolchain.
@@ -245,15 +245,6 @@ RUN cat "${CONFIG_DIR}"/shell/bashrc >> "${HOME}/.bashrc" && \
     cp -n "${CONFIG_DIR}"/shell/bashrc.d/*.sh "${HOME}/.bashrc.d/" 2>/dev/null || true && \
     chown -R "${USER}":"${GROUP}" "${HOME}/.bashrc.d" && \
     sudo rm -rf "${CONFIG_DIR}"
-
-# Full workspace + upstream submodule for in-place dev builds.
-COPY --chown="${USER}":"${GROUP}" src/package.json src/.npmrc /app/
-WORKDIR /app
-# The upstream submodule has no lockfile, so use `npm install`.
-RUN npm install
-
-COPY --chown="${USER}":"${GROUP}" src/ /app/
-COPY --chown="${USER}":"${GROUP}" overlay/stream.config.json /app/stream.config.json
 
 # The entrypoint serves the same dist in devel and runtime.
 COPY --from=stream-only-build --chown="${USER}":"${GROUP}" /app/stream-only/dist /app/stream-only/dist
