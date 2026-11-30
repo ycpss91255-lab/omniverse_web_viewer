@@ -153,6 +153,8 @@ That job is also the release gate: no version publishes without it passing on th
 
 The same job also runs on **every tag push**, and both the GitHub Release and the GHCR image are gated on it: no version is published unless the picture was verified for that exact commit. There is deliberately no override — if the GPU runner is unavailable, the release is blocked rather than published unverified.
 
+A `runtime-boot` job (hosted runner, no GPU, same scope as the build: every PR that changes anything other than documentation, every merge queue entry, every push to `main`, every tag) also starts `runtime` the way it is deployed: the shipped `setup.toml` through `setup.sh`, then `run.sh -t runtime -d` under a compose project of its own (#136). It requires the container to stay `running` with `RestartCount` 0, `SERVE_PORT` to answer with the selected app's `index.html`, every `[environment]` value to arrive in the container unchanged, and `SIGTERM` to stop it; it is always torn down. The build-stage smokes never start the compose service, so a `setup.toml` value such as an empty `SERVE_PORT=` used to stay green while the deployed container restarted forever. The Release and the image are gated on this job too. Locally: `bash script/ci/runtime_boot_smoke.sh` (it refuses to start if something already answers on `SERVE_PORT`). `script/ci/serve_parentage.sh` checks that `serve` is a direct child of the init (a lost `exec` leaves a shell in between while HTTP still answers 200).
+
 On a GPU host you can run the same acceptance locally:
 
 ```bash

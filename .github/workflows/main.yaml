@@ -201,6 +201,44 @@ jobs:
       build_args: |
         RUNTIME_SMOKE_CMD=timeout 30 bash -c 'serve -s /app/usd-viewer/dist -l 5173 & serve -s /app/stream-only/dist -l 5174 & for _ in $(seq 1 30); do if curl -fsS http://127.0.0.1:5173 >/dev/null 2>&1 && curl -fsS http://127.0.0.1:5174 >/dev/null 2>&1; then exit 0; fi; sleep 0.5; done; exit 1'
 
+  # ------------------- 照部署方式啟動 runtime（#136） -------------------------
+  # org 測試分級第 3 層「系統測試」（ycpss91255-lab/.github#56）缺的那一塊，
+  # 做法對齊 isaac#461。call-docker-build 只 build、在 build 階段跑 smoke，
+  # 從來不照部署的方式啟動：部署是 compose 的 `runtime` service（extends
+  # devel：env_file 讓 setup.toml 的 [environment] 覆寫 image ENV、init、
+  # network_mode、ipc、volume、restart: unless-stopped）。那些東西寫錯時，
+  # 例如 setup.toml 寫成 `SERVE_PORT=`，build 照樣綠，部署出去的容器一直重啟。
+  #
+  # script/ci/runtime_boot_smoke.sh 用 repo 出貨的 setup.toml 跑 setup、build
+  # runtime、`run.sh -t runtime -d`（這次專屬的 compose project），然後要求
+  # 容器撐住且 RestartCount 為 0、SERVE_PORT 回所選 app 的 index.html、容器內
+  # 的值等於 setup.toml、SIGTERM 後會結束，最後一律收掉。runtime 不需要 GPU，
+  # 跑在 hosted runner。
+  #
+  # 執行時機與 call-docker-build 相同（`viewer` 範圍；push main、merge_group、
+  # tag、dispatch 一律是 true）。它是發版的前提：call-release 與 publish-image
+  # 都 needs 它、publish-image 要求它 success，gate 也 needs 它，
+  # check_release_gates.py 擋住這些接線被拿掉。代價是每次 build 範圍內的 PR
+  # 多一次 runtime build（含兩個 app 的 node build）。
+  runtime-boot:
+    needs: [changes]
+    if: needs.changes.outputs.viewer == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # usd-viewer 從上游 `src` submodule 建置，runtime 兩個 app 都要。
+          submodules: recursive
+
+      # 工作內容就是這一行，check_release_gates.py 把它釘住（GATE_WORK_DRIVERS）：
+      # 不能加參數、`env:`、`shell:`、`|| true`。
+      - name: Boot runtime as deployed (setup.toml -> compose -> run.sh -t runtime -d)
+        run: bash script/ci/runtime_boot_smoke.sh
+
   # ------------------- version-shape gate, before the damage ----------------
   # The authoritative answer to "can this ref be published?", placed BEFORE
   # anything irreversible happens. It runs script/ci/derive_image_tag.sh -- the
@@ -294,7 +332,9 @@ jobs:
     # "call-release failed, so no Release was cut" into "the recovery dispatch
     # publishes the image anyway". Do not narrow that guard's condition without
     # revisiting this one.
-    needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence]
+    # runtime-boot（#136）與 call-docker-build 同樣是前提：它沒成功，預設的
+    # skip 傳遞就擋住 Release。
+    needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
     if: >-
       startsWith(github.ref, 'refs/tags/')
       && !(github.event_name == 'workflow_dispatch'
@@ -402,10 +442,13 @@ jobs:
     # skipped, failed, cancelled and timed-out all block the publish, on the
     # tag path AND on the manual escape-hatch path (which is why a non-empty
     # publish_image_tag makes the Tier B job run for that dispatch too).
-    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence]
+    # runtime-boot（#136）：沒有照部署方式啟動過的 runtime 不推 image，所以
+    # 下面要求它 success，和 call-docker-build 一樣。
+    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
     if: >-
       !cancelled()
       && needs.call-docker-build.result == 'success'
+      && needs.runtime-boot.result == 'success'
       && needs.tier-b-visual-e2e.result == 'success'
       && needs.require-picture-evidence.result == 'success'
       && (needs.call-release.result == 'success'
@@ -837,7 +880,7 @@ jobs:
   # publish-image keep needing tier-b-visual-e2e directly, so this `always()`
   # can never let a release through.
   gate:
-    needs: [changes, commit-attribution, call-docker-build, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]
+    needs: [changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:

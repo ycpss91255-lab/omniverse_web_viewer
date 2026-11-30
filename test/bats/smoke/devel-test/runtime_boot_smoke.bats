@@ -1,0 +1,474 @@
+#!/usr/bin/env bats
+#
+# script/ci/runtime_boot_smoke.sh 的判斷（#136，ycpss91255-lab/.github#56 第 3
+# 層「系統測試」）。
+#
+# 那支腳本照部署方式把 runtime 跑起來：repo 出貨的 setup.toml -> setup.sh ->
+# build.sh -t runtime -> run.sh -t runtime -d（compose 的 `runtime` service，
+# 帶 env_file、init、network_mode、restart: unless-stopped），然後判斷容器
+# 有沒有真的在跑、頁面對不對、環境變數是不是 setup.toml 寫的、收到 SIGTERM
+# 會不會結束。真的跑一次在 CI 的 `runtime-boot` job；這裡沒有 docker daemon，
+# 用假的 docker / curl 與假的 base wrapper 只測「判斷」本身：每一種壞掉的
+# 樣子都要讓腳本失敗，而且失敗時一樣要收掉容器。
+#
+# 假的 docker 不讀 setup.toml。容器「有」哪些環境變數、serve 的是哪一個 app
+# 的 index.html，都由各個 case 另外指定，所以腳本要自己從 setup.toml 讀出
+# 預期值再去比，不能從同一個來源抄答案。
+#
+# 腳本由 `devel-test` stage 複製到 /ci/；出貨的 setup.toml 在 /doc/setup.toml。
+
+SCRIPT="/ci/runtime_boot_smoke.sh"
+SHIPPED_SETUP_TOML="/doc/setup.toml"
+PROJECT="owv-runtime-boot-bats"
+
+setup() {
+  load "${BATS_TEST_DIRNAME}/test_helper"
+
+  TMP="${BATS_TEST_TMPDIR:-$(mktemp -d)}"
+  STUB_BIN="${TMP}/bin"
+  STUB_STATE="${TMP}/state"
+  STUB_APP_ROOT="${TMP}/container"
+  FAKE_ROOT="${TMP}/repo"
+  STUB_ENV_FILE="${TMP}/container.env"
+  mkdir -p "${STUB_BIN}" "${STUB_STATE}" "${FAKE_ROOT}/script" \
+    "${STUB_APP_ROOT}/app/stream-only/dist" \
+    "${STUB_APP_ROOT}/app/usd-viewer/dist"
+
+  # 容器裡兩個 app 的 index.html。內容不同，才分得出 serve 的是哪一個。
+  printf '<!doctype html><title>stream-only</title>\n' \
+    > "${STUB_APP_ROOT}/app/stream-only/dist/index.html"
+  printf '<!doctype html><title>usd-viewer</title>\n' \
+    > "${STUB_APP_ROOT}/app/usd-viewer/dist/index.html"
+
+  cp "${SHIPPED_SETUP_TOML}" "${FAKE_ROOT}/setup.toml"
+  _container_env \
+    SIGNALING_SERVER=203.0.113.7 \
+    SIGNALING_PORT=49123 \
+    SERVE_PORT=5199 \
+    VIEWER_UI_MODE=usd-viewer
+
+  _write_wrappers
+  _write_docker_stub
+  _write_curl_stub
+}
+
+# _container_env KEY=VALUE... -- 容器裡 printenv 看得到的值。
+_container_env() {
+  printf '%s\n' "$@" > "${STUB_ENV_FILE}"
+}
+
+# 假的 base wrapper。setup.sh 寫出開發者自己的 .env.generated（project 名稱
+# 是 dev-project），run.sh 記下它啟動時讀到的 project，並讓假 docker 開始回報
+# 有一個容器。
+_write_wrappers() {
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'root="$(cd "$(dirname "$0")/.." && pwd)"' \
+    'echo "setup.sh $*" >> "${STUB_STATE}/wrappers.argv"' \
+    'printf "%s\n" "DOCKER_HUB_USER=dev" "IMAGE_NAME=omniverse_web_viewer" \' \
+    '  "PROJECT_NAME=dev-project" "WS_PATH=/home/dev/ws" > "${root}/.env.generated"' \
+    ': > "${root}/compose.yaml"' \
+    'exit "${STUB_SETUP_RC:-0}"' \
+    > "${FAKE_ROOT}/script/setup.sh"
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'echo "build.sh $*" >> "${STUB_STATE}/wrappers.argv"' \
+    'exit "${STUB_BUILD_RC:-0}"' \
+    > "${FAKE_ROOT}/script/build.sh"
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'root="$(cd "$(dirname "$0")/.." && pwd)"' \
+    'echo "run.sh $*" >> "${STUB_STATE}/wrappers.argv"' \
+    'grep -E "^(PROJECT_NAME|DOCKER_HUB_USER)=" "${root}/.env.generated" \' \
+    '  > "${STUB_STATE}/run-saw"' \
+    'if [ -z "${STUB_NO_CONTAINER:-}" ]; then : > "${STUB_STATE}/started"; fi' \
+    'exit "${STUB_RUN_RC:-0}"' \
+    > "${FAKE_ROOT}/script/run.sh"
+  chmod 0755 "${FAKE_ROOT}/script/"*.sh
+}
+
+# 假的 docker：記下每一次呼叫，依 case 給的狀態回答。
+#   STUB_STATUS / STUB_RESTARTS  inspect 回報的狀態與 RestartCount
+#   STUB_RESTART_AFTER=<n>       第 n 次 inspect 之後 RestartCount 變成 1
+#   STUB_IGNORE_TERM=1           收到 SIGTERM 也不結束
+_write_docker_stub() {
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'state="${STUB_STATE:?}"' \
+    'printf "%s\n" "$*" >> "${state}/docker.argv"' \
+    'sub="${1:-}"' \
+    'shift || true' \
+    'case "${sub}" in' \
+    '  ps)' \
+    '    if [ -f "${state}/started" ] && [ ! -f "${state}/removed" ]; then' \
+    '      echo stubcid' \
+    '    fi' \
+    '    ;;' \
+    '  inspect)' \
+    '    [ -f "${state}/removed" ] && exit 1' \
+    '    n=$(( $(cat "${state}/inspects" 2>/dev/null || echo 0) + 1 ))' \
+    '    echo "${n}" > "${state}/inspects"' \
+    '    status="${STUB_STATUS:-running}"' \
+    '    restarts="${STUB_RESTARTS:-0}"' \
+    '    if [ -n "${STUB_RESTART_AFTER:-}" ] && [ "${n}" -gt "${STUB_RESTART_AFTER}" ]; then' \
+    '      restarts=1' \
+    '    fi' \
+    '    if [ -f "${state}/killed" ] && [ -z "${STUB_IGNORE_TERM:-}" ]; then' \
+    '      status=exited' \
+    '    fi' \
+    '    echo "${status} ${restarts}"' \
+    '    ;;' \
+    '  exec)' \
+    '    case " $* " in' \
+    '      *" bash -s "*)' \
+    '        # serve_parentage 探針：記下 stdin 收到的內容與參數，狀態碼由 case 指定。' \
+    '        cat > "${state}/probe.stdin"' \
+    '        printf "%s\n" "$*" > "${state}/probe.argv"' \
+    '        echo "${STUB_PROBE_MSG:-}" >&2' \
+    '        exit "${STUB_PROBE_RC:-0}"' \
+    '        ;;' \
+    '    esac' \
+    '    shift' \
+    '    case "${1:-}" in' \
+    '      printenv)' \
+    '        line="$(grep -m1 "^$2=" "${STUB_ENV_FILE}")" || exit 1' \
+    '        printf "%s\n" "${line#*=}"' \
+    '        ;;' \
+    '      cat) cat "${STUB_APP_ROOT}$2" ;;' \
+    '      *) exit 2 ;;' \
+    '    esac' \
+    '    ;;' \
+    '  image)' \
+    '    # docker image inspect：image 的 Config.Env 由 STUB_IMAGE_ENV（空白分隔）給，' \
+    '    # 指定 json 格式就回 JSON 陣列，其餘一行一個 KEY=VALUE。' \
+    '    if [ "$*" != "${*#*json}" ]; then' \
+    '      printf "["; sep=""' \
+    '      for kv in ${STUB_IMAGE_ENV:-}; do printf "%s\"%s\"" "${sep}" "${kv}"; sep=","; done' \
+    '      printf "]\n"' \
+    '    else' \
+    '      for kv in ${STUB_IMAGE_ENV:-}; do printf "%s\n" "${kv}"; done' \
+    '    fi' \
+    '    ;;' \
+    '  kill) : > "${state}/killed" ;;' \
+    '  compose | rm) : > "${state}/removed" ;;' \
+    '  *) : ;;' \
+    'esac' \
+    > "${STUB_BIN}/docker"
+  chmod 0755 "${STUB_BIN}/docker"
+}
+
+# 假的 curl：容器跑起來之後才有東西在 STUB_LISTEN_PORT（預設 5199）上回應，
+# 回的是 STUB_SERVED_APP（預設 usd-viewer）的 index.html。
+#   STUB_PORT_BUSY=1   容器還沒起來，那個 port 上就已經有別的服務
+_write_curl_stub() {
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'state="${STUB_STATE:?}"' \
+    'url="${*: -1}"' \
+    'printf "%s\n" "${url}" >> "${state}/curl.argv"' \
+    'hostport="${url#http://}"' \
+    'hostport="${hostport%%/*}"' \
+    'if [ -n "${STUB_PORT_BUSY:-}" ]; then echo "someone else"; exit 0; fi' \
+    '[ -f "${state}/started" ] && [ ! -f "${state}/killed" ] || exit 7' \
+    '[ "${hostport}" = "127.0.0.1:${STUB_LISTEN_PORT:-5199}" ] || exit 7' \
+    'cat "${STUB_APP_ROOT}/app/${STUB_SERVED_APP:-usd-viewer}/dist/index.html"' \
+    > "${STUB_BIN}/curl"
+  chmod 0755 "${STUB_BIN}/curl"
+}
+
+# _smoke [VAR=VALUE...] -- 以假的環境跑腳本。
+_smoke() {
+  run env \
+    PATH="${STUB_BIN}:${PATH}" \
+    STUB_STATE="${STUB_STATE}" \
+    STUB_APP_ROOT="${STUB_APP_ROOT}" \
+    STUB_ENV_FILE="${STUB_ENV_FILE}" \
+    RUNTIME_BOOT_REPO_ROOT="${FAKE_ROOT}" \
+    RUNTIME_BOOT_PROJECT="${PROJECT}" \
+    RUNTIME_BOOT_SETTLE=2 \
+    RUNTIME_BOOT_POLL=1 \
+    RUNTIME_BOOT_HTTP_WAIT=2 \
+    RUNTIME_BOOT_STOP_TIMEOUT=2 \
+    "$@" \
+    bash "${SCRIPT}"
+}
+
+# _assert_torn_down -- 容器收掉了、開發者的 .env.generated 還原了。
+_assert_torn_down() {
+  run grep -E "^compose -p ${PROJECT} .* down " "${STUB_STATE}/docker.argv"
+  assert_success
+  run grep -qx "PROJECT_NAME=dev-project" "${FAKE_ROOT}/.env.generated"
+  assert_success
+  run grep -qx "DOCKER_HUB_USER=dev" "${FAKE_ROOT}/.env.generated"
+  assert_success
+}
+
+# ------------------------------------------------------------- 正常的部署 --
+
+# why: 出貨的 setup.toml、容器在跑、沒有重啟、SERVE_PORT 回 usd-viewer 的
+# index.html、環境變數一致、SIGTERM 後結束：全部通過
+@test "runtime-boot: the shipped setup.toml booting as deployed passes" {
+  _smoke
+  assert_success
+  assert_output --partial "[runtime-boot] OK"
+  run cat "${STUB_STATE}/wrappers.argv"
+  assert_line "setup.sh apply"
+  assert_line "build.sh -t runtime"
+  assert_line "run.sh -t runtime -d"
+  _assert_torn_down
+}
+
+# why: 第二種人類寫法的 setup.toml（literal 字串、等號兩側沒有空白、行尾註
+# 解、`env_` 以外的鍵被忽略，和 setup.sh 一樣）也要讀得出同一組預期值
+@test "runtime-boot: another way of writing the same [environment] passes" {
+  printf '%s\n' \
+    '[environment]  # deploy values' \
+    "env_4='VIEWER_UI_MODE=stream-only'" \
+    "env_1 =  'SIGNALING_SERVER=127.0.0.1'   # the Kit host" \
+    'env_2="SIGNALING_PORT=49100"' \
+    "env_3 = 'SERVE_PORT=5173'" \
+    'note = "ignored by setup.sh, so ignored here"' \
+    '' \
+    '[logging]' \
+    'env_9 = "NOT_IN_ENVIRONMENT=1"' \
+    > "${FAKE_ROOT}/setup.toml"
+  _smoke
+  assert_success
+  assert_output --partial "[runtime-boot] OK"
+}
+
+# why: VIEWER_UI_MODE 選 usd-viewer 時，SERVE_PORT 要回 usd-viewer 的頁面
+@test "runtime-boot: usd-viewer mode serving the usd-viewer app passes" {
+  sed -i 's/VIEWER_UI_MODE=stream-only/VIEWER_UI_MODE=usd-viewer/' \
+    "${FAKE_ROOT}/setup.toml"
+  _smoke STUB_SERVED_APP=usd-viewer
+  assert_success
+  assert_output --partial "[runtime-boot] OK"
+}
+
+# why: entrypoint 接受的 `tcp://<host>:<port>` 寫法，要對那個 port 檢查
+@test "runtime-boot: a tcp:// SERVE_PORT is probed on its own port" {
+  sed -i 's|SERVE_PORT=5173|SERVE_PORT=tcp://0.0.0.0:5180|' \
+    "${FAKE_ROOT}/setup.toml"
+  _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49123 \
+    SERVE_PORT=tcp://0.0.0.0:5199 VIEWER_UI_MODE=usd-viewer
+  _smoke STUB_LISTEN_PORT=5199
+  assert_success
+  run grep -q "127.0.0.1:5199" "${STUB_STATE}/curl.argv"
+  assert_success
+}
+
+# why: 用這次專屬的 compose project 與 image 名稱啟動，不碰開發者或其他工作
+# 的 stack；結束後還原 .env.generated
+@test "runtime-boot: the stack runs under its own project and image name" {
+  _smoke
+  assert_success
+  run cat "${STUB_STATE}/run-saw"
+  assert_line "PROJECT_NAME=${PROJECT}"
+  assert_line "DOCKER_HUB_USER=${PROJECT}"
+  _assert_torn_down
+}
+
+# why: setup.toml 是暫時改寫的，成功或 setup.sh 失敗後都要逐位元組還原
+@test "runtime-boot: setup.toml is restored byte-for-byte on success and failure" {
+  cp "${FAKE_ROOT}/setup.toml" "${TMP}/original-setup.toml"
+  _smoke
+  assert_success
+  cmp "${TMP}/original-setup.toml" "${FAKE_ROOT}/setup.toml"
+
+  _smoke STUB_SETUP_RC=3
+  assert_failure 1
+  assert_output --partial "setup.sh apply exited 3"
+  cmp "${TMP}/original-setup.toml" "${FAKE_ROOT}/setup.toml"
+}
+
+# ------------------------------------------------------------ 重啟、沒在跑 --
+
+# why: 一啟動就在重啟（RestartCount 不是 0）要失敗：重啟中的容器在兩次重啟
+# 之間也會是 running，只看狀態會偶爾放過
+@test "runtime-boot: a container that has restarted fails" {
+  _smoke STUB_RESTARTS=1
+  assert_failure 1
+  assert_output --partial "RestartCount=1"
+  _assert_torn_down
+}
+
+# why: 等待期間才開始重啟也要抓到，所以整段等待都要檢查
+@test "runtime-boot: a restart during the settle window fails" {
+  _smoke STUB_RESTART_AFTER=2
+  assert_failure 1
+  assert_output --partial "RestartCount=1"
+  _assert_torn_down
+}
+
+# why: 狀態不是 running（restarting、exited）要失敗
+@test "runtime-boot: a container that is not running fails" {
+  _smoke STUB_STATUS=restarting
+  assert_failure 1
+  assert_output --partial "is restarting"
+  _assert_torn_down
+}
+
+# why: run.sh 回 0 但 project 裡找不到容器，不能當成通過
+@test "runtime-boot: no container in the project fails" {
+  _smoke STUB_NO_CONTAINER=1
+  assert_failure 1
+  assert_output --partial "no runtime container"
+}
+
+# why: run.sh 失敗就是失敗，而且一樣要收掉
+@test "runtime-boot: run.sh failing fails and still tears down" {
+  _smoke STUB_RUN_RC=3
+  assert_failure 1
+  assert_output --partial "run.sh -t runtime -d exited 3"
+  _assert_torn_down
+}
+
+# ---------------------------------------------------------------- 錯的頁面 --
+
+# why: SERVE_PORT 回的是另一個 app 的 index.html 要失敗
+@test "runtime-boot: serving the other app's page fails" {
+  _smoke STUB_SERVED_APP=stream-only
+  assert_failure 1
+  assert_output --partial "not /app/usd-viewer/dist/index.html"
+  _assert_torn_down
+}
+
+# why: SERVE_PORT 上沒有東西回應要失敗
+@test "runtime-boot: nothing answering on SERVE_PORT fails" {
+  _smoke STUB_LISTEN_PORT=5999
+  assert_failure 1
+  assert_output --partial "127.0.0.1:5199"
+  _assert_torn_down
+}
+
+# why: 容器起來之前 SERVE_PORT 就有別的服務在回應時拒絕啟動，否則量到的是
+# 別人的服務
+@test "runtime-boot: a SERVE_PORT already in use is refused before starting" {
+  _smoke STUB_PORT_BUSY=1
+  assert_failure 1
+  assert_output --partial "already answering"
+  run grep -q "run.sh" "${STUB_STATE}/wrappers.argv"
+  assert_failure
+}
+
+# ------------------------------------------------------- 環境變數不一致 --
+
+# why: 容器內的值和 setup.toml 的 [environment] 不一樣要失敗，並說出是哪個鍵
+@test "runtime-boot: a container value differing from setup.toml fails" {
+  _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49200 \
+    SERVE_PORT=5199 VIEWER_UI_MODE=usd-viewer
+  _smoke
+  assert_failure 1
+  assert_output --partial "SIGNALING_PORT"
+  assert_output --partial "49200"
+  _assert_torn_down
+}
+
+# why: setup.toml 有、容器裡沒有的鍵要失敗
+@test "runtime-boot: a key missing from the container fails" {
+  _container_env SIGNALING_PORT=49123 SERVE_PORT=5199 \
+    VIEWER_UI_MODE=usd-viewer
+  _smoke
+  assert_failure 1
+  assert_output --partial "SIGNALING_SERVER"
+  _assert_torn_down
+}
+
+# why: 比對要用「不是 image 預設值」的值才有意義（owv#136）。容器拿到的是
+# Dockerfile 的預設（127.0.0.1 / 49100 / 5173 / stream-only，env_file 沒有
+# 生效的樣子）時，腳本寫進 setup.toml 的非預設值（49123 / 5199 / usd-viewer）
+# 對不上，必須失敗並說出是哪些鍵；拿出貨的 setup.toml 當預期值會和預設值
+# 相同，這一種壞掉的樣子就看不出來。
+@test "runtime-boot: a container left on the image defaults fails against the non-default values" {
+  _container_env SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 \
+    SERVE_PORT=5173 VIEWER_UI_MODE=stream-only
+  _smoke STUB_LISTEN_PORT=5199 STUB_SERVED_APP=usd-viewer
+  assert_failure 1
+  assert_output --partial "SIGNALING_PORT: setup.toml has '49123', the container has '49100'"
+  assert_output --partial "SERVE_PORT: setup.toml has '5199', the container has '5173'"
+  assert_output --partial "VIEWER_UI_MODE: setup.toml has 'usd-viewer', the container has 'stream-only'"
+  _assert_torn_down
+}
+
+# why: 覆寫值若剛好等於 image 的預設值，比對就分不出 env_file 有沒有生效
+# （owv#136）。腳本要讀 built image 的 Config.Env，發現某個覆寫值和預設相同就
+# 拒絕執行，並說出是哪個鍵；預設值用字面值給，不從腳本抄。
+@test "runtime-boot: an override equal to an image default is refused" {
+  _smoke STUB_IMAGE_ENV="SERVE_PORT=5199 LANG=en_US.UTF-8"
+  assert_failure 1
+  assert_output --partial "SERVE_PORT"
+  assert_output --partial "image default"
+  _assert_torn_down
+}
+
+# ------------------------------------------------------- serve 的父行程 --
+
+# why: serve 必須是 init 的直接子行程（owv#136）。腳本要把 serve_parentage.sh
+# 原樣從 stdin 餵進容器（docker exec -i ... bash -s -- <SERVE_PORT>），探針
+# 回非 0 時整個 smoke 要失敗並帶出探針的訊息；預期的 stdin 內容與 port 用
+# repo 的檔案與 setup 覆寫的字面值 5199，不從腳本抄。
+@test "runtime-boot: a failing serve_parentage probe fails the run and gets the repo script on stdin" {
+  _smoke STUB_PROBE_RC=1 STUB_PROBE_MSG="listener pid=42 PPid=7 parent comm=sh"
+  assert_failure 1
+  assert_output --partial "PPid=7"
+  run cmp "${STUB_STATE}/probe.stdin" /ci/serve_parentage.sh
+  assert_success
+  run grep -F -- "bash -s -- 5199" "${STUB_STATE}/probe.argv"
+  assert_success
+  _assert_torn_down
+}
+
+# ------------------------------------------------------------------ SIGTERM --
+
+# why: 送 SIGTERM 後在時限內沒有結束要失敗
+@test "runtime-boot: a container that ignores SIGTERM fails" {
+  _smoke STUB_IGNORE_TERM=1
+  assert_failure 1
+  assert_output --partial "SIGTERM"
+  run grep -q "^kill --signal TERM stubcid$" "${STUB_STATE}/docker.argv"
+  assert_success
+  _assert_torn_down
+}
+
+# ------------------------------------------------------------ 讀不懂的輸入 --
+
+# why: [environment] 裡讀不懂的值（沒有引號，不是 TOML 字串）要拒絕，不猜
+@test "runtime-boot: an [environment] value that is not a TOML string is refused" {
+  printf '%s\n' '[environment]' 'env_1 = SERVE_PORT=5173' \
+    > "${FAKE_ROOT}/setup.toml"
+  _smoke
+  assert_failure 1
+  assert_output --partial "env_1"
+  run grep -q "run.sh" "${STUB_STATE}/wrappers.argv"
+  assert_failure
+}
+
+# why: 沒有任何 env_N 時沒有東西可以比，不能當成一致
+@test "runtime-boot: a setup.toml with no env_N entries is refused" {
+  printf '%s\n' '[environment]' '' '[logging]' 'driver = "json-file"' \
+    > "${FAKE_ROOT}/setup.toml"
+  _smoke
+  assert_failure 1
+  assert_output --partial "no env_N"
+}
+
+# why: compose project 名稱不合法時拒絕，不帶著它去 down
+@test "runtime-boot: an invalid project name is refused" {
+  _smoke RUNTIME_BOOT_PROJECT="Bad Name"
+  assert_failure 1
+  assert_output --partial "project name"
+  run grep -q "^compose" "${STUB_STATE}/docker.argv"
+  assert_failure
+}
+
+# why: `--print-expected-env` 從出貨的 setup.toml 讀出 README 寫的四個鍵
+@test "runtime-boot: --print-expected-env reads the shipped setup.toml" {
+  run env RUNTIME_BOOT_REPO_ROOT="${FAKE_ROOT}" bash "${SCRIPT}" \
+    --print-expected-env
+  assert_success
+  assert_line --regexp '^SIGNALING_SERVER='
+  assert_line --regexp '^SIGNALING_PORT='
+  assert_line --regexp '^SERVE_PORT='
+  assert_line --regexp '^VIEWER_UI_MODE='
+}
