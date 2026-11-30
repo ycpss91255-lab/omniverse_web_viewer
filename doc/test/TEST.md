@@ -92,7 +92,7 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `example: a failed connect is not rendered with String()` | The library rejects with plain objects (`throw{action,status,info:"..."}`), so `String(e)` is `[object Object]` and the only actionable sentence is discarded. Asserts `describeStreamError` is used instead |
 | `example: stage block names no usd-viewer path (owv#152)` | The example stage borrows the default mode dir as a path alias; its block (incl. comments) must not name `usd-viewer`, an app it does not build |
 
-## test/bats/smoke/devel-test/readme_operator_claims.bats (4)
+## test/bats/smoke/devel-test/readme_operator_claims.bats (6)
 
 The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. Not a doc-sync tool and not a spell check: the four READMEs each told the user to write `SIGNALING_SERVER = <host-ip>` under `[environment]` in `setup.toml`, and the grammar is `env_N = KEY=VALUE` -- base's `setup.sh` collects only keys beginning `env_`, and one that does not is dropped with no warning and exit 0. Reproduced on a scratch copy before this spec was written: with the README's form `./script/setup.sh apply` exits 0 with zero warnings and the generated `compose.yaml` contains no `SIGNALING_SERVER` at all; with the `env_N` form it carries it. An operator following the primary override instruction got a viewer dialling `127.0.0.1`, HTTP 200, and no picture -- indistinguishable from a broken producer. It shipped for four versions because nothing in this repo reads a README. The `devel-test` stage `COPY`s the four READMEs and `setup.toml` to `/doc/`, below the lint RUNs for the same layer-invalidation reason the workflow COPY gives.
 
@@ -102,6 +102,8 @@ The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. No
 | `readme: the [environment] example uses the grammar setup.sh collects` | Every key in the fenced `[environment]` example must be `env_N`; asserts the block was non-empty, so an example that disappears is not a silent pass |
 | `readme: every variable the example names exists in setup.toml` | The README cannot name a variable the shipped `setup.toml` does not set |
 | `readme: setup.toml's own [environment] keys are all env_N` | The other direction: the file the README points at must itself hold the grammar |
+| `readme: the VIEWER_UI_MODE row does not offer the removed usd-viewer (owv#153)` | The variable row in all four READMEs must name `stream-only` and must not offer the removed `usd-viewer`: an operator copying it gets a container that exits 1 |
+| `host.yaml.example: viewer.ui_mode is stream-only, not the removed usd-viewer (owv#153)` | The shipped example (read from the image copy, not a fixture) is what operators copy to /etc/host.yaml; its `viewer.ui_mode` must be the one value the entrypoint accepts |
 
 ## test/bats/smoke/devel-test/derive_image_tag.bats (15)
 
