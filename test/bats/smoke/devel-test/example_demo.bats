@@ -90,7 +90,7 @@ setup() {
 }
 
 # why: owv#152 -- the example stage builds no usd-viewer app, yet it borrowed
-# /app/usd-viewer/dist and ENV VIEWER_UI_MODE=usd-viewer just to satisfy the
+# /app/usd-viewer/dist and an app-selector ENV just to satisfy the
 # generic entrypoint path. Extracts the stage block from /lint/Dockerfile (from
 # `FROM devel-base AS example` to the next FROM) and expects the literal 0
 # occurrences of `usd-viewer` (comments included). The non-empty / `serve -s`
