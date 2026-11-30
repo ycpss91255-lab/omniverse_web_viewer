@@ -3,8 +3,8 @@
 # Tier B visual acceptance (#48) -- in-container runner.
 #
 # Runs INSIDE the Dockerfile `e2e-test` stage, but at container RUNTIME (not as
-# a build RUN like run-in-image.sh): the assertion needs a live Kit producer on
-# the host network, which no `docker build` can reach. `e2e-test` is FROM
+# a build RUN like run-in-image.sh): the assertion needs a live Kit producer in
+# the producer's network namespace (joined via `--network container:<producer>`), which no `docker build` can reach. `e2e-test` is FROM
 # runtime, so this container already carries BOTH the real served dist and
 # Playwright + Chromium -- one container is the viewer AND the browser, which
 # is also why nothing here has to cross a container boundary to reach the page.
@@ -69,12 +69,15 @@ echo "=== tier-b: mode=${MODE} serve=${SERVE_PORT} producer=${SIGNALING_SERVER}:
 # MEDIA_PORT deliberately UNSET: it renders to the literal null, so the library
 # negotiates media via SDP (D1). Pinning it here would assert a knob rather than
 # a picture, and would have to agree with whatever the producer's Kit chose.
+# The command is base's orchestrator, the image ENTRYPOINT (#77): it sources
+# the bringup at /entrypoint.sh (which renders the bundle), then exec's serve.
 env \
   SIGNALING_SERVER="${SIGNALING_SERVER}" \
   SIGNALING_PORT="${SIGNALING_PORT}" \
   VIEWER_UI_MODE="${MODE}" \
   SERVE_PORT="${SERVE_PORT}" \
-  /entrypoint.sh serve -s "/app/${MODE}/dist" -l "${SERVE_PORT}" >"${SERVE_LOG}" 2>&1 &
+  /usr/local/lib/base/entrypoint.sh \
+  serve -s "/app/${MODE}/dist" -l "${SERVE_PORT}" >"${SERVE_LOG}" 2>&1 &
 server_pid="$!"
 
 if ! wait_for_port "${BASE_URL}"; then
