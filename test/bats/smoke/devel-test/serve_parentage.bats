@@ -26,10 +26,24 @@ setup() {
   INIT_PID=""
 }
 
+# init 自成一個 process group（setsid），teardown 殺整個 group：只殺 init 的
+# 直接子行程會讓「夾在中間的 bash」被殺、serve 變孤兒而活下來，並一直握著
+# bats 的 fd，docker build 的 RUN 永遠不結束（owv#136）。殺完要斷言 group
+# 裡沒有任何行程倖存。
 teardown() {
   if [[ -n "${INIT_PID}" ]]; then
-    pkill -P "${INIT_PID}" 2>/dev/null || true
-    kill "${INIT_PID}" 2>/dev/null || true
+    kill -TERM -- "-${INIT_PID}" 2>/dev/null || true
+    local i
+    for i in $(seq 1 25); do
+      pgrep -g "${INIT_PID}" >/dev/null 2>&1 || break
+      sleep 0.2
+    done
+    kill -KILL -- "-${INIT_PID}" 2>/dev/null || true
+    sleep 0.2
+    if pgrep -g "${INIT_PID}" >/dev/null 2>&1; then
+      ps -o pid,ppid,pgid,cmd -g "${INIT_PID}" >&2
+      return 1
+    fi
   fi
 }
 
@@ -48,8 +62,8 @@ wait_listening() {
 @test "基底啟動腳本有 exec：serve 的父行程就是 init" {
   [ -x "${ENTRYPOINT}" ]
 
-  "${INIT_BIN}" -c "${ENTRYPOINT} serve -s ${DIST} -l ${PORT} & wait" \
-    >"${TMP}/init.log" 2>&1 &
+  setsid "${INIT_BIN}" -c "${ENTRYPOINT} serve -s ${DIST} -l ${PORT} & wait" \
+    >"${TMP}/init.log" 2>&1 </dev/null 3>&- &
   INIT_PID=$!
   wait_listening
 
@@ -71,8 +85,8 @@ wait_listening() {
   chmod +x "${noexec}"
   ! cmp -s "${ENTRYPOINT}" "${noexec}"
 
-  "${INIT_BIN}" -c "${noexec} serve -s ${DIST} -l ${PORT} & wait" \
-    >"${TMP}/init.log" 2>&1 &
+  setsid "${INIT_BIN}" -c "${noexec} serve -s ${DIST} -l ${PORT} & wait" \
+    >"${TMP}/init.log" 2>&1 </dev/null 3>&- &
   INIT_PID=$!
   wait_listening
 
