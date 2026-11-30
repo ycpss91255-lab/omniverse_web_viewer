@@ -103,7 +103,7 @@ org 統一介面 `test --changed` / `test --all` / `test --level <unit|integrati
 
 <!-- generated: catalogue sections -->
 
-## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (59)
+## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (58)
 
 Two-app config-injection model (S5): the build preserves sentinel-bearing chunks as `*.js.tmpl` per app dir (`/app/usd-viewer/dist`, `/app/stream-only/dist`); the entrypoint resolves `VIEWER_UI_MODE` (app selector), validates every value, and re-renders ONLY the active app's templates on every boot with 3 seds (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
 
@@ -121,15 +121,14 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `stream-only build preserves all three sentinels in templates` | stream-only carries server/port/media (from `streamTarget.json`) |
 | `default mode (stream-only) renders defaults + clears sentinels` | Render path: sentinels gone from `*.js`, kept in `*.js.tmpl` |
 | `default mode renders ONLY the stream-only dir, not usd-viewer` | Mode isolation -- inactive app untouched |
-| `usd-viewer applies SIGNALING_SERVER env override` | Distinctive-IP render proof |
-| `usd-viewer applies SIGNALING_PORT env override` | Distinctive-PORT render proof -- every other port assertion used 49100, which is the baked default |
+| `VIEWER_UI_MODE=usd-viewer is rejected as removed (owv#153)` | removed ui_mode is rejected with a readable message (env path) |
+| `viewer.ui_mode: usd-viewer in host.yaml is rejected as removed (owv#153)` | removed ui_mode is rejected with the same message when host.yaml supplies it (quoted, and bare with a trailing comment) |
 | `VIEWER_UI_MODE=stream-only renders the stream-only dir` | App selector switches the render target |
 | `stream-only unset MEDIA_PORT renders literal null (negotiate, D1)` | Media default = null = SDP negotiation |
 | `stream-only MEDIA_PORT=47998 pins the media port` | Media knob pinned when set (D1) |
 | `re-render is idempotent with changed values (de-one-shot, #17)` | Second render wins, first value gone |
 | `host.yaml public_ip takes precedence over env` | `host.yaml` > env > default |
 | `host.yaml inline comment is stripped from the value` | `yaml_value` comment handling (#104-class) |
-| `host.yaml viewer.ui_mode selects the served app` | App selector via host.yaml |
 | `host.yaml public_ip in a FOREIGN section does not win` | `/etc/host.yaml` is shared with other containers by design (isaac#65); an unscoped lookup let a foreign section's `public_ip` silently repoint the viewer, exit 0 and HTTP 200 |
 | `host.yaml ui_mode in a FOREIGN section is ignored, not enum-checked` | The same unscoped lookup made a foreign `ui_mode` fail our enum and refuse to boot |
 | `a FLAT host.yaml key is refused, not silently ignored` | Scoping the lookup to `network:` / `viewer:` stopped matching column 0, so a flat `public_ip:` went from working to being ignored -- exit 0, HTTP 200, dialling the env default instead of the address in the file. Refused with the section named, not guessed at (exit 1) |
@@ -181,7 +180,7 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `example: a failed connect is not rendered with String()` | The library rejects with plain objects (`throw{action,status,info:"..."}`), so `String(e)` is `[object Object]` and the only actionable sentence is discarded. Asserts `describeStreamError` is used instead |
 | `example: stage block names no usd-viewer path (owv#152)` | The example stage borrows the default mode dir as a path alias; its block (incl. comments) must not name `usd-viewer`, an app it does not build |
 
-## test/bats/smoke/devel-test/readme_operator_claims.bats (4)
+## test/bats/smoke/devel-test/readme_operator_claims.bats (6)
 
 The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. Not a doc-sync tool and not a spell check: the four READMEs each told the user to write `SIGNALING_SERVER = <host-ip>` under `[environment]` in `setup.toml`, and the grammar is `env_N = KEY=VALUE` -- base's `setup.sh` collects only keys beginning `env_`, and one that does not is dropped with no warning and exit 0. Reproduced on a scratch copy before this spec was written: with the README's form `./script/setup.sh apply` exits 0 with zero warnings and the generated `compose.yaml` contains no `SIGNALING_SERVER` at all; with the `env_N` form it carries it. An operator following the primary override instruction got a viewer dialling `127.0.0.1`, HTTP 200, and no picture -- indistinguishable from a broken producer. It shipped for four versions because nothing in this repo reads a README. The `devel-test` stage `COPY`s the four READMEs and `setup.toml` to `/doc/`, below the lint RUNs for the same layer-invalidation reason the workflow COPY gives.
 
@@ -191,6 +190,8 @@ The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. No
 | `readme: the [environment] example uses the grammar setup.sh collects` | Every key in the fenced `[environment]` example must be `env_N`; asserts the block was non-empty, so an example that disappears is not a silent pass |
 | `readme: every variable the example names exists in setup.toml` | The README cannot name a variable the shipped `setup.toml` does not set |
 | `readme: setup.toml's own [environment] keys are all env_N` | The other direction: the file the README points at must itself hold the grammar |
+| `readme: the VIEWER_UI_MODE row does not offer the removed usd-viewer (owv#153)` | The variable row in all four READMEs must name `stream-only` and must not offer the removed `usd-viewer`: an operator copying it gets a container that exits 1 |
+| `host.yaml.example: viewer.ui_mode is stream-only, not the removed usd-viewer (owv#153)` | The shipped example (read from the image copy, not a fixture) is what operators copy to /etc/host.yaml; its `viewer.ui_mode` must be the one value the entrypoint accepts |
 
 ## test/bats/smoke/devel-test/derive_image_tag.bats (15)
 
@@ -350,7 +351,7 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | Test | Description |
 |------|-------------|
 | `the shipped runtime CMD serves the default app with no override` | 不覆寫任何值，預設 app 在預設 port 上被 serve |
-| `the shipped runtime CMD follows an operator-selected app and port` | 第二種合法寫法：`VIEWER_UI_MODE=usd-viewer` + 另一個 `SERVE_PORT` |
+| `the shipped runtime CMD follows an operator-selected port` | 第二種合法寫法：另一個 `SERVE_PORT`（owv#153 後只剩 stream-only） |
 | `a runtime CMD reading a misspelled port variable fails (#115)` | issue 的重現：`${SERVE_PORTX}`，serve 回 `ARG_MISSING_REQUIRED_LONGARG` |
 | `a runtime CMD listening on a port other than SERVE_PORT fails` | 程序活著但 `SERVE_PORT` 沒人回應 |
 | `a runtime CMD that ignores VIEWER_UI_MODE fails` | 寫死 app 路徑，只有比對 `index.html` 抓得到 |
@@ -672,7 +673,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 |------|-------------|
 | `the shipped setup.toml booting as deployed passes` | 出貨的 `setup.toml`，全部條件成立；也確認 wrapper 以 `apply`、`-t runtime`、`-t runtime -d` 被呼叫，並且收掉 |
 | `another way of writing the same [environment] passes` | 第二種人類寫法：literal 字串、等號兩側沒有空白、行尾註解、`env_` 以外的鍵被忽略（和 `setup.sh` 一樣） |
-| `usd-viewer mode serving the usd-viewer app passes` | `VIEWER_UI_MODE=usd-viewer` 時要回 usd-viewer 的頁面 |
+| `the override written for VIEWER_UI_MODE is not the removed usd-viewer (owv#153)` | 腳本啟動容器前寫進 `setup.toml` 的 `VIEWER_UI_MODE` 不能是已被 entrypoint 拒絕的 `usd-viewer`；只剩 `stream-only`，不參與預設值比對 |
 | `a tcp:// SERVE_PORT is probed on its own port` | 保留 `tcp://<host>:<port>` 的 host，改用 5199 探測 |
 | `the stack runs under its own project and image name` | `run.sh` 讀到的是這次專屬的 `PROJECT_NAME` / `DOCKER_HUB_USER`，結束後還原 |
 | `setup.toml is restored byte-for-byte on success and failure` | 用 `cmp` 確認成功與 `setup.sh` 失敗後都逐位元組還原出貨的 `setup.toml` |
@@ -726,17 +727,16 @@ The Tier B session warm-up decision (#126), run in the `devel-test` image by `ti
 
 Three suites, three Playwright projects, two gates. Standalone and `@nvidia`-free (outside the npm workspaces). All drive the REAL dist served by the `runtime` image.
 
-- **Tier 1 (10, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (`10.20.30.40:49177`, media `47998`), serves each mode, then runs Playwright against it. It names its two projects explicitly, so the Tier B project can share the directory without ever being picked up by the per-PR gate. 它另外會對 Tier B 的 project 執行一次 `playwright test --list`：只載入 spec、不執行、不開瀏覽器，所以 Tier B spec 載入失敗（例如 #88 之後 `visual_thresholds.json` 沒進 image、JSON import 少了 import attribute，讓每晚的 GPU job 紅了兩個多月）會在 per-PR 階段就讓 build 失敗。
+- **Tier 1 (9, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (`10.20.30.40:49177`, media `47998`), serves each mode, then runs Playwright against it. It names its two projects explicitly, so the Tier B project can share the directory without ever being picked up by the per-PR gate. 它另外會對 Tier B 的 project 執行一次 `playwright test --list`：只載入 spec、不執行、不開瀏覽器，所以 Tier B spec 載入失敗（例如 #88 之後 `visual_thresholds.json` 沒進 image、JSON import 少了 import attribute，讓每晚的 GPU job 紅了兩個多月）會在 per-PR 階段就讓 build 失敗。
 - **Tier B (1, self-hosted GPU; PRs by scope, push to main, tags -- #106)** -- `tier-b-visual.spec.ts`. `run-tier-b.sh` serves `stream-only` pointed at a REAL Kit producer and asserts real frames render.
 
-### `config-dial.spec.ts` (2) -- project `chromium`
+### `config-dial.spec.ts` (1) -- project `chromium`
 
 Tier-1 browser config-dial e2e (#47). The specs wrap `window.WebSocket` / `window.RTCPeerConnection` (via `addInitScript`, before app code) to record dial targets and listen for the `owv:dial` CustomEvent; the app dialing a dead host (async failure) is EXPECTED.
 
 | Test | Mode | Description |
 |------|------|-------------|
 | `stream-only dials the injected target` | stream-only | Asserts the `owv:dial` event detail (server/port/media) matches the injected values (media pinned == `MEDIA_PORT`, null when unset, D1); best-effort WS-URL corroboration; `#stream-status` not in error / no `invalid` |
-| `usd-viewer dials the injected target` | usd-viewer | BLACK BOX (upstream unmodified, no event): a short WebSocket-dial window, then a served-JS string-presence fallback -- injected server AND port present, `__OWV_SERVER__` and `__OWV_PORT__` sentinels both absent -- plus no uncaught page error. The dial branch is unreachable against the current upstream build (it starts on `Forms.AppOnly` and only connects after a Next click this spec never performs), which is exactly why the FALLBACK has to be the complete assertion; the window is kept short rather than removed so a future auto-dialing upstream still takes the stronger path |
 
 ### `status-loopback.spec.ts` (8) -- project `chromium-loopback`
 

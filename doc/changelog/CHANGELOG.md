@@ -2,11 +2,16 @@
 
 ## [Unreleased]
 
+### Breaking
+
+- entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
+
 ### Added
 - CI：Tier B 量測並回報 VRAM 峰值（owv#175）。新增 `script/ci/tier_b_vram.sh`，把 `nvidia-smi --query-gpu=memory.used` 的取樣換算成「最高取樣減去 producer 啟動前的 baseline」（MiB），輸出一行含 baseline、最大值、GPU 型號與總容量的報告，並附加到 `$GITHUB_STEP_SUMMARY`，讓兩台 self-hosted runner 能做容量規劃。`tier_b_visual_e2e.sh` 在啟動 producer 前取 baseline 並開始取樣，teardown 之後補最後一筆、結束取樣並輸出報告；量測失敗只警告，不改變 Tier B 的結束狀態。
 - CI：PR / merge queue 接上 base subtree 的 `check_commit_attribution.sh`，範圍內任一 commit 帶 AI 署名即失敗（owv#162）。`main.yaml` 新增 `commit-attribution` job（`fetch-depth: 0`，EVENT_NAME / BASE_SHA / HEAD_SHA 與 `changes` 相同）並列入 `gate.needs`，失敗會讓 `gate` 失敗。devel-test stage 取得該腳本（複製到 `/base-ci/`），並新增 `ci_commit_attribution.bats`：用真實暫存 git repo 驗證無 AI 署名的範圍（含人工簽署 trailer）會通過、push 事件會通過並輸出通知，以及範圍內即使只有中間的 commit 帶 AI 署名也會失敗並指名該 sha，並確認 `main.yaml` 確實接線。
 
 ### Changed
+- CI：`runtime_boot_smoke.sh` 不再把 `VIEWER_UI_MODE` 覆寫成已被 entrypoint 拒絕的 `usd-viewer`（owv#153）。`ui_mode` 只剩 `stream-only`，沒有可覆寫的另一個合法值，所以保持出貨值、不參與「覆寫值等於 image 預設值」的比對；served-page 檢查只認 `stream-only`，以 usd-viewer 的 dist 當錯誤頁面的對照。
 - CI：Tier B 的 `runs-on` 宣告實測 VRAM label `vram-gb-2`（峰值 1593 MiB，run 46357920047，RTX 2000 Ada 16 GB），讓 Tier B 可與其他 GPU job 共用同一張卡（owv#174）。`check_release_gates.py` 仍只要求 `self-hosted` 與 `gpu`，不需改動；`release_gate_workflow.bats` 新增用 YAML parser 驗證 label 與容量的測試，並把 13 個 `_mutate` 的 sed 錨點改成共用變數。scale set 必須註冊 `vram-gb-2`，否則 Tier B 會一直排隊。
 - Runtime：容器的 ENTRYPOINT 改成 base 的 orchestrator `/usr/local/lib/base/entrypoint.sh`（closes #77，base#945）。`script/entrypoint.sh`（安裝在 `/entrypoint.sh`）改為 repo 自己的 bringup，由 orchestrator 依序 logging -> bringup -> watchdog -> `exec "$@"` 來 source；bringup 拿掉了自己 source `logging.sh` 那一行與結尾的 `exec "${@}"`。行為不變：`VIEWER_UI_MODE` 選 app、每次開機從 `*.js.tmpl` 重新 render 三個 sentinel、設定錯誤時在 CMD 啟動前 exit 1、CMD 仍以 exec 接手 PID 1（`docker stop` 的 SIGTERM 照樣送到 `serve`）。差別：`docker inspect` 看到的 ENTRYPOINT 變了；base 的 logging / watchdog 接線之後跟著 subtree 升級，不再凍結在 repo 的副本裡；設了 `WATCHDOG_CHECK` 時 base 的 watchdog 會啟用（未設時與以前一樣不動作）。直接執行 `/entrypoint.sh <cmd>` 不再會執行 `<cmd>`，要手動帶命令啟動請用 `/usr/local/lib/base/entrypoint.sh <cmd>`。
 - CI：`example` 階段（`examples/embedded-site-demo` 的展示站）現在會在 CI build，build 失敗會讓 `call-docker-build` 紅（closes #116）。它以前不在 `extra_stages`（只有 `e2e-test`），所以這個階段 `RUN` 裡的 eslint、`npm -w embedded-site-demo test`、`vite build` 與 sentinel 檢查從來沒有在 CI 跑過，在 `src/main.ts` 加一行 `import './does-not-exist';` 仍然全綠。`extra_stages` 改成 `e2e-test,example`。新的 `ci_stage_coverage.bats` 從 `main.yaml` 的 build-worker 呼叫與 Dockerfile 的 `FROM` / `--from` 推導每一個 stage 是否 build 得到，所以拿掉 `example`、或之後新增一個沒有人 build 的 stage，都會讓 `just docker build test` 紅。本機要 build 展示站本身仍是 `just docker build example`，和 `e2e-test` 一樣不在 `just docker build test` 裡。

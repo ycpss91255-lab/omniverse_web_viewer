@@ -86,6 +86,39 @@ teardown() {
   assert [ "${VIEWER_UI_MODE}" = "stream-only" ]
 }
 
+# owv#153: upstream web-viewer-sample is archived, so usd-viewer is no longer
+# an accepted ui_mode. It must fail loudly with a "removed" message that names
+# the surviving value, not fall back silently or read as a generic typo.
+# why: removed ui_mode is rejected with a readable message (env path)
+@test "VIEWER_UI_MODE=usd-viewer is rejected as removed (owv#153)" {
+  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "usd-viewer"
+  assert_output --partial "removed"
+  assert_output --partial "stream-only"
+}
+
+# owv#153: the same rejection when the value comes from /etc/host.yaml
+# viewer.ui_mode (the supplier that outranks the env). One gate after the
+# merge must cover it; a check on the env value alone would pass the env test
+# above and still boot this. Two human spellings of the same key (quoted;
+# bare with a trailing comment; a flow mapping is refused elsewhere, not read), and the
+# env is left at the default so only the file can have supplied the value.
+# why: removed ui_mode is rejected with a readable message (host.yaml path)
+@test "viewer.ui_mode: usd-viewer in host.yaml is rejected as removed (owv#153)" {
+  local spelling
+  for spelling in \
+    'viewer:\n  ui_mode: "usd-viewer"\n' \
+    'viewer:\n  ui_mode: usd-viewer  # old default\n'; do
+    printf "${spelling}" | sudo tee /etc/host.yaml >/dev/null
+    VIEWER_UI_MODE="" run "${ENTRYPOINT_CMD}" true
+    assert_failure
+    assert_output --partial "usd-viewer"
+    assert_output --partial "removed"
+    assert_output --partial "stream-only"
+  done
+}
+
 # why: `/app/usd-viewer/dist` + `/app/stream-only/dist` both present
 @test "both app dist dirs exist (devel has both modes)" {
   assert_dir_exists "${USD_ASSETS}"
@@ -166,31 +199,6 @@ teardown() {
   assert_failure
 }
 
-# The mode is named explicitly: this asserts usd-viewer's render path, and
-# since #97 made stream-only the default it can no longer get there by
-# omission. Keeping it pinned is what keeps that path covered at all.
-# why: Distinctive-IP render proof
-@test "usd-viewer applies SIGNALING_SERVER env override" {
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.11.12.13" run "${ENTRYPOINT_CMD}" true
-  assert_success
-  run grep -rF "10.11.12.13" "${USD_ASSETS}/" --include="*.js"
-  assert_success
-}
-
-# The server override above had a port-shaped sibling missing: every render
-# assertion in this file, and the tier-1 e2e, used 49100 -- which is the baked
-# default (Dockerfile ENV, entrypoint fallback, overlay/stream.config.json), so
-# none of them could tell a rendered port from a fallback. 49277 can only get
-# into the bundle through the sed.
-# why: Distinctive-PORT render proof -- every other port assertion used
-# 49100, which is the baked default
-@test "usd-viewer applies SIGNALING_PORT env override" {
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_PORT="49277" run "${ENTRYPOINT_CMD}" true
-  assert_success
-  run grep -rF "49277" "${USD_ASSETS}/" --include="*.js"
-  assert_success
-}
-
 # why: App selector switches the render target
 @test "VIEWER_UI_MODE=stream-only renders the stream-only dir" {
   VIEWER_UI_MODE="stream-only" SIGNALING_SERVER="10.2.2.2" run "${ENTRYPOINT_CMD}" true
@@ -249,15 +257,15 @@ teardown() {
   # pristine template, not the previously-rendered *.js.
   # Mode pinned explicitly: idempotency is mode-independent, but since #97
   # moved the default this must name the dir it asserts on.
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.20.20.20" run "${ENTRYPOINT_CMD}" true
+  SIGNALING_SERVER="10.20.20.20" run "${ENTRYPOINT_CMD}" true
   assert_success
-  run grep -rF "10.20.20.20" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.20.20.20" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.30.30.30" run "${ENTRYPOINT_CMD}" true
+  SIGNALING_SERVER="10.30.30.30" run "${ENTRYPOINT_CMD}" true
   assert_success
-  run grep -rF "10.30.30.30" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.30.30.30" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
-  run grep -rF "10.20.20.20" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.20.20.20" "${STREAM_ASSETS}/" --include="*.js"
   assert_failure
 }
 
@@ -265,11 +273,11 @@ teardown() {
 @test "host.yaml public_ip takes precedence over env" {
   printf 'network:\n  public_ip: "10.99.99.99"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.11.12.13" run "${ENTRYPOINT_CMD}" true
+  SIGNALING_SERVER="10.11.12.13" run "${ENTRYPOINT_CMD}" true
   assert_success
-  run grep -rF "10.99.99.99" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.99.99.99" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
-  run grep -rF "10.11.12.13" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.11.12.13" "${STREAM_ASSETS}/" --include="*.js"
   assert_failure
 }
 
@@ -277,27 +285,11 @@ teardown() {
 @test "host.yaml inline comment is stripped from the value" {
   printf 'network:\n  public_ip: "10.88.88.88"  # LEAKCOMMENT\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
+  run "${ENTRYPOINT_CMD}" true
   assert_success
-  run grep -rF "10.88.88.88" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.88.88.88" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
-  run grep -rF "LEAKCOMMENT" "${USD_ASSETS}/" --include="*.js"
-  assert_failure
-}
-
-# why: App selector via host.yaml
-@test "host.yaml viewer.ui_mode selects the served app" {
-  # The selected mode must be the NON-default one, or this proves nothing:
-  # selecting the default renders to the same dir whether the host.yaml key was
-  # honoured or ignored, and the case passes either way. #97 moved the default
-  # to stream-only, so the value that demonstrates selection is usd-viewer.
-  printf 'viewer:\n  ui_mode: "usd-viewer"\n' \
-    | sudo tee /etc/host.yaml >/dev/null
-  SIGNALING_SERVER="10.3.3.3" run "${ENTRYPOINT_CMD}" true
-  assert_success
-  run grep -rF "10.3.3.3" "${USD_ASSETS}/" --include="*.js"
-  assert_success
-  run grep -rF "10.3.3.3" "${STREAM_ASSETS}/" --include="*.js"
+  run grep -rF "LEAKCOMMENT" "${STREAM_ASSETS}/" --include="*.js"
   assert_failure
 }
 
@@ -314,11 +306,11 @@ teardown() {
 @test "host.yaml public_ip in a FOREIGN section does not win" {
   printf 'livestream:\n  public_ip: "10.77.77.77"\nnetwork:\n  public_ip: "10.66.66.66"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
+  run "${ENTRYPOINT_CMD}" true
   assert_success
-  run grep -rF "10.66.66.66" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.66.66.66" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
-  run grep -rF "10.77.77.77" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.77.77.77" "${STREAM_ASSETS}/" --include="*.js"
   assert_failure
 }
 
@@ -329,9 +321,9 @@ teardown() {
   # refused to boot on a key that was never addressed to it.
   printf 'livestream:\n  ui_mode: "bogus"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.55.55.55" run "${ENTRYPOINT_CMD}" true
+  SIGNALING_SERVER="10.55.55.55" run "${ENTRYPOINT_CMD}" true
   assert_success
-  run grep -rF "10.55.55.55" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.55.55.55" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
 }
 
@@ -355,9 +347,9 @@ teardown() {
   # app dirs: the entrypoint refused, so the value belongs in neither, and
   # naming only the inactive dir would make this assertion vacuous whenever
   # the default moves (as it did in #97).
-  run grep -rF "10.9.9.9" "${USD_ASSETS}/" --include="*.js"
-  assert_failure
   run grep -rF "10.9.9.9" "${STREAM_ASSETS}/" --include="*.js"
+  assert_failure
+  run grep -rF "10.9.9.9" "${USD_ASSETS}/" --include="*.js"
   assert_failure
 }
 
@@ -370,11 +362,11 @@ teardown() {
 @test "a top-level key does not refuse when the section supplies the value" {
   printf 'network:\n  public_ip: "10.22.22.22"\npublic_ip: "10.9.9.9"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
+  run "${ENTRYPOINT_CMD}" true
   assert_success
-  run grep -rF "10.22.22.22" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.22.22.22" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
-  run grep -rF "10.9.9.9" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.9.9.9" "${STREAM_ASSETS}/" --include="*.js"
   assert_failure
 }
 
@@ -463,7 +455,7 @@ teardown() {
 @test "a present-but-incomplete section is described as present, not missing" {
   printf 'viewer:\n  theme: "dark"\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
+  run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "there IS a 'viewer:' section in it"
   assert_output --partial "does not supply 'ui_mode'"
@@ -522,7 +514,7 @@ teardown() {
 @test "an empty key inside the section is not reported as a missing key" {
   printf 'network:\n  public_ip: "10.53.53.1"\nviewer:\n  ui_mode:\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
+  run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   assert_output --partial "it does carry a 'ui_mode:', but that key has no value"
@@ -555,9 +547,9 @@ teardown() {
   assert_output --partial "give the empty 'public_ip:' already inside 'network:' a value"
   # And it must not have quietly dialled anything from the column-0 key.
   # Both dirs, for the same reason as the FLAT-key test above.
-  run grep -rF "10.9.9.9" "${USD_ASSETS}/" --include="*.js"
-  assert_failure
   run grep -rF "10.9.9.9" "${STREAM_ASSETS}/" --include="*.js"
+  assert_failure
+  run grep -rF "10.9.9.9" "${USD_ASSETS}/" --include="*.js"
   assert_failure
 }
 
@@ -574,7 +566,7 @@ teardown() {
 @test "a section key that is really a scalar is not called a section" {
   printf 'network:\n  public_ip: "10.54.54.1"\nviewer: "not-a-section"\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
+  run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   assert_output --partial "'viewer:' is set to a value rather than opening a section"
@@ -582,7 +574,7 @@ teardown() {
   refute_output --partial "indent it under 'viewer:'"
   assert_output --partial "make 'viewer:' open a section rather than carry a value"
   # The scalar did not select an app either: the env-chosen mode is served.
-  run grep -rF "10.54.54.1" "${USD_ASSETS}/" --include="*.js"
+  run grep -rF "10.54.54.1" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
 }
 
@@ -602,7 +594,7 @@ teardown() {
 @test "a flow mapping is not called a scalar" {
   printf 'network:\n  public_ip: "10.54.54.1"\nviewer: {ui_mode: "stream-only"}\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
+  run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   refute_output --partial "is set to a value rather than opening a section"
@@ -616,7 +608,7 @@ teardown() {
 @test "an anchored section header is not called a scalar" {
   printf 'network:\n  public_ip: "10.54.54.1"\nviewer: &v\n  something_else: "x"\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
+  run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   refute_output --partial "is set to a value rather than opening a section"
@@ -628,7 +620,7 @@ teardown() {
 @test "a tagged section header is not called a scalar" {
   printf 'network:\n  public_ip: "10.54.54.1"\nviewer: !!map\n  something_else: "x"\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
+  run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   refute_output --partial "is set to a value rather than opening a section"
@@ -654,7 +646,7 @@ teardown() {
 @test "an aliased section header is not called a scalar" {
   printf 'defaults: &v\n  ui_mode: "stream-only"\nnetwork:\n  public_ip: "10.54.54.1"\nviewer: *v\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
+  run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   refute_output --partial "is set to a value rather than opening a section"

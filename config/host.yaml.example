@@ -31,17 +31,10 @@ network:
   public_ip: "127.0.0.1"
 
 viewer:
-  # Which APP the entrypoint serves (D7 app selector). The image ships two
-  # built apps; ui_mode picks which dist is served:
-  #   "usd-viewer"  -> upstream web-viewer-sample built UNMODIFIED: the
-  #                    landing / "UI Option" selection screen + full USD
-  #                    Viewer UI + any-app stream, all reached interactively
-  #                    by clicking (default).
-  #                    WARNING: the full USD Viewer UI only works with the
-  #                    kit-app-template USD Viewer. Against Isaac Sim or any
-  #                    other Kit app, pick that path's "any streaming app"
-  #                    option, or use "stream-only".
-  #   "stream-only" -> our own full-screen auto-connect app: a bare video
-  #                    stream with no chrome, connects on load (no click).
-  #                    Use this for Isaac Sim or any non-USD-Viewer Kit app.
-  ui_mode: "usd-viewer"
+  # Which APP the entrypoint serves (D7 app selector). The only supported
+  # value is "stream-only": our own full-screen auto-connect app, a bare video
+  # stream with no chrome, connects on load (no click). Works with Isaac Sim
+  # or any Kit streaming app.
+  # "usd-viewer" was removed (owv#153, upstream web-viewer-sample is archived):
+  # the entrypoint exits 1 if it is set.
+  ui_mode: "stream-only"

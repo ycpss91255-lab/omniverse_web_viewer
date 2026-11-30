@@ -154,7 +154,4 @@ echo "=== e2e: load check for the GPU-only Tier B spec (no run) ==="
 # stream-only, with MEDIA_PORT pinned (D1: asserts the media knob round-trips).
 run_mode "stream-only" 5174 "${TEST_MEDIA_PORT}"
 
-# usd-viewer, no media (upstream native SDP negotiation; black-box dial check).
-run_mode "usd-viewer" 5173
-
 echo "=== e2e: all modes passed ==="

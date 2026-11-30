@@ -28,14 +28,14 @@
 # Pipeline (#17, S5): each app build injects up to three sentinels into its
 # bundle (server / port / media) and preserves each sentinel-bearing chunk as
 # a pristine *.js.tmpl. VIEWER_UI_MODE is an APP SELECTOR (D7): it picks which
-# app's dist the entrypoint renders + serves (/app/usd-viewer/dist or
-# /app/stream-only/dist), NOT a value rendered into a bundle. This bringup
+# app's dist the entrypoint renders + serves (/app/stream-only/dist; the
+# usd-viewer value was removed, owv#153), NOT a value rendered into a bundle. This bringup
 # validates every operator-supplied value, then re-renders the ACTIVE app's
 # *.js.tmpl -> *.js on EVERY boot. Re-rendering from the pristine template
 # (rather than editing *.js in place) makes the substitution idempotent: a
 # `docker restart` or a changed env / host.yaml is picked up on the next start
 # instead of reusing the first-boot values. The per-app sentinel set differs
-# (usd-viewer carries server/port only; stream-only also carries media), so a
+# (an app may carry server/port only; stream-only also carries media), so a
 # sed for a sentinel a given app never emitted is a harmless no-op.
 #
 # Strict mode: the orchestrator already runs under `set -euo pipefail`; it is
@@ -466,8 +466,8 @@ fi
 # reject_bad_port <name> <value>: exit 1 unless <value> is an integer 1..65535
 # written WITHOUT a leading zero. Both halves of that rule earn their place:
 #   - the range, because `0` and `99999` are not ports. They reach the browser
-#     otherwise -- stream-only at least throws a visible readout, but usd-viewer
-#     (upstream, unmodified) just never connects and says nothing;
+#     otherwise -- stream-only throws a visible readout rather than
+#     silently never connecting;
 #   - the leading zero, because the port sed below replaces the QUOTED sentinel
 #     `"__OWV_PORT__"`, so the value lands in the bundle as a BARE numeric
 #     token. `SIGNALING_PORT=049100` renders `signalingPort:049100`, which is
@@ -488,10 +488,18 @@ reject_bad_port() {
 
 reject_bad_port "signaling port" "${SIGNALING_PORT}"
 case "${VIEWER_UI_MODE}" in
-  usd-viewer | stream-only) ;;
+  stream-only) ;;
+  usd-viewer)
+    echo "entrypoint: ui_mode 'usd-viewer' has been removed" \
+         "(upstream web-viewer-sample is archived, owv#153);" \
+         "the only supported value is 'stream-only'." \
+         "Unset VIEWER_UI_MODE / viewer.ui_mode in /etc/host.yaml," \
+         "or set it to stream-only." >&2
+    exit 1
+    ;;
   *)
     echo "entrypoint: invalid ui_mode '${VIEWER_UI_MODE}'" \
-         "(expected usd-viewer | stream-only)" >&2
+         "(expected stream-only)" >&2
     exit 1
     ;;
 esac
@@ -587,7 +595,7 @@ for tmpl in "${templates[@]}"; do
   out="${tmpl%.tmpl}"
   # Render to a temp file then atomically swap, so a partial sed never
   # leaves a half-written bundle being served. The media sed is a no-op
-  # where the sentinel is absent (e.g. usd-viewer).
+  # where the sentinel is absent.
   sed \
     -e "s|__OWV_SERVER__|${SIGNALING_SERVER}|g" \
     -e "s|\"__OWV_PORT__\"|${SIGNALING_PORT}|g" \
