@@ -638,17 +638,16 @@ The Tier B session warm-up decision (#126), run in the `devel-test` image by `ti
 
 Three suites, three Playwright projects, two gates. Standalone and `@nvidia`-free (outside the npm workspaces). All drive the REAL dist served by the `runtime` image.
 
-- **Tier 1 (10, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (`10.20.30.40:49177`, media `47998`), serves each mode, then runs Playwright against it. It names its two projects explicitly, so the Tier B project can share the directory without ever being picked up by the per-PR gate. 它另外會對 Tier B 的 project 執行一次 `playwright test --list`：只載入 spec、不執行、不開瀏覽器，所以 Tier B spec 載入失敗（例如 #88 之後 `visual_thresholds.json` 沒進 image、JSON import 少了 import attribute，讓每晚的 GPU job 紅了兩個多月）會在 per-PR 階段就讓 build 失敗。
+- **Tier 1 (9, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (`10.20.30.40:49177`, media `47998`), serves each mode, then runs Playwright against it. It names its two projects explicitly, so the Tier B project can share the directory without ever being picked up by the per-PR gate. 它另外會對 Tier B 的 project 執行一次 `playwright test --list`：只載入 spec、不執行、不開瀏覽器，所以 Tier B spec 載入失敗（例如 #88 之後 `visual_thresholds.json` 沒進 image、JSON import 少了 import attribute，讓每晚的 GPU job 紅了兩個多月）會在 per-PR 階段就讓 build 失敗。
 - **Tier B (1, self-hosted GPU; PRs by scope, push to main, tags -- #106)** -- `tier-b-visual.spec.ts`. `run-tier-b.sh` serves `stream-only` pointed at a REAL Kit producer and asserts real frames render.
 
-### `config-dial.spec.ts` (2) -- project `chromium`
+### `config-dial.spec.ts` (1) -- project `chromium`
 
 Tier-1 browser config-dial e2e (#47). The specs wrap `window.WebSocket` / `window.RTCPeerConnection` (via `addInitScript`, before app code) to record dial targets and listen for the `owv:dial` CustomEvent; the app dialing a dead host (async failure) is EXPECTED.
 
 | Test | Mode | Description |
 |------|------|-------------|
 | `stream-only dials the injected target` | stream-only | Asserts the `owv:dial` event detail (server/port/media) matches the injected values (media pinned == `MEDIA_PORT`, null when unset, D1); best-effort WS-URL corroboration; `#stream-status` not in error / no `invalid` |
-| `usd-viewer dials the injected target` | usd-viewer | BLACK BOX (upstream unmodified, no event): a short WebSocket-dial window, then a served-JS string-presence fallback -- injected server AND port present, `__OWV_SERVER__` and `__OWV_PORT__` sentinels both absent -- plus no uncaught page error. The dial branch is unreachable against the current upstream build (it starts on `Forms.AppOnly` and only connects after a Next click this spec never performs), which is exactly why the FALLBACK has to be the complete assertion; the window is kept short rather than removed so a future auto-dialing upstream still takes the stronger path |
 
 ### `status-loopback.spec.ts` (8) -- project `chromium-loopback`
 
