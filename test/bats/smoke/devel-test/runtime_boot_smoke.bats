@@ -44,8 +44,7 @@ setup() {
   _container_env \
     SIGNALING_SERVER=203.0.113.7 \
     SIGNALING_PORT=49123 \
-    SERVE_PORT=5199 \
-    VIEWER_UI_MODE=stream-only
+    SERVE_PORT=5199
 
   _write_wrappers
   _write_docker_stub
@@ -224,7 +223,6 @@ _assert_torn_down() {
 @test "runtime-boot: another way of writing the same [environment] passes" {
   printf '%s\n' \
     '[environment]  # deploy values' \
-    "env_4='VIEWER_UI_MODE=stream-only'" \
     "env_1 =  'SIGNALING_SERVER=127.0.0.1'   # the Kit host" \
     'env_2="SIGNALING_PORT=49100"' \
     "env_3 = 'SERVE_PORT=5173'" \
@@ -243,7 +241,7 @@ _assert_torn_down() {
   sed -i 's|SERVE_PORT=5173|SERVE_PORT=tcp://0.0.0.0:5180|' \
     "${FAKE_ROOT}/setup.toml"
   _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49123 \
-    SERVE_PORT=tcp://0.0.0.0:5199 VIEWER_UI_MODE=stream-only
+    SERVE_PORT=tcp://0.0.0.0:5199
   _smoke STUB_LISTEN_PORT=5199
   assert_success
   run grep -q "127.0.0.1:5199" "${STUB_STATE}/curl.argv"
@@ -349,7 +347,7 @@ _assert_torn_down() {
 # why: 容器內的值和 setup.toml 的 [environment] 不一樣要失敗，並說出是哪個鍵
 @test "runtime-boot: a container value differing from setup.toml fails" {
   _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49200 \
-    SERVE_PORT=5199 VIEWER_UI_MODE=stream-only
+    SERVE_PORT=5199
   _smoke
   assert_failure 1
   assert_output --partial "SIGNALING_PORT"
@@ -360,21 +358,11 @@ _assert_torn_down() {
 # why: setup.toml 有、容器裡沒有的鍵要失敗
 @test "runtime-boot: a key missing from the container fails" {
   _container_env SIGNALING_PORT=49123 SERVE_PORT=5199 \
-    VIEWER_UI_MODE=stream-only
+   
   _smoke
   assert_failure 1
   assert_output --partial "SIGNALING_SERVER"
   _assert_torn_down
-}
-
-# why: owv#153 移除了 usd-viewer，entrypoint 對它 exit 1。腳本啟動容器前寫進
-# setup.toml 的覆寫值若是 usd-viewer，真的 runtime 一開機就死。啟動時
-# （run.sh 被呼叫的那一刻）setup.toml 裡的 VIEWER_UI_MODE 不能是已移除的值。
-@test "runtime-boot: the override written for VIEWER_UI_MODE is not the removed usd-viewer (owv#153)" {
-  _smoke
-  run grep -E 'VIEWER_UI_MODE=' "${STUB_STATE}/setup-at-run.toml"
-  assert_success
-  refute_output --partial "usd-viewer"
 }
 
 # why: 比對要用「不是 image 預設值」的值才有意義（owv#136）。容器拿到的是
@@ -384,7 +372,7 @@ _assert_torn_down() {
 # 相同，這一種壞掉的樣子就看不出來。
 @test "runtime-boot: a container left on the image defaults fails against the non-default values" {
   _container_env SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 \
-    SERVE_PORT=5173 VIEWER_UI_MODE=stream-only
+    SERVE_PORT=5173
   _smoke STUB_LISTEN_PORT=5199
   assert_failure 1
   assert_output --partial "SIGNALING_PORT: setup.toml has '49123', the container has '49100'"
@@ -463,7 +451,7 @@ _assert_torn_down() {
   assert_failure
 }
 
-# why: `--print-expected-env` 從出貨的 setup.toml 讀出 README 寫的四個鍵
+# why: `--print-expected-env` 從出貨的 setup.toml 讀出 README 寫的三個鍵
 @test "runtime-boot: --print-expected-env reads the shipped setup.toml" {
   run env RUNTIME_BOOT_REPO_ROOT="${FAKE_ROOT}" bash "${SCRIPT}" \
     --print-expected-env
@@ -471,5 +459,4 @@ _assert_torn_down() {
   assert_line --regexp '^SIGNALING_SERVER='
   assert_line --regexp '^SIGNALING_PORT='
   assert_line --regexp '^SERVE_PORT='
-  assert_line --regexp '^VIEWER_UI_MODE='
 }

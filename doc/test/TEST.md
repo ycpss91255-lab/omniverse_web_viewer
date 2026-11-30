@@ -168,7 +168,7 @@ owv#154 移除 serve 層 app 選擇器後，殘留的 `VIEWER_UI_MODE` 與 host.
 | `example: a failed connect is not rendered with String()` | The library rejects with plain objects (`throw{action,status,info:"..."}`), so `String(e)` is `[object Object]` and the only actionable sentence is discarded. Asserts `describeStreamError` is used instead |
 | `example: stage block names no usd-viewer path (owv#152)` | The example stage borrows the default mode dir as a path alias; its block (incl. comments) must not name `usd-viewer`, an app it does not build |
 
-## test/bats/smoke/devel-test/readme_operator_claims.bats (6)
+## test/bats/smoke/devel-test/readme_operator_claims.bats (5)
 
 The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. Not a doc-sync tool and not a spell check: the four READMEs each told the user to write `SIGNALING_SERVER = <host-ip>` under `[environment]` in `setup.toml`, and the grammar is `env_N = KEY=VALUE` -- base's `setup.sh` collects only keys beginning `env_`, and one that does not is dropped with no warning and exit 0. Reproduced on a scratch copy before this spec was written: with the README's form `./script/setup.sh apply` exits 0 with zero warnings and the generated `compose.yaml` contains no `SIGNALING_SERVER` at all; with the `env_N` form it carries it. An operator following the primary override instruction got a viewer dialling `127.0.0.1`, HTTP 200, and no picture -- indistinguishable from a broken producer. It shipped for four versions because nothing in this repo reads a README. The `devel-test` stage `COPY`s the four READMEs and `setup.toml` to `/doc/`, below the lint RUNs for the same layer-invalidation reason the workflow COPY gives.
 
@@ -178,8 +178,7 @@ The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. No
 | `readme: the [environment] example uses the grammar setup.sh collects` | Every key in the fenced `[environment]` example must be `env_N`; asserts the block was non-empty, so an example that disappears is not a silent pass |
 | `readme: every variable the example names exists in setup.toml` | The README cannot name a variable the shipped `setup.toml` does not set |
 | `readme: setup.toml's own [environment] keys are all env_N` | The other direction: the file the README points at must itself hold the grammar |
-| `readme: the VIEWER_UI_MODE row does not offer the removed usd-viewer (owv#153)` | The variable row in all four READMEs must name `stream-only` and must not offer the removed `usd-viewer`: an operator copying it gets a container that exits 1 |
-| `host.yaml.example: viewer.ui_mode is stream-only, not the removed usd-viewer (owv#153)` | The shipped example (read from the image copy, not a fixture) is what operators copy to /etc/host.yaml; its `viewer.ui_mode` must be the one value the entrypoint accepts |
+| `shipped setup.toml and host.yaml.example offer no ui_mode selector (owv#154)` | 營運者會複製編輯的兩個產物（`setup.toml`、`host.yaml.example`，讀自 image 內的實檔，不是 fixture）不得再提供已無作用的 `VIEWER_UI_MODE` / `ui_mode` 旋鈕，否則營運者會以為它能選 app |
 
 ## test/bats/smoke/devel-test/derive_image_tag.bats (15)
 
@@ -653,7 +652,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 - 基底啟動腳本有 exec，serve 的父行程就是 init。
 - 基底啟動腳本的複本只移除縮排兩格的 `exec "${@}"` 中的 `exec`，仍以傳入的參數呼叫 main 並載入原有腳本。探針會失敗並指出中間的 bash 父行程（PPid 與 parent comm）。
 
-## test/bats/smoke/devel-test/runtime_boot_smoke.bats (24)
+## test/bats/smoke/devel-test/runtime_boot_smoke.bats (23)
 
 `script/ci/runtime_boot_smoke.sh` 的判斷（#136，ycpss91255-lab/.github#56 第 3 層「系統測試」，做法對齊 isaac#461）。那支腳本照部署方式啟動 runtime：將出貨的 `setup.toml` 的 `[environment]` 暫時換成非 image 預設值 -> `setup.sh apply` -> `build.sh -t runtime` -> `run.sh -t runtime -d`（compose 的 `runtime` service，帶 `env_file`、`init`、`network_mode`、`restart: unless-stopped`），用這次專屬的 compose project 與 image 名稱，然後要求容器在等待期間每次都是 `running` 且 `RestartCount == 0`、`SERVE_PORT` 回 `VIEWER_UI_MODE` 選的 app 的 `index.html`、容器內每個鍵的值等於 `setup.toml` 的 `[environment]`、`SIGTERM` 後在時限內結束，最後一律收掉並還原 `setup.toml` 與 `.env.generated`。真的跑一次在 CI 的 `runtime-boot` job；這裡用假的 `docker` / `curl` 與假的 base wrapper 只測判斷。假的 docker 不讀 `setup.toml`，容器的值與 serve 的頁面由各個 case 另外指定，腳本要自己讀出預期值再比。
 
@@ -661,7 +660,6 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 |------|-------------|
 | `the shipped setup.toml booting as deployed passes` | 出貨的 `setup.toml`，全部條件成立；也確認 wrapper 以 `apply`、`-t runtime`、`-t runtime -d` 被呼叫，並且收掉 |
 | `another way of writing the same [environment] passes` | 第二種人類寫法：literal 字串、等號兩側沒有空白、行尾註解、`env_` 以外的鍵被忽略（和 `setup.sh` 一樣） |
-| `the override written for VIEWER_UI_MODE is not the removed usd-viewer (owv#153)` | 腳本啟動容器前寫進 `setup.toml` 的 `VIEWER_UI_MODE` 不能是已被 entrypoint 拒絕的 `usd-viewer`；只剩 `stream-only`，不參與預設值比對 |
 | `a tcp:// SERVE_PORT is probed on its own port` | 保留 `tcp://<host>:<port>` 的 host，改用 5199 探測 |
 | `the stack runs under its own project and image name` | `run.sh` 讀到的是這次專屬的 `PROJECT_NAME` / `DOCKER_HUB_USER`，結束後還原 |
 | `setup.toml is restored byte-for-byte on success and failure` | 用 `cmp` 確認成功與 `setup.sh` 失敗後都逐位元組還原出貨的 `setup.toml` |
