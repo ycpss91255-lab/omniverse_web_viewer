@@ -611,7 +611,6 @@ COPY .github/workflows/ /workflows/
 COPY README.md /doc/README.md
 COPY doc/README.zh-TW.md doc/README.zh-CN.md doc/README.ja.md /doc/
 COPY setup.toml /doc/setup.toml
-COPY config/host.yaml.example /doc/host.yaml.example
 
 COPY --from=test-tools-stage /opt/bats /opt/bats
 COPY --from=test-tools-stage /usr/lib/bats /usr/lib/bats

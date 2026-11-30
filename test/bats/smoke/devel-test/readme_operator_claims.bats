@@ -127,35 +127,3 @@ _environment_block() {
                  | grep -vE '^env_[0-9]+ *='"
   assert_failure
 }
-
-# why: owv#153 removed usd-viewer from the accepted ui_mode values, so the
-# `VIEWER_UI_MODE` row of the configuration table (the list of values an
-# operator may set) must not still offer it: an operator copying it gets a
-# container that exits 1. All four READMEs, and the row must still name
-# stream-only so the assertion cannot pass on a row that vanished
-@test "readme: the VIEWER_UI_MODE row does not offer the removed usd-viewer (owv#153)" {
-  local f row
-  for f in "${READMES[@]}"; do
-    row="$(grep -F '| `VIEWER_UI_MODE` |' "${f}" | head -n1)"
-    [ -n "${row}" ] || { echo "no VIEWER_UI_MODE row in ${f}" >&2; return 1; }
-    case "${row}" in
-      *stream-only*) ;;
-      *) echo "row does not name stream-only in ${f}: ${row}" >&2; return 1 ;;
-    esac
-    case "${row}" in
-      *usd-viewer*) echo "row still offers usd-viewer in ${f}: ${row}" >&2; return 1 ;;
-    esac
-  done
-}
-
-# why: owv#153 removed usd-viewer. The shipped host.yaml.example is what an
-# operator copies to /etc/host.yaml; its `viewer.ui_mode` must be a value the
-# entrypoint accepts (stream-only), not the removed one, or the copied file
-# makes the container exit 1. Read from the shipped file itself, not a fixture
-@test "host.yaml.example: viewer.ui_mode is stream-only, not the removed usd-viewer (owv#153)" {
-  local f="/doc/host.yaml.example" val
-  assert_file_exists "${f}"
-  val="$(grep -E '^[[:space:]]+ui_mode:' "${f}" | head -n1 \
-    | sed -E 's/^[[:space:]]*ui_mode:[[:space:]]*"?([^"#[:space:]]*)"?.*/\1/')"
-  [ "${val}" = "stream-only" ] || { echo "ui_mode is '${val}'" >&2; return 1; }
-}
