@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Breaking
+
+- entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
+
 ### Added
 - CI：PR / merge queue 接上 base subtree 的 `check_commit_attribution.sh`，範圍內任一 commit 帶 AI 署名即失敗（owv#162）。`main.yaml` 新增 `commit-attribution` job（`fetch-depth: 0`，EVENT_NAME / BASE_SHA / HEAD_SHA 與 `changes` 相同）並列入 `gate.needs`，失敗會讓 `gate` 失敗。devel-test stage 取得該腳本（複製到 `/base-ci/`），並新增 `ci_commit_attribution.bats`：用真實暫存 git repo 驗證無 AI 署名的範圍（含人工簽署 trailer）會通過、push 事件會通過並輸出通知，以及範圍內即使只有中間的 commit 帶 AI 署名也會失敗並指名該 sha，並確認 `main.yaml` 確實接線。
 

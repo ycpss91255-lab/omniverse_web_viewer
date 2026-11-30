@@ -65,14 +65,14 @@ _mutate_stage() {
   assert_output --partial "serves /app/${VIEWER_UI_MODE}/dist"
 }
 
-# why: Second spelling of a valid deployment: the operator selects the
-# other app and another port through the environment, which is what
-# `setup.toml` `env_N = KEY=VALUE` turns into. The same CMD must follow
-# both values.
-@test "the shipped runtime CMD follows an operator-selected app and port" {
-  VIEWER_UI_MODE=usd-viewer SERVE_PORT=5191 run "${SMOKE}" "${DOCKERFILE}"
+# why: Second spelling of a valid deployment: the operator selects another
+# port through the environment, which is what `setup.toml`
+# `env_N = KEY=VALUE` turns into. The same CMD must follow it (owv#153:
+# stream-only is the only app, so only the port can vary).
+@test "the shipped runtime CMD follows an operator-selected port" {
+  VIEWER_UI_MODE=stream-only SERVE_PORT=5191 run "${SMOKE}" "${DOCKERFILE}"
   assert_success
-  assert_output --partial "serves /app/usd-viewer/dist"
+  assert_output --partial "serves /app/stream-only/dist"
 }
 
 # -- a broken runtime start command fails ------------------------------------

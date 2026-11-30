@@ -488,10 +488,18 @@ reject_bad_port() {
 
 reject_bad_port "signaling port" "${SIGNALING_PORT}"
 case "${VIEWER_UI_MODE}" in
-  usd-viewer | stream-only) ;;
+  stream-only) ;;
+  usd-viewer)
+    echo "entrypoint: ui_mode 'usd-viewer' has been removed" \
+         "(upstream web-viewer-sample is archived, owv#153);" \
+         "the only supported value is 'stream-only'." \
+         "Unset VIEWER_UI_MODE / viewer.ui_mode in /etc/host.yaml," \
+         "or set it to stream-only." >&2
+    exit 1
+    ;;
   *)
     echo "entrypoint: invalid ui_mode '${VIEWER_UI_MODE}'" \
-         "(expected usd-viewer | stream-only)" >&2
+         "(expected stream-only)" >&2
     exit 1
     ;;
 esac

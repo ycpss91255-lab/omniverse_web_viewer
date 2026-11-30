@@ -15,7 +15,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 
 <!-- generated: catalogue sections -->
 
-## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (59)
+## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (57)
 
 Two-app config-injection model (S5): the build preserves sentinel-bearing chunks as `*.js.tmpl` per app dir (`/app/usd-viewer/dist`, `/app/stream-only/dist`); the entrypoint resolves `VIEWER_UI_MODE` (app selector), validates every value, and re-renders ONLY the active app's templates on every boot with 3 seds (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
 
@@ -33,15 +33,13 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `stream-only build preserves all three sentinels in templates` | stream-only carries server/port/media (from `streamTarget.json`) |
 | `default mode (stream-only) renders defaults + clears sentinels` | Render path: sentinels gone from `*.js`, kept in `*.js.tmpl` |
 | `default mode renders ONLY the stream-only dir, not usd-viewer` | Mode isolation -- inactive app untouched |
-| `usd-viewer applies SIGNALING_SERVER env override` | Distinctive-IP render proof |
-| `usd-viewer applies SIGNALING_PORT env override` | Distinctive-PORT render proof -- every other port assertion used 49100, which is the baked default |
+| `VIEWER_UI_MODE=usd-viewer is rejected as removed (owv#153)` | removed ui_mode is rejected with a readable message (env path) |
 | `VIEWER_UI_MODE=stream-only renders the stream-only dir` | App selector switches the render target |
 | `stream-only unset MEDIA_PORT renders literal null (negotiate, D1)` | Media default = null = SDP negotiation |
 | `stream-only MEDIA_PORT=47998 pins the media port` | Media knob pinned when set (D1) |
 | `re-render is idempotent with changed values (de-one-shot, #17)` | Second render wins, first value gone |
 | `host.yaml public_ip takes precedence over env` | `host.yaml` > env > default |
 | `host.yaml inline comment is stripped from the value` | `yaml_value` comment handling (#104-class) |
-| `host.yaml viewer.ui_mode selects the served app` | App selector via host.yaml |
 | `host.yaml public_ip in a FOREIGN section does not win` | `/etc/host.yaml` is shared with other containers by design (isaac#65); an unscoped lookup let a foreign section's `public_ip` silently repoint the viewer, exit 0 and HTTP 200 |
 | `host.yaml ui_mode in a FOREIGN section is ignored, not enum-checked` | The same unscoped lookup made a foreign `ui_mode` fail our enum and refuse to boot |
 | `a FLAT host.yaml key is refused, not silently ignored` | Scoping the lookup to `network:` / `viewer:` stopped matching column 0, so a flat `public_ip:` went from working to being ignored -- exit 0, HTTP 200, dialling the env default instead of the address in the file. Refused with the section named, not guessed at (exit 1) |
@@ -250,7 +248,7 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | Test | Description |
 |------|-------------|
 | `the shipped runtime CMD serves the default app with no override` | 不覆寫任何值，預設 app 在預設 port 上被 serve |
-| `the shipped runtime CMD follows an operator-selected app and port` | 第二種合法寫法：`VIEWER_UI_MODE=usd-viewer` + 另一個 `SERVE_PORT` |
+| `the shipped runtime CMD follows an operator-selected port` | 第二種合法寫法：另一個 `SERVE_PORT`（owv#153 後只剩 stream-only） |
 | `a runtime CMD reading a misspelled port variable fails (#115)` | issue 的重現：`${SERVE_PORTX}`，serve 回 `ARG_MISSING_REQUIRED_LONGARG` |
 | `a runtime CMD listening on a port other than SERVE_PORT fails` | 程序活著但 `SERVE_PORT` 沒人回應 |
 | `a runtime CMD that ignores VIEWER_UI_MODE fails` | 寫死 app 路徑，只有比對 `index.html` 抓得到 |
