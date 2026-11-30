@@ -127,3 +127,25 @@ _environment_block() {
                  | grep -vE '^env_[0-9]+ *='"
   assert_failure
 }
+
+# why: Operators should be able to copy the shipped host example without
+# picking up the removed viewer mode selector in YAML or in a comment.
+@test "shipped host.yaml.example offers no ui_mode selector (owv#154)" {
+  local example=/doc/host.yaml.example
+  [ -f "${example}" ]
+
+  python3 -c '
+import sys
+import yaml
+
+with open(sys.argv[1], encoding="utf-8") as source:
+    config = yaml.safe_load(source)
+
+viewer = config.get("viewer") if isinstance(config, dict) else None
+if isinstance(viewer, dict) and "ui_mode" in viewer:
+    sys.exit("host.yaml.example contains viewer.ui_mode")
+' "${example}"
+
+  run grep -nF 'VIEWER_UI_MODE' "${example}"
+  assert_equal "${status}" 1
+}
