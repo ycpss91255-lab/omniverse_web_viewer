@@ -1,12 +1,35 @@
 #!/usr/bin/env bash
 #
-# Resolve the runtime stream config and render it into the served bundle.
+# omniverse_web_viewer container bringup -- the repo-owned half of the
+# entrypoint. Resolves the runtime stream config and renders it into the
+# served bundle.
+#
+# THIS FILE IS NOT THE CONTAINER ENTRYPOINT (#77, base#945). base's
+# orchestrator is, at /usr/local/lib/base/entrypoint.sh (see the Dockerfile's
+# ENTRYPOINT), and it SOURCES this file -- which the Dockerfile installs at
+# /entrypoint.sh -- between opening the host log tee and arming the watchdog:
+#
+#   logging.sh  ->  THIS FILE  ->  watchdog.sh  ->  exec "$@"
+#
+# Two rules follow from being sourced rather than executed:
+#
+#   1. NO exec. The orchestrator owns the final `exec "$@"`, which is what
+#      hands PID 1 to the CMD (and so lets SIGTERM reach `serve`). An exec
+#      here would replace the shell mid-source and the watchdog would never
+#      arm.
+#   2. NO base plumbing. Sourcing /usr/local/lib/base/logging.sh or
+#      watchdog.sh is the orchestrator's job; it ships from .base/ and
+#      updates with every subtree pull, while this file is ours.
+#
+# Everything this file exits with (`exit 1` on a bad value) exits the
+# orchestrator's shell too, so a refused config still fails the container
+# before the CMD starts, exactly as it did when this file was the ENTRYPOINT.
 #
 # Pipeline (#17, S5): each app build injects up to three sentinels into its
 # bundle (server / port / media) and preserves each sentinel-bearing chunk as
 # a pristine *.js.tmpl. VIEWER_UI_MODE is an APP SELECTOR (D7): it picks which
 # app's dist the entrypoint renders + serves (/app/usd-viewer/dist or
-# /app/stream-only/dist), NOT a value rendered into a bundle. This entrypoint
+# /app/stream-only/dist), NOT a value rendered into a bundle. This bringup
 # validates every operator-supplied value, then re-renders the ACTIVE app's
 # *.js.tmpl -> *.js on EVERY boot. Re-rendering from the pristine template
 # (rather than editing *.js in place) makes the substitution idempotent: a
@@ -15,17 +38,10 @@
 # (usd-viewer carries server/port only; stream-only also carries media), so a
 # sed for a sentinel a given app never emitted is a harmless no-op.
 #
-# Strict mode is the documented contract for the logging helper, which is
-# `set -u` safe, so we enable it before sourcing.
+# Strict mode: the orchestrator already runs under `set -euo pipefail`; it is
+# restated here so the file means the same thing when run on its own or read
+# by a linter, and every check below relies on it.
 set -euo pipefail
-
-# Tee container stdout/stderr to a host file when [logging] local_path
-# is set in setup.toml. No-op when local_path is unset (default), so
-# default-sourcing has zero side effect on stock repos. Helper is
-# COPY'd into the image at /usr/local/lib/base/ by the Dockerfile's
-# build/runtime/devel stages (refs base#328 + base#368).
-# shellcheck source=/dev/null
-. /usr/local/lib/base/logging.sh
 
 # yaml_value <section> <key> <file>: extract the scalar value of
 # `<section>:` / `  <key>: <value>`. Strips surrounding quotes, a trailing
@@ -357,10 +373,11 @@ warn_flat_key() {
 # Ports (SIGNALING_PORT / MEDIA_PORT / SERVE_PORT) are
 # workload runtime params delivered via env/.env (D8), NOT host.yaml.
 # Initialised HERE so `set -u` has something to read, and under a
-# LEADING-UNDERSCORE, INTERNAL name because this script is the container
-# ENTRYPOINT: its environment is operator- and compose-controlled on the way
-# in, and it ends in `exec "${@}"` on the way out, so a bare name is both read
-# from and handed to somebody else's environment.
+# LEADING-UNDERSCORE, INTERNAL name because this file runs in the container's
+# entry-point shell: base's orchestrator sources it, so its environment is
+# operator- and compose-controlled on the way in, and the orchestrator ends in
+# `exec "${@}"` on the way out, so a bare name is both read from and handed to
+# somebody else's environment.
 #
 # Reading the obvious name was the first half of that: with `docker run -e
 # flat_ui_mode_supplier=...` and NO /etc/host.yaml mounted at all, the block
@@ -578,5 +595,3 @@ for tmpl in "${templates[@]}"; do
     "${tmpl}" > "${out}.rendering"
   mv -- "${out}.rendering" "${out}"
 done
-
-exec "${@}"

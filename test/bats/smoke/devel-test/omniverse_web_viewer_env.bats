@@ -21,6 +21,18 @@
 USD_ASSETS="/app/usd-viewer/dist/assets"
 STREAM_ASSETS="/app/stream-only/dist/assets"
 
+# The process the image actually starts, read out of the Dockerfile this image
+# was built from (/lint/Dockerfile, the same copy hadolint lints) rather than
+# written here. devel-test is FROM devel, so it is the `devel` stage's
+# ENTRYPOINT. Every boot-path case below runs THIS, so the suite exercises the
+# entry point a container gets -- under base's orchestrator (#77) that is
+# /usr/local/lib/base/entrypoint.sh SOURCING /entrypoint.sh, and running the
+# bringup on its own would skip the exec that hands control to the CMD.
+ENTRYPOINT_CMD="$(awk '
+  /^FROM / { in_devel = ($NF == "devel") }
+  in_devel && /^ENTRYPOINT / { print; exit }
+' /lint/Dockerfile | sed -E 's/^ENTRYPOINT \["([^"]+)".*/\1/')"
+
 setup() {
   load "${BATS_TEST_DIRNAME}/test_helper"
 }
@@ -125,7 +137,7 @@ teardown() {
 # default render has all THREE sentinels to clear, not two.
 # why: Render path: sentinels gone from `*.js`, kept in `*.js.tmpl`
 @test "default mode (stream-only) renders defaults + clears sentinels" {
-  run /entrypoint.sh true
+  run "${ENTRYPOINT_CMD}" true
   assert_success
   # Sentinels gone from rendered *.js (the *.js.tmpl keep them).
   run grep -rF "__OWV_SERVER__" "${STREAM_ASSETS}/" --include="*.js"
@@ -146,7 +158,7 @@ teardown() {
 # why: Mode isolation -- inactive app untouched
 @test "default mode renders ONLY the stream-only dir, not usd-viewer" {
   # Distinctive server that must only appear in the active (stream-only) dir.
-  SIGNALING_SERVER="10.1.1.1" run /entrypoint.sh true
+  SIGNALING_SERVER="10.1.1.1" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "10.1.1.1" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
@@ -159,7 +171,7 @@ teardown() {
 # omission. Keeping it pinned is what keeps that path covered at all.
 # why: Distinctive-IP render proof
 @test "usd-viewer applies SIGNALING_SERVER env override" {
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.11.12.13" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.11.12.13" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "10.11.12.13" "${USD_ASSETS}/" --include="*.js"
   assert_success
@@ -173,7 +185,7 @@ teardown() {
 # why: Distinctive-PORT render proof -- every other port assertion used
 # 49100, which is the baked default
 @test "usd-viewer applies SIGNALING_PORT env override" {
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_PORT="49277" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" SIGNALING_PORT="49277" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "49277" "${USD_ASSETS}/" --include="*.js"
   assert_success
@@ -181,7 +193,7 @@ teardown() {
 
 # why: App selector switches the render target
 @test "VIEWER_UI_MODE=stream-only renders the stream-only dir" {
-  VIEWER_UI_MODE="stream-only" SIGNALING_SERVER="10.2.2.2" run /entrypoint.sh true
+  VIEWER_UI_MODE="stream-only" SIGNALING_SERVER="10.2.2.2" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "10.2.2.2" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
@@ -192,7 +204,7 @@ teardown() {
 
 # why: Media default = null = SDP negotiation
 @test "stream-only unset MEDIA_PORT renders literal null (negotiate, D1)" {
-  VIEWER_UI_MODE="stream-only" run /entrypoint.sh true
+  VIEWER_UI_MODE="stream-only" run "${ENTRYPOINT_CMD}" true
   assert_success
   # Sentinel is gone; the omitted media port becomes the literal null.
   run grep -rF "__OWV_MEDIA_PORT__" "${STREAM_ASSETS}/" --include="*.js"
@@ -224,7 +236,7 @@ teardown() {
 
 # why: Media knob pinned when set (D1)
 @test "stream-only MEDIA_PORT=47998 pins the media port" {
-  VIEWER_UI_MODE="stream-only" MEDIA_PORT="47998" run /entrypoint.sh true
+  VIEWER_UI_MODE="stream-only" MEDIA_PORT="47998" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "47998" "${STREAM_ASSETS}/" --include="*.js"
   assert_success
@@ -237,11 +249,11 @@ teardown() {
   # pristine template, not the previously-rendered *.js.
   # Mode pinned explicitly: idempotency is mode-independent, but since #97
   # moved the default this must name the dir it asserts on.
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.20.20.20" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.20.20.20" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "10.20.20.20" "${USD_ASSETS}/" --include="*.js"
   assert_success
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.30.30.30" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.30.30.30" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "10.30.30.30" "${USD_ASSETS}/" --include="*.js"
   assert_success
@@ -253,7 +265,7 @@ teardown() {
 @test "host.yaml public_ip takes precedence over env" {
   printf 'network:\n  public_ip: "10.99.99.99"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.11.12.13" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.11.12.13" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "10.99.99.99" "${USD_ASSETS}/" --include="*.js"
   assert_success
@@ -265,7 +277,7 @@ teardown() {
 @test "host.yaml inline comment is stripped from the value" {
   printf 'network:\n  public_ip: "10.88.88.88"  # LEAKCOMMENT\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "10.88.88.88" "${USD_ASSETS}/" --include="*.js"
   assert_success
@@ -281,7 +293,7 @@ teardown() {
   # to stream-only, so the value that demonstrates selection is usd-viewer.
   printf 'viewer:\n  ui_mode: "usd-viewer"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  SIGNALING_SERVER="10.3.3.3" run /entrypoint.sh true
+  SIGNALING_SERVER="10.3.3.3" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "10.3.3.3" "${USD_ASSETS}/" --include="*.js"
   assert_success
@@ -302,7 +314,7 @@ teardown() {
 @test "host.yaml public_ip in a FOREIGN section does not win" {
   printf 'livestream:\n  public_ip: "10.77.77.77"\nnetwork:\n  public_ip: "10.66.66.66"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "10.66.66.66" "${USD_ASSETS}/" --include="*.js"
   assert_success
@@ -317,7 +329,7 @@ teardown() {
   # refused to boot on a key that was never addressed to it.
   printf 'livestream:\n  ui_mode: "bogus"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.55.55.55" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" SIGNALING_SERVER="10.55.55.55" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "10.55.55.55" "${USD_ASSETS}/" --include="*.js"
   assert_success
@@ -336,7 +348,7 @@ teardown() {
 @test "a FLAT host.yaml key is refused, not silently ignored" {
   printf 'public_ip: "10.9.9.9"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  run /entrypoint.sh true
+  run "${ENTRYPOINT_CMD}" true
   assert_failure
   assert_output --partial "top-level 'public_ip:'"
   # And it must not have quietly dialled the default instead. Checked in BOTH
@@ -358,7 +370,7 @@ teardown() {
 @test "a top-level key does not refuse when the section supplies the value" {
   printf 'network:\n  public_ip: "10.22.22.22"\npublic_ip: "10.9.9.9"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
   assert_success
   run grep -rF "10.22.22.22" "${USD_ASSETS}/" --include="*.js"
   assert_success
@@ -381,7 +393,7 @@ teardown() {
 @test "a top-level ui_mode does not block a viewer the env configures" {
   printf 'network:\n  public_ip: "10.50.50.1"\nui_mode: "stream-only"\nlivestream:\n  enabled: true\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="stream-only" run /entrypoint.sh true
+  VIEWER_UI_MODE="stream-only" run "${ENTRYPOINT_CMD}" true
   assert_success
   # Not silent either: the key is named, with the mode actually in effect.
   assert_output --partial "top-level 'ui_mode:'"
@@ -412,7 +424,7 @@ teardown() {
   # to stream-only, so the witness is now usd-viewer.
   printf 'network:\n  public_ip: "10.51.51.1"\nui_mode: "usd-viewer"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="" run /entrypoint.sh true
+  VIEWER_UI_MODE="" run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   assert_output --partial "nothing else supplied one"
@@ -429,7 +441,7 @@ teardown() {
 @test "a top-level ui_mode is not reported when the viewer section supplies it" {
   printf 'viewer:\n  ui_mode: "stream-only"\nui_mode: "usd-viewer"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  SIGNALING_SERVER="10.52.52.1" run /entrypoint.sh true
+  SIGNALING_SERVER="10.52.52.1" run "${ENTRYPOINT_CMD}" true
   assert_success
   refute_output --partial "top-level 'ui_mode:'"
   run grep -rF "10.52.52.1" "${STREAM_ASSETS}/" --include="*.js"
@@ -451,7 +463,7 @@ teardown() {
 @test "a present-but-incomplete section is described as present, not missing" {
   printf 'viewer:\n  theme: "dark"\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "there IS a 'viewer:' section in it"
   assert_output --partial "does not supply 'ui_mode'"
@@ -469,7 +481,7 @@ teardown() {
 @test "the refusal describes a present-but-incomplete section correctly" {
   printf 'network:\n  gateway: "10.0.0.1"\npublic_ip: "10.9.9.9"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  run /entrypoint.sh true
+  run "${ENTRYPOINT_CMD}" true
   assert_failure
   assert_output --partial "there IS a 'network:' section in it"
   assert_output --partial "does not supply 'public_ip'"
@@ -483,7 +495,7 @@ teardown() {
 @test "a genuinely absent section is still described as absent" {
   printf 'public_ip: "10.9.9.9"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  run /entrypoint.sh true
+  run "${ENTRYPOINT_CMD}" true
   assert_failure
   assert_output --partial "there is no 'network:' section in it"
   # Nothing to indent under yet, so the remedy for this state is the section
@@ -510,7 +522,7 @@ teardown() {
 @test "an empty key inside the section is not reported as a missing key" {
   printf 'network:\n  public_ip: "10.53.53.1"\nviewer:\n  ui_mode:\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   assert_output --partial "it does carry a 'ui_mode:', but that key has no value"
@@ -534,7 +546,7 @@ teardown() {
 @test "the refusal names an empty key rather than a missing one" {
   printf 'network:\n  public_ip:\npublic_ip: "10.9.9.9"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  run /entrypoint.sh true
+  run "${ENTRYPOINT_CMD}" true
   assert_failure
   assert_output --partial "it does carry a 'public_ip:', but that key has no value"
   refute_output --partial "does not supply 'public_ip'"
@@ -562,7 +574,7 @@ teardown() {
 @test "a section key that is really a scalar is not called a section" {
   printf 'network:\n  public_ip: "10.54.54.1"\nviewer: "not-a-section"\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   assert_output --partial "'viewer:' is set to a value rather than opening a section"
@@ -590,7 +602,7 @@ teardown() {
 @test "a flow mapping is not called a scalar" {
   printf 'network:\n  public_ip: "10.54.54.1"\nviewer: {ui_mode: "stream-only"}\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   refute_output --partial "is set to a value rather than opening a section"
@@ -604,7 +616,7 @@ teardown() {
 @test "an anchored section header is not called a scalar" {
   printf 'network:\n  public_ip: "10.54.54.1"\nviewer: &v\n  something_else: "x"\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   refute_output --partial "is set to a value rather than opening a section"
@@ -616,7 +628,7 @@ teardown() {
 @test "a tagged section header is not called a scalar" {
   printf 'network:\n  public_ip: "10.54.54.1"\nviewer: !!map\n  something_else: "x"\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   refute_output --partial "is set to a value rather than opening a section"
@@ -642,7 +654,7 @@ teardown() {
 @test "an aliased section header is not called a scalar" {
   printf 'defaults: &v\n  ui_mode: "stream-only"\nnetwork:\n  public_ip: "10.54.54.1"\nviewer: *v\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  VIEWER_UI_MODE="usd-viewer" run /entrypoint.sh true
+  VIEWER_UI_MODE="usd-viewer" run "${ENTRYPOINT_CMD}" true
   assert_success
   assert_output --partial "top-level 'ui_mode:'"
   refute_output --partial "is set to a value rather than opening a section"
@@ -669,7 +681,7 @@ teardown() {
 @test "a flat_ui_mode_supplier in the environment invents no host.yaml note" {
   run test -f /etc/host.yaml
   assert_failure
-  flat_ui_mode_supplier="ghost-supplier-text" run /entrypoint.sh true
+  flat_ui_mode_supplier="ghost-supplier-text" run "${ENTRYPOINT_CMD}" true
   assert_success
   refute_output --partial "top-level 'ui_mode:'"
   refute_output --partial "ghost-supplier-text"
@@ -695,7 +707,7 @@ teardown() {
   run test -f /etc/host.yaml
   assert_failure
   flat_ui_mode_supplier="operator-owned-value" \
-    run /entrypoint.sh sh -c 'printf "%s" "${flat_ui_mode_supplier-UNSET}"'
+    run "${ENTRYPOINT_CMD}" sh -c 'printf "%s" "${flat_ui_mode_supplier-UNSET}"'
   assert_success
   assert [ "${output}" = "operator-owned-value" ]
 }
@@ -712,7 +724,7 @@ teardown() {
   printf 'network:\n  public_ip: "10.57.57.1"\nui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
   flat_ui_mode_supplier="operator-owned-value" VIEWER_UI_MODE="stream-only" \
-    run /entrypoint.sh sh -c 'printf "%s" "${flat_ui_mode_supplier-UNSET}"'
+    run "${ENTRYPOINT_CMD}" sh -c 'printf "%s" "${flat_ui_mode_supplier-UNSET}"'
   assert_success
   # The warning still fires, and still names the real supplier.
   assert_output --partial "top-level 'ui_mode:'"
@@ -732,7 +744,7 @@ teardown() {
   printf 'network:\n  public_ip: "10.44.44.44"\n' \
     | sudo tee /etc/host.yaml >/dev/null
   sudo chmod 000 /etc/host.yaml
-  run /entrypoint.sh true
+  run "${ENTRYPOINT_CMD}" true
   assert_failure
   assert_output --partial 'not readable'
 }
@@ -743,14 +755,14 @@ teardown() {
   # host.yaml/env-resolved value before exec, so a child sees it.
   printf 'viewer:\n  ui_mode: "stream-only"\n' \
     | sudo tee /etc/host.yaml >/dev/null
-  run /entrypoint.sh sh -c 'printf "%s" "${VIEWER_UI_MODE}"'
+  run "${ENTRYPOINT_CMD}" sh -c 'printf "%s" "${VIEWER_UI_MODE}"'
   assert_success
   assert [ "${output}" = "stream-only" ]
 }
 
 # why: Validation (exit 1)
 @test "non-numeric SIGNALING_PORT is rejected" {
-  SIGNALING_PORT="80x" run /entrypoint.sh true
+  SIGNALING_PORT="80x" run "${ENTRYPOINT_CMD}" true
   assert_failure
 }
 
@@ -762,25 +774,25 @@ teardown() {
 # why: `049100` renders as the bare token `049100`, a strict-mode
 # SyntaxError -> black page from a container that started fine (exit 1)
 @test "SIGNALING_PORT with a leading zero is rejected" {
-  SIGNALING_PORT="049100" run /entrypoint.sh true
+  SIGNALING_PORT="049100" run "${ENTRYPOINT_CMD}" true
   assert_failure
 }
 
 # why: 1..65535, same rule MEDIA_PORT always had (exit 1)
 @test "out-of-range SIGNALING_PORT is rejected" {
-  SIGNALING_PORT="99999" run /entrypoint.sh true
+  SIGNALING_PORT="99999" run "${ENTRYPOINT_CMD}" true
   assert_failure
 }
 
 # why: Same bare-token substitution, same SyntaxError (exit 1)
 @test "MEDIA_PORT with a leading zero is rejected" {
-  VIEWER_UI_MODE="stream-only" MEDIA_PORT="047998" run /entrypoint.sh true
+  VIEWER_UI_MODE="stream-only" MEDIA_PORT="047998" run "${ENTRYPOINT_CMD}" true
   assert_failure
 }
 
 # why: `SERVE_PORT=0` would serve the viewer on a port nobody chose (exit 1)
 @test "out-of-range SERVE_PORT is rejected" {
-  SERVE_PORT="0" run /entrypoint.sh true
+  SERVE_PORT="0" run "${ENTRYPOINT_CMD}" true
   assert_failure
 }
 
@@ -791,7 +803,7 @@ teardown() {
 # why: `serve -l` takes an endpoint, and that is the only way to scope the
 # listen ADDRESS (`tcp://127.0.0.1:5173` binds loopback only)
 @test "SERVE_PORT accepts a tcp:// listen endpoint" {
-  SERVE_PORT="tcp://127.0.0.1:5173" run /entrypoint.sh true
+  SERVE_PORT="tcp://127.0.0.1:5173" run "${ENTRYPOINT_CMD}" true
   assert_success
 }
 
@@ -799,10 +811,10 @@ teardown() {
 # 1)
 @test "a malformed tcp:// serve endpoint is rejected" {
   # Host but no port.
-  SERVE_PORT="tcp://127.0.0.1" run /entrypoint.sh true
+  SERVE_PORT="tcp://127.0.0.1" run "${ENTRYPOINT_CMD}" true
   assert_failure
   # Port present but not a port.
-  SERVE_PORT="tcp://127.0.0.1:0" run /entrypoint.sh true
+  SERVE_PORT="tcp://127.0.0.1:0" run "${ENTRYPOINT_CMD}" true
   assert_failure
 }
 
@@ -818,36 +830,36 @@ teardown() {
 # linux/amd64 image, and the message says that instead of reporting a bad
 # integer (exit 1)
 @test "a unix:/pipe: serve endpoint is refused by name" {
-  SERVE_PORT="unix:/tmp/owv.sock" run /entrypoint.sh true
+  SERVE_PORT="unix:/tmp/owv.sock" run "${ENTRYPOINT_CMD}" true
   assert_failure
   assert_output --partial "unsupported serve endpoint"
   assert_output --partial "tcp://<host>:<port>"
-  SERVE_PORT='pipe:\\.\pipe\owv' run /entrypoint.sh true
+  SERVE_PORT='pipe:\\.\pipe\owv' run "${ENTRYPOINT_CMD}" true
   assert_failure
   assert_output --partial "unsupported serve endpoint"
 }
 
 # why: Enum validation (exit 1)
 @test "invalid VIEWER_UI_MODE is rejected" {
-  VIEWER_UI_MODE="bogus" run /entrypoint.sh true
+  VIEWER_UI_MODE="bogus" run "${ENTRYPOINT_CMD}" true
   assert_failure
 }
 
 # why: Optional-knob validation (exit 1)
 @test "non-numeric MEDIA_PORT is rejected" {
-  VIEWER_UI_MODE="stream-only" MEDIA_PORT="80x" run /entrypoint.sh true
+  VIEWER_UI_MODE="stream-only" MEDIA_PORT="80x" run "${ENTRYPOINT_CMD}" true
   assert_failure
 }
 
 # why: 1..65535 (exit 1)
 @test "out-of-range MEDIA_PORT is rejected" {
-  VIEWER_UI_MODE="stream-only" MEDIA_PORT="70000" run /entrypoint.sh true
+  VIEWER_UI_MODE="stream-only" MEDIA_PORT="70000" run "${ENTRYPOINT_CMD}" true
   assert_failure
 }
 
 # why: Validation IS the escaping (security)
 @test "SIGNALING_SERVER with shell/sed metacharacters is rejected" {
-  SIGNALING_SERVER="a;rm -rf /|b" run /entrypoint.sh true
+  SIGNALING_SERVER="a;rm -rf /|b" run "${ENTRYPOINT_CMD}" true
   assert_failure
 }
 
@@ -884,4 +896,91 @@ teardown() {
   # CMD added without `exec` a red test rather than a silent pass.
   run grep -E '^CMD \["sh", "-c", "serve ' /lint/Dockerfile
   assert_failure
+}
+
+# The container's entry point is base's orchestrator, not this repo's file
+# (#77, base#945). The orchestrator ships from .base/ and updates with every
+# subtree pull; /entrypoint.sh is the repo-owned BRINGUP it sources between
+# opening the host log tee and arming the watchdog. Counted both ways like the
+# CMD case above: every stage that boots the viewer (runtime, devel, example)
+# names the orchestrator, and none still names the bringup -- which, sourced
+# by nothing, would run with no watchdog and with base plumbing frozen at the
+# day it was copied in.
+# why: The entry point is base's orchestrator in all three booting stages, so
+# base's logging / watchdog / exec plumbing updates with the subtree instead of
+# being frozen in a repo-owned copy (#77)
+@test "env: every ENTRYPOINT is base's orchestrator, not the bringup" {
+  run grep -cE '^ENTRYPOINT \["/usr/local/lib/base/entrypoint\.sh"\]$' /lint/Dockerfile
+  assert_success
+  assert_output "3"
+
+  run grep -E '^ENTRYPOINT \["/entrypoint\.sh"\]' /lint/Dockerfile
+  assert_failure
+}
+
+# A sourced bringup that still execs replaces the orchestrator's shell
+# mid-source: the watchdog never arms and the orchestrator's own exec never
+# runs. One that still sources base's helpers runs them TWICE (a second
+# per-start log tee, or a second watchdog). Rather than copy base's patterns
+# here (they would drift silently on the next subtree pull), this case runs
+# base's OWN migration detectors -- the ones `just base upgrade` uses to
+# decide whether to warn (/lint/lib/dockerfile_migrate.sh, shipped from
+# .base/) -- against this image's real Dockerfile and bringup, laid out the
+# way the detectors expect (<root>/Dockerfile + <root>/script/entrypoint.sh).
+# Each detector is also fed a copy of the real file with the residue put
+# back, so a detector that silently stopped matching (renamed, sourced
+# wrong) is red here instead of a vacuous pass.
+# why: The bringup is SOURCED by the orchestrator, so an `exec` in it
+# pre-empts the watchdog and a base helper source in it runs that helper twice;
+# base's own upgrade detectors (entrypoint_orchestrator / bringup_residue) must
+# find nothing to warn about (#77)
+@test "env: base's upgrade detectors find no entrypoint or bringup residue" {
+  local root="${BATS_TEST_TMPDIR}/repo"
+  mkdir -p "${root}/script"
+  cp /lint/Dockerfile "${root}/Dockerfile"
+  cp /entrypoint.sh "${root}/script/entrypoint.sh"
+  # shellcheck disable=SC2016
+  local detect='source /lint/lib/dockerfile_migrate.sh && "_migrate_${1}_detect" "$2"'
+
+  # The real tree: neither notice fires on upgrade.
+  run bash -c "${detect}" _ entrypoint_orchestrator "${root}/Dockerfile"
+  assert_failure 1
+  run bash -c "${detect}" _ bringup_residue "${root}/Dockerfile"
+  assert_failure 1
+
+  # Live controls, derived from the real files: the pre-#77 ENTRYPOINT...
+  local old_root="${BATS_TEST_TMPDIR}/old"
+  mkdir -p "${old_root}/script"
+  sed -E 's#^ENTRYPOINT \["/usr/local/lib/base/entrypoint\.sh"\]#ENTRYPOINT ["/entrypoint.sh"]#' \
+    /lint/Dockerfile >"${old_root}/Dockerfile"
+  cp /entrypoint.sh "${old_root}/script/entrypoint.sh"
+  run bash -c "${detect}" _ entrypoint_orchestrator "${old_root}/Dockerfile"
+  assert_success
+
+  # ...a trailing exec, and a second helper source, each on its own.
+  printf '%s\n' 'exec "${@}"' >>"${root}/script/entrypoint.sh"
+  run bash -c "${detect}" _ bringup_residue "${root}/Dockerfile"
+  assert_success
+  cp /entrypoint.sh "${root}/script/entrypoint.sh"
+  printf '%s\n' '. /usr/local/lib/base/logging.sh' >>"${root}/script/entrypoint.sh"
+  run bash -c "${detect}" _ bringup_residue "${root}/Dockerfile"
+  assert_success
+}
+
+# The CMD case above proves `sh` execs `serve`; this proves the link before
+# it. If the entry point FORKED the CMD instead of exec'ing it, the entry
+# point would stay PID 1 and SIGTERM would stop there exactly as it did at
+# `sh` on 0.3.0. Exec keeps the PID, so the PID the background job was given
+# must be the PID the CMD reports for itself.
+# why: The entry point exec's the CMD (same PID), so `docker stop`'s SIGTERM
+# reaches the workload instead of stopping at a forking parent
+@test "env: the entry point replaces itself with the CMD (same PID)" {
+  local pid_file="${BATS_TEST_TMPDIR}/cmd.pid"
+  run bash -c '"$1" sh -c "printf %s \$\$ >\"\$0\"" "$2" & job=$!; wait "${job}" || exit 1; printf "%s %s" "${job}" "$(cat "$2")"' \
+    _ "${ENTRYPOINT_CMD}" "${pid_file}"
+  assert_success
+  local job_pid cmd_pid
+  read -r job_pid cmd_pid <<<"${output}"
+  assert [ -n "${cmd_pid}" ]
+  assert [ "${job_pid}" = "${cmd_pid}" ]
 }
