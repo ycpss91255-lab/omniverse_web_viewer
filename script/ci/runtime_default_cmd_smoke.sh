@@ -22,7 +22,7 @@
 # then run as ENTRYPOINT argv + CMD argv with the ambient environment, which in
 # a stage `FROM runtime` is the image's own ENV. It passes only when
 # http://127.0.0.1:${SERVE_PORT}/ answers 200 with exactly
-# /app/${VIEWER_UI_MODE}/dist/index.html while the started process is alive.
+# /app/stream-only/dist/index.html while the started process is alive.
 #
 # WHAT IT DOES NOT COVER (#136)
 # -----------------------------
@@ -35,7 +35,7 @@
 # rebuilds runtime, which is an owner decision tracked in #136.
 #
 # Usage: runtime_default_cmd_smoke.sh <Dockerfile> [stage]   (stage: runtime)
-# Env:   VIEWER_UI_MODE, SERVE_PORT  the values the start command reads
+# Env:   SERVE_PORT                  the value the start command reads
 #        OWV_SMOKE_TIMEOUT_S         seconds to wait for a 200 (default 30)
 # Exit:  0 the start command serves the selected app
 #        1 it does not (exited, never answered, or served the wrong page)
@@ -106,12 +106,10 @@ main() {
   local timeout_s="${OWV_SMOKE_TIMEOUT_S:-30}"
   [ -r "${dockerfile}" ] || die_usage "cannot read ${dockerfile}"
 
-  local mode="${VIEWER_UI_MODE:-}"
   local port="${SERVE_PORT:-}"
-  [ -n "${mode}" ] || die_usage "VIEWER_UI_MODE is unset; nothing says which app should be served"
   [ -n "${port}" ] || die_usage "SERVE_PORT is unset; nothing says where to look"
-  local index="/app/${mode}/dist/index.html"
-  [ -f "${index}" ] || die_usage "${index} does not exist; VIEWER_UI_MODE=${mode} names no built app"
+  local index="/app/stream-only/dist/index.html"
+  [ -f "${index}" ] || die_usage "${index} does not exist; stream-only is not built"
 
   local entry_line cmd_line rc=0
   entry_line="$(stage_instruction "${dockerfile}" "${stage}" ENTRYPOINT)" || rc=$?
@@ -158,7 +156,7 @@ main() {
     fi
     if curl -fsS -o "${work}/body" "${url}" 2>/dev/null; then
       if cmp -s "${work}/body" "${index}"; then
-        log "serves /app/${mode}/dist on port ${port}"
+        log "serves /app/stream-only/dist on port ${port}"
         exit 0
       fi
       err "the page served on port ${port} is not ${index}; its output:"

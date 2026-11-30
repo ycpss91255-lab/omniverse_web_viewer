@@ -74,7 +74,6 @@ echo "=== tier-b: mode=${MODE} serve=${SERVE_PORT} producer=${SIGNALING_SERVER}:
 env \
   SIGNALING_SERVER="${SIGNALING_SERVER}" \
   SIGNALING_PORT="${SIGNALING_PORT}" \
-  VIEWER_UI_MODE="${MODE}" \
   SERVE_PORT="${SERVE_PORT}" \
   /usr/local/lib/base/entrypoint.sh \
   serve -s "/app/${MODE}/dist" -l "${SERVE_PORT}" >"${SERVE_LOG}" 2>&1 &

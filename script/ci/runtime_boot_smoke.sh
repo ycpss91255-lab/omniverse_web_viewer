@@ -11,7 +11,7 @@
 # 流程：讀 setup.toml 的 [environment] 並暫時換成非預設值 -> ./script/setup.sh apply ->
 # ./script/build.sh -t runtime -> ./script/run.sh -t runtime -d（這次專屬的
 # compose project 與 image 名稱）-> 等待期間每次都要 State.Status == running
-# 且 RestartCount == 0 -> SERVE_PORT 回 200，內容是 VIEWER_UI_MODE 選的 app
+# 且 RestartCount == 0 -> SERVE_PORT 回 200，內容是 stream-only app
 # 的 index.html -> 容器內每個鍵的值都等於 setup.toml 寫的 -> 送 SIGTERM，
 # 容器要在時限內結束 -> 收掉（不論成功或失敗）。
 #
@@ -163,9 +163,6 @@ parse_environment() {
             *) value="5199" ;;
           esac
           ;;
-        # owv#153: stream-only 是唯一還支援的值，沒有「另一個合法值」可覆寫；
-        # 保持出貨值（usd-viewer 已被 entrypoint 拒絕，不能再寫進來）。
-        VIEWER_UI_MODE) ;;
         *) value+="-runtime-boot" ;;
       esac
       pair="${name}=${value}"
@@ -312,7 +309,6 @@ cp "${setup_toml}" "${backup_dir}/setup.toml"
 parse_environment "${backup_dir}/setup.toml" override > "${backup_dir}/setup.override.toml"
 cat "${backup_dir}/setup.override.toml" > "${setup_toml}"
 
-mode="${expected[VIEWER_UI_MODE]-}"
 serve_port="${expected[SERVE_PORT]-}"
 
 log "expected environment (from setup.toml [environment]):"
@@ -347,8 +343,6 @@ while IFS= read -r kv; do
   [[ "${kv}" == *=* ]] || continue
   name="${kv%%=*}"
   [[ -n "${expected[${name}]+x}" ]] || continue
-  # owv#153: VIEWER_UI_MODE 只剩 stream-only，覆寫不了，不參與預設值比對。
-  [[ "${name}" == "VIEWER_UI_MODE" ]] && continue
   if [[ "${kv#*=}" == "${expected[${name}]}" ]]; then
     fail "${name}: the override '${expected[${name}]}' equals the image default; the comparison could not tell setup.toml from the image"
   fi
@@ -388,20 +382,10 @@ done
   || fail "SERVE_PORT is empty; the runtime has no port to serve on"
 address="$(serve_address "${serve_port}")" \
   || fail "SERVE_PORT='${serve_port}' is not a port or tcp://<host>:<port>"
-[[ -n "${mode}" ]] \
-  || mode="$(docker exec "${cid}" printenv VIEWER_UI_MODE 2>/dev/null)" \
-  || fail "VIEWER_UI_MODE is set neither in setup.toml nor in the container"
-case "${mode}" in
-  stream-only) other="usd-viewer" ;;
-  *) fail "VIEWER_UI_MODE='${mode}' is not stream-only (usd-viewer was removed, owv#153)" ;;
-esac
-
-index="/app/${mode}/dist/index.html"
+index="/app/stream-only/dist/index.html"
 want="$(docker exec "${cid}" cat "${index}" 2>/dev/null)" \
   || fail "cannot read ${index} inside the container"
-other_index="$(docker exec "${cid}" cat "/app/${other}/dist/index.html" 2>/dev/null || true)"
-[[ -n "${want}" && "${want}" != "${other_index}" ]] \
-  || fail "${index} is empty or identical to the ${other} app's, so the served page cannot tell the two apps apart"
+[[ -n "${want}" ]] || fail "${index} is empty"
 
 log "http: GET http://${address}/ (up to ${http_wait_s}s)"
 body=""
@@ -414,10 +398,7 @@ until body="$(curl -fsS --max-time 5 "http://${address}/" 2>/dev/null)"; do
   waited=$(( waited + 1 ))
 done
 if [[ "${body}" != "${want}" ]]; then
-  if [[ "${body}" == "${other_index}" ]]; then
-    fail "${address} serves the ${other} app, not ${index} (VIEWER_UI_MODE=${mode})"
-  fi
-  fail "${address} answered 200 but the body is not ${index} (VIEWER_UI_MODE=${mode})"
+  fail "${address} answered 200 but the body is not ${index}"
 fi
 check_up
 

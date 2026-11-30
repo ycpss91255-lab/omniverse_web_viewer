@@ -73,7 +73,7 @@ connectStream(streamConfig, { onStart: () => console.info('connecting...') });
 <iframe src="http://<viewer-host>:5173/" allow="autoplay" style="width:100%;height:60vh;border:0"></iframe>
 ```
 
-被嵌入的那個 viewer 必須以 **`VIEWER_UI_MODE=stream-only`**（或 `host.yaml` 的 `viewer.ui_mode`）執行，iframe 才會直接進入串流。預設模式是互動式的 `usd-viewer`，它會顯示 landing／「UI Option」選擇畫面，而且對 Isaac 系列的 Kit app 會依設計顯示空白（#18）。本節原本提到的 `VIEWER_AUTO_LAUNCH` 已被完全移除（BREAKING，D7）；現在改以 `VIEWER_UI_MODE=stream-only` 選擇直接進入純串流。
+viewer 提供的 `stream-only` 是唯一的應用程式，開機直接進入串流、無需點擊，因此 iframe 不需要任何額外設定。本節原本提到的 `VIEWER_AUTO_LAUNCH` 已被完全移除（BREAKING，D7），後來取代它的應用程式選擇器也已移除（owv#154）。
 
 此範例採用的 direct-connect 方式讓你能完全掌控 layout 與生命週期；iframe 則是零程式碼的選項。
 

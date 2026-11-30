@@ -84,12 +84,11 @@ run_mode() {
 
   echo "=== e2e: mode=${mode} port=${serve_port} media=${media_port:-<unset>} ==="
 
-  # The entrypoint reads these env vars, renders /app/<mode>/dist/assets/*.js.tmpl,
+  # The entrypoint reads these env vars, renders /app/stream-only/dist/assets/*.js.tmpl,
   # then exec's the serve command we pass as args.
   local -a env_kv=(
     "SIGNALING_SERVER=${TEST_SERVER}"
     "SIGNALING_PORT=${TEST_SIGNALING_PORT}"
-    "VIEWER_UI_MODE=${mode}"
     "SERVE_PORT=${serve_port}"
   )
   if [ -n "${media_port}" ]; then

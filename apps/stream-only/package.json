@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Full-screen auto-connect stream-only viewer (served for VIEWER_UI_MODE=stream-only). Thin DOM glue over stream-core.",
+  "description": "Full-screen auto-connect stream-only viewer. Thin DOM glue over stream-core.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
