@@ -642,7 +642,9 @@ jobs:
   # merge queue 合併，而 queue 裡那一筆一定跑 Tier B，畫面壞掉的變更進不了
   # main（#88 一路 merge 進 main 的那種情況因此不會再發生，#104）；PR 上
   # 再跑一次只是重複，還會遇到與 PR 內容無關的失敗（#120、#126）。
-  # `runs-on: [self-hosted, gpu]` because no hosted runner has NVENC.
+  # `runs-on: [self-hosted, gpu, vram-gb-2]`：no hosted runner has NVENC；
+  # vram-gb-2 宣告實測 VRAM 需求（峰值 1593 MiB，run 46357920047，owv#174），
+  # 讓排程器可與其他 GPU job 共用同一張卡。
   #
   # 條件的形狀受 check_release_gates.py 約束：頂層只能有 `||`，而且其中一個
   # 選項必須是單純的 tag 判斷，所以「tag 一律跑」不會被其他條件的 `&&` 吃掉。
@@ -704,7 +706,7 @@ jobs:
           && needs.changes.outputs.viewer == 'true')
       || (github.event_name == 'workflow_dispatch'
           && (inputs.run_tier_b || inputs.publish_image_tag != ''))
-    runs-on: [self-hosted, gpu]
+    runs-on: [self-hosted, gpu, vram-gb-2]
     timeout-minutes: 60
     # The evidence, hoisted out of the job so publish-image can REQUIRE it.
     # A green job status is not the picture: review round 8 produced five

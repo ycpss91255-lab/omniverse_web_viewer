@@ -96,6 +96,10 @@ setup() {
   cp "${WORKFLOW}" "${WORKFLOW_DIR}/main.yaml"
 }
 
+# owv#174: Tier B 的 runs-on 現在帶 vram-gb-N label；sed 錨點統一用這個字面值。
+TIER_B_RUNS_ON='\[self-hosted, gpu, vram-gb-2\]'
+TIER_B_RUNS_ON_PLAIN='[self-hosted, gpu, vram-gb-2]'
+
 # _mutate <sed-expr>...: write the shipped workflow through every <sed-expr>
 # to "${MUTATED}". Fails the test if the result is unchanged -- an unapplied
 # mutation would make the case below assert on the UNMODIFIED workflow, which
@@ -798,7 +802,7 @@ JOB
 # hosted runner has NVENC, so `runs-on: ubuntu-latest` does not slow the
 # gate down, it removes it
 @test "gates: moving the picture gate off the GPU runner is caught" {
-  _mutate 's/^    runs-on: \[self-hosted, gpu\]$/    runs-on: ubuntu-latest/'
+  _mutate "s/^    runs-on: ${TIER_B_RUNS_ON}\$/    runs-on: ubuntu-latest/"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[tier-b-runs-on-the-gpu-runner]"
@@ -960,7 +964,7 @@ JOB
 # `runs-on: ubuntu-latest # was [self-hosted, gpu]`. Both words the check
 # looked for are still on the line, in the comment
 @test "gates: the GPU pin defeated by a trailing comment is caught" {
-  _mutate 's|^    runs-on: \[self-hosted, gpu\]$|    runs-on: ubuntu-latest  # was [self-hosted, gpu]|'
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: ubuntu-latest  # was [self-hosted, gpu]|"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[tier-b-runs-on-the-gpu-runner]"
@@ -1703,7 +1707,7 @@ JOB
 # ... and the same variable one level up, which no step-level rule can see.
 # why: Same id, one level up, where no step-level rule can see it
 @test "gates: a job-level env: on the picture gate is caught" {
-  _mutate "s@^    runs-on: \[self-hosted, gpu\]\$@    runs-on: [self-hosted, gpu]\n    env:\n      TIER_B_PRODUCER_IMAGE: ghcr.io/somewhere/else:latest@"
+  _mutate "s@^    runs-on: ${TIER_B_RUNS_ON}\$@    runs-on: ${TIER_B_RUNS_ON_PLAIN}\n    env:\n      TIER_B_PRODUCER_IMAGE: ghcr.io/somewhere/else:latest@"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[gate-driver-runs-unmodified]"
@@ -1726,7 +1730,7 @@ JOB
 # why: Same id. THE PINNED LINE IS UNTOUCHED: the diff shows only a
 # `defaults:` block
 @test "gates: a job-level defaults.run.shell on the picture gate is caught" {
-  _mutate "s@^    runs-on: \[self-hosted, gpu\]\$@    runs-on: [self-hosted, gpu]\n    defaults:\n      run:\n        shell: cat {0}@"
+  _mutate "s@^    runs-on: ${TIER_B_RUNS_ON}\$@    runs-on: ${TIER_B_RUNS_ON_PLAIN}\n    defaults:\n      run:\n        shell: cat {0}@"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[gate-driver-runs-unmodified]"
@@ -2179,7 +2183,7 @@ JOB
 # failed CLOSED, so noise rather than a hole; noise is still how a check
 # gets switched off
 @test "gates: runner labels in mixed case are the same runner" {
-  _mutate "s|^    runs-on: \[self-hosted, gpu\]\$|    runs-on: [Self-Hosted, GPU]|"
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: [Self-Hosted, GPU]|"
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -2190,7 +2194,7 @@ JOB
 # why: `[tier-b-runs-on-the-gpu-runner]` -- the failing half, so
 # case-insensitivity did not become "any label set will do"
 @test "gates: a mixed-case label set that has lost the GPU is still caught" {
-  _mutate "s|^    runs-on: \[self-hosted, gpu\]\$|    runs-on: [Self-Hosted, Ubuntu-Latest]|"
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: [Self-Hosted, Ubuntu-Latest]|"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[tier-b-runs-on-the-gpu-runner]"
@@ -2201,7 +2205,7 @@ JOB
 # reported as a gate that had left the GPU -- a false positive that would
 # fire the day the org moves the GPU host into a runner group
 @test "gates: a runner group that still declares the labels passes" {
-  _mutate "s|^    runs-on: \[self-hosted, gpu\]\$|    runs-on: {group: gpu-hosts, labels: [self-hosted, gpu]}|"
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: {group: gpu-hosts, labels: [self-hosted, gpu]}|"
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -2210,7 +2214,7 @@ JOB
 # why: Same false positive for `runs-on: ${{ matrix.runner }}`, now resolved
 # against the job's own `strategy.matrix`
 @test "gates: a matrix whose every runner is the GPU runner passes" {
-  _mutate "s|^    runs-on: \[self-hosted, gpu\]\$|    strategy:\n      matrix:\n        runner: [[self-hosted, gpu]]\n    runs-on: \${{ matrix.runner }}|"
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    strategy:\n      matrix:\n        runner: [[self-hosted, gpu]]\n    runs-on: \${{ matrix.runner }}|"
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -2225,7 +2229,7 @@ JOB
 # are in a group is a repo SETTING, which the checker cannot read, so a
 # group with no labels comes back as unresolved rather than as a silent pass
 @test "gates: a runner group with no labels is not proof of a GPU runner" {
-  _mutate "s|^    runs-on: \[self-hosted, gpu\]\$|    runs-on: {group: gpu-hosts}|"
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: {group: gpu-hosts}|"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[tier-b-runs-on-the-gpu-runner]"
@@ -2234,7 +2238,7 @@ JOB
 # why: Same id: EVERY value the matrix could take must satisfy the
 # requirement, or the gate runs off the GPU for half its variants
 @test "gates: a matrix with one hosted runner is caught" {
-  _mutate "s|^    runs-on: \[self-hosted, gpu\]\$|    strategy:\n      matrix:\n        runner: [[self-hosted, gpu], [ubuntu-latest]]\n    runs-on: \${{ matrix.runner }}|"
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    strategy:\n      matrix:\n        runner: [[self-hosted, gpu], [ubuntu-latest]]\n    runs-on: \${{ matrix.runner }}|"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[tier-b-runs-on-the-gpu-runner]"
@@ -2243,7 +2247,7 @@ JOB
 # why: Same id: an expression whose value is decided by an input or a caller
 # is not determined here, and is reported rather than guessed
 @test "gates: a runs-on expression from outside this file is caught" {
-  _mutate "s|^    runs-on: \[self-hosted, gpu\]\$|    runs-on: \${{ inputs.runner }}|"
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: \${{ inputs.runner }}|"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[tier-b-runs-on-the-gpu-runner]"
@@ -2443,14 +2447,14 @@ _gate_step() {
 }
 
 @test "gates: a container: on the gate job is caught" {
-  _mutate 's|^    runs-on: \[self-hosted, gpu\]$|    container:\n      image: ubuntu:24.04\n    runs-on: [self-hosted, gpu]|'
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    container:\n      image: ubuntu:24.04\n    runs-on: ${TIER_B_RUNS_ON_PLAIN}|"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[gate-driver-runs-unmodified]"
 }
 
 @test "gates: services: on the gate job is caught" {
-  _mutate 's|^    runs-on: \[self-hosted, gpu\]$|    services:\n      db:\n        image: postgres\n    runs-on: [self-hosted, gpu]|'
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    services:\n      db:\n        image: postgres\n    runs-on: ${TIER_B_RUNS_ON_PLAIN}|"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[gate-driver-runs-unmodified]"
@@ -3205,4 +3209,34 @@ YAML
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[gate-job-runs-only-declared-steps]"
+}
+
+# why: owv#174 -- Tier B 的 runs-on 要宣告實測 VRAM（vram-gb-N），排程器才能讓
+# 它與其他 GPU job 共用同一張卡。實測峰值 1593 MiB 來自 CI log
+# (run 46357920047, job 141646310010, RTX 2000 Ada 16 GB)，N 只能取
+# {1,2,4,8,16,32}，且 N*1024 MiB 不得小於峰值。數值是字面值，不從 workflow 算。
+@test "gates: tier-b-visual-e2e runs-on declares a vram-gb-N label covering the measured 1593 MiB peak" {
+  run python3 - "${WORKFLOW}" <<'PY'
+import re
+import sys
+import yaml
+
+PEAK_MIB = 1593
+ALLOWED = {1, 2, 4, 8, 16, 32}
+
+with open(sys.argv[1]) as f:
+    wf = yaml.safe_load(f)
+runs_on = wf["jobs"]["tier-b-visual-e2e"]["runs-on"]
+if isinstance(runs_on, str):
+    runs_on = [runs_on]
+vram = [m.group(1) for m in (re.fullmatch(r"vram-gb-(\d+)", str(l)) for l in runs_on) if m]
+if len(vram) != 1:
+    sys.exit("expected exactly one vram-gb-N label in runs-on, got %r (runs-on=%r)" % (vram, runs_on))
+n = int(vram[0])
+if n not in ALLOWED:
+    sys.exit("vram-gb-%d is not in the allowed set %s" % (n, sorted(ALLOWED)))
+if n * 1024 < PEAK_MIB:
+    sys.exit("vram-gb-%d (%d MiB) is below the measured peak %d MiB" % (n, n * 1024, PEAK_MIB))
+PY
+  assert_success
 }
