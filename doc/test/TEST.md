@@ -15,7 +15,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 
 <!-- generated: catalogue sections -->
 
-## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (57)
+## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (58)
 
 Two-app config-injection model (S5): the build preserves sentinel-bearing chunks as `*.js.tmpl` per app dir (`/app/usd-viewer/dist`, `/app/stream-only/dist`); the entrypoint resolves `VIEWER_UI_MODE` (app selector), validates every value, and re-renders ONLY the active app's templates on every boot with 3 seds (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
 
@@ -34,6 +34,7 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `default mode (stream-only) renders defaults + clears sentinels` | Render path: sentinels gone from `*.js`, kept in `*.js.tmpl` |
 | `default mode renders ONLY the stream-only dir, not usd-viewer` | Mode isolation -- inactive app untouched |
 | `VIEWER_UI_MODE=usd-viewer is rejected as removed (owv#153)` | removed ui_mode is rejected with a readable message (env path) |
+| `viewer.ui_mode: usd-viewer in host.yaml is rejected as removed (owv#153)` | removed ui_mode is rejected with the same message when host.yaml supplies it (quoted, and bare with a trailing comment) |
 | `VIEWER_UI_MODE=stream-only renders the stream-only dir` | App selector switches the render target |
 | `stream-only unset MEDIA_PORT renders literal null (negotiate, D1)` | Media default = null = SDP negotiation |
 | `stream-only MEDIA_PORT=47998 pins the media port` | Media knob pinned when set (D1) |

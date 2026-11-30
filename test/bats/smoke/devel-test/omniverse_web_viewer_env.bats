@@ -98,6 +98,27 @@ teardown() {
   assert_output --partial "stream-only"
 }
 
+# owv#153: the same rejection when the value comes from /etc/host.yaml
+# viewer.ui_mode (the supplier that outranks the env). One gate after the
+# merge must cover it; a check on the env value alone would pass the env test
+# above and still boot this. Two human spellings of the same key (quoted;
+# bare with a trailing comment; a flow mapping is refused elsewhere, not read), and the
+# env is left at the default so only the file can have supplied the value.
+# why: removed ui_mode is rejected with a readable message (host.yaml path)
+@test "viewer.ui_mode: usd-viewer in host.yaml is rejected as removed (owv#153)" {
+  local spelling
+  for spelling in \
+    'viewer:\n  ui_mode: "usd-viewer"\n' \
+    'viewer:\n  ui_mode: usd-viewer  # old default\n'; do
+    printf "${spelling}" | sudo tee /etc/host.yaml >/dev/null
+    VIEWER_UI_MODE="" run "${ENTRYPOINT_CMD}" true
+    assert_failure
+    assert_output --partial "usd-viewer"
+    assert_output --partial "removed"
+    assert_output --partial "stream-only"
+  done
+}
+
 # why: `/app/usd-viewer/dist` + `/app/stream-only/dist` both present
 @test "both app dist dirs exist (devel has both modes)" {
   assert_dir_exists "${USD_ASSETS}"
