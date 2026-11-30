@@ -58,8 +58,7 @@ RUN if getent group "${USER_GID}" >/dev/null; then \
 # The non-root USER is the containment story for that exposure; nothing in the
 # runtime needs privilege (see the runtime-test guard at the bottom of this
 # file). The grant now lives ONLY in the stages that actually use it --
-# usd-viewer-build, stream-only-build and devel -- all of which are either
-# discarded after their build or interactive-only.
+# stream-only-build (discarded after the build) and devel (interactive).
 
 ############################## devel-base ##############################
 FROM sys AS devel-base
@@ -84,56 +83,6 @@ RUN apt-get update && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-############################## usd-viewer-build ##############################
-# Build the upstream web-viewer-sample (the `src/` submodule) UNMODIFIED (D2):
-# no App.tsx fork. Only overlay/stream.config.json is layered (a supported
-# config override, not a code patch) carrying the server/port sentinels the
-# entrypoint renders at boot. The resulting dist is staged at
-# /app/usd-viewer/dist and COPYed there into the runtime image; it is kept in
-# the image but is NOT served by the entrypoint (which serves only
-# /app/stream-only/dist, owv#154). No __OWV_MEDIA_PORT__
-# sentinel here -- usd-viewer keeps upstream's native SDP media negotiation
-# (D1 back-compat default).
-FROM devel-base AS usd-viewer-build
-
-ARG USER_NAME="user"
-ARG USER_GROUP="user"
-ARG USER="${USER_NAME}"
-ARG GROUP="${USER_GROUP}"
-
-# Per-stage sudo grant (see the note in `sys`): this stage stages its dist
-# under /app with sudo so the build itself stays as the non-root USER. The
-# stage is discarded once `runtime` has COPY'd the dist out of it.
-RUN echo "${USER_NAME} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/${USER_NAME}" && \
-    chmod 0440 "/etc/sudoers.d/${USER_NAME}"
-
-USER "${USER}"
-ENV HOME="/home/${USER_NAME}"
-
-COPY --chown="${USER}":"${GROUP}" src/package.json src/.npmrc /app/
-WORKDIR /app
-# `npm install`, NOT `npm ci`: this tree is the upstream web-viewer-sample
-# submodule, which ships no package-lock.json, and D2 says it is built
-# UNMODIFIED. Our own code is installed with `npm ci` from a committed lockfile
-# (stream-only-build / example / e2e-test); this one stage's dependency tree is
-# still resolved fresh on every build. Closing that needs either an upstream
-# lockfile or a decision to layer one of ours onto the sample.
-RUN npm install
-
-COPY --chown="${USER}":"${GROUP}" src/ /app/
-COPY --chown="${USER}":"${GROUP}" overlay/stream.config.json /app/stream.config.json
-RUN sed -i 's|"server":.*|"server": "__OWV_SERVER__",|' stream.config.json && \
-    sed -i 's|"signalingPort":.*|"signalingPort": "__OWV_PORT__",|' stream.config.json && \
-    npm run build && \
-    for f in dist/assets/*.js; do \
-        if grep -q '__OWV_' "${f}"; then cp -- "${f}" "${f}.tmpl"; fi; \
-    done && \
-    test -n "$(ls dist/assets/*.js.tmpl 2>/dev/null)" && \
-    sudo mkdir -p /app/usd-viewer && sudo mv /app/dist /app/usd-viewer/dist && \
-    sudo chown -R "${USER}":"${GROUP}" /app/usd-viewer
-# (path arranged above: built dist staged at /app/usd-viewer/dist via sudo so
-# the build stays as the non-root USER -- runtime COPYs it to the served path.)
-
 ############################## stream-only-build ##############################
 # Build OUR OWN full-screen stream-only app (apps/stream-only) over stream-core
 # inside the npm workspace (D2/D3). The whole workspace must be present so the
@@ -148,8 +97,8 @@ ARG USER_GROUP="user"
 ARG USER="${USER_NAME}"
 ARG GROUP="${USER_GROUP}"
 
-# Per-stage sudo grant (see the note in `sys`): same reason as
-# usd-viewer-build, and this stage is likewise discarded after the dist COPY.
+# Per-stage sudo grant (see the note in `sys`): stage the dist under /app
+# while running the build as the non-root user.
 RUN echo "${USER_NAME} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/${USER_NAME}" && \
     chmod 0440 "/etc/sudoers.d/${USER_NAME}"
 
@@ -186,7 +135,7 @@ RUN npm ci && \
 # serve only ... NO build toolchain") was not true of the built image and
 # ADR-0001 repeated the claim: `devel-base` apt-installs sudo/git/curl and the
 # nodejs deb brings npm + corepack along with node, and ALL of that was
-# inherited here. What ships now is node + serve + curl + the two built dists,
+# inherited here. What ships now is node + serve + curl + the built stream-only dist,
 # and nothing else from the build:
 #   - npm / npx / corepack are DELETED. They are only reachable via node's own
 #     package tree, never installed by apt, so they have to be removed rather
@@ -200,8 +149,7 @@ RUN npm ci && \
 # Also: NO src/ submodule, NO app node_modules, NO source tree.
 #
 # Removed HERE rather than never-installed because devel-base must have curl to
-# fetch nodesource, and the two build stages need the toolchain; this stage is
-# the first point downstream of them where the deployable set is knowable.
+# fetch nodesource, and stream-only-build and devel need the toolchain.
 FROM devel-base AS runtime
 
 ARG USER_NAME="user"
@@ -230,8 +178,7 @@ COPY --chmod=0755 "./${ENTRYPOINT_FILE}" "/entrypoint.sh"
 # a file list, so a subtree pull brings whatever base ships here.
 COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
 
-# Both app dists; the entrypoint serves only /app/stream-only/dist (owv#154).
-COPY --from=usd-viewer-build --chown="${USER}":"${GROUP}" /app/usd-viewer/dist /app/usd-viewer/dist
+# The entrypoint serves /app/stream-only/dist.
 COPY --from=stream-only-build --chown="${USER}":"${GROUP}" /app/stream-only/dist /app/stream-only/dist
 
 USER "${USER}"
@@ -259,11 +206,8 @@ ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
 
 ############################## devel ##############################
-# Interactive dev image: full toolchain + sources for building in place, PLUS
-# both built dists COPY'd from the build stages so the entrypoint (which
-# serves /app/stream-only/dist) works here too. devel-test (FROM devel) thus
-# has /app/usd-viewer/dist + /app/stream-only/dist present for the bats to
-# exercise the render path.
+# Interactive dev image with the toolchain, sources for in-place builds, and
+# the stream-only dist for the entrypoint and devel-test render checks.
 FROM devel-base AS devel
 
 ARG USER_NAME="user"
@@ -305,15 +249,13 @@ RUN cat "${CONFIG_DIR}"/shell/bashrc >> "${HOME}/.bashrc" && \
 # Full workspace + upstream submodule for in-place dev builds.
 COPY --chown="${USER}":"${GROUP}" src/package.json src/.npmrc /app/
 WORKDIR /app
-# `npm install` for the same reason as usd-viewer-build: no upstream lockfile.
+# The upstream submodule has no lockfile, so use `npm install`.
 RUN npm install
 
 COPY --chown="${USER}":"${GROUP}" src/ /app/
 COPY --chown="${USER}":"${GROUP}" overlay/stream.config.json /app/stream.config.json
 
-# Both built dists present so the entrypoint (/app/stream-only/dist) works
-# in devel and devel-test exactly as it does in runtime.
-COPY --from=usd-viewer-build --chown="${USER}":"${GROUP}" /app/usd-viewer/dist /app/usd-viewer/dist
+# The entrypoint serves the same dist in devel and runtime.
 COPY --from=stream-only-build --chown="${USER}":"${GROUP}" /app/stream-only/dist /app/stream-only/dist
 
 WORKDIR "${HOME}/work"
@@ -331,9 +273,9 @@ CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
 # after `target: runtime` (gated by build_runtime: true); build failure
 # surfaces a smoke failure in the GHA log.
 #
-# Strong baked default: prove the production image actually serves BOTH built
-# dists. Background `serve` on each dist on a spare port, curl both for HTTP
-# 200, exit 0/1. Override per repo via build_args: RUNTIME_SMOKE_CMD=<command>.
+# Strong baked default: prove the production image actually serves the built
+# stream-only dist. Background `serve` on the dist on a spare port, curl it for
+# HTTP 200, exit 0/1. Override per repo via build_args: RUNTIME_SMOKE_CMD=<command>.
 #
 # `bash -c` wrapper required: `RUN ${ARG}` word-splits the value and treats
 # shell operators as literal args; wrapping passes it as one string for bash
@@ -342,7 +284,7 @@ CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
 FROM runtime AS runtime-test
 
 # hadolint ignore=SC2016
-ARG RUNTIME_SMOKE_CMD='timeout 30 bash -c '"'"'serve -s /app/usd-viewer/dist -l 5173 & serve -s /app/stream-only/dist -l 5174 & for _ in $(seq 1 30); do if curl -fsS http://127.0.0.1:5173 >/dev/null 2>&1 && curl -fsS http://127.0.0.1:5174 >/dev/null 2>&1; then exit 0; fi; sleep 0.5; done; exit 1'"'"''
+ARG RUNTIME_SMOKE_CMD='timeout 30 bash -c '"'"'serve -s /app/stream-only/dist -l 5174 & for _ in $(seq 1 30); do if curl -fsS http://127.0.0.1:5174 >/dev/null 2>&1; then exit 0; fi; sleep 0.5; done; exit 1'"'"''
 # Inherit USER from runtime (non-root). The smoke does not need privilege.
 RUN bash -c "${RUNTIME_SMOKE_CMD}"
 
@@ -616,7 +558,7 @@ ENV BATS_LIB_PATH="/usr/lib/bats"
 # it. All five of this repo's specs belong to `devel-test`: derive_image_tag
 # and tier_b_visual_e2e need /ci/, release_gate_workflow needs /ci/ plus
 # /workflows/, and example_demo needs /examples/, all of which exist only
-# here, and omniverse_web_viewer_env needs /app/*/dist +
+# here, and omniverse_web_viewer_env needs /app/stream-only/dist +
 # /entrypoint.sh, which exist in
 # `runtime` too -- but `runtime-test` runs RUNTIME_SMOKE_CMD, not bats, so
 # there is no second consumer to justify a `shared/` tree today. The day a

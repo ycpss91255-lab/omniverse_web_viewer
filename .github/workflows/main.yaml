@@ -182,7 +182,7 @@ jobs:
       submodules: recursive
       build_runtime: true
       # Tier-1 browser config-dial e2e (#47): an extra Dockerfile stage
-      # (FROM runtime) that boots the served dists in headless Chromium and
+      # (FROM runtime) that boots the stream-only dist in headless Chromium and
       # asserts the bundle dials the injected server/port (+ media). No GPU,
       # no Isaac, no self-hosted runner -- runs per-PR on the hosted builder.
       #
@@ -192,14 +192,10 @@ jobs:
       # 從這一行與 Dockerfile 推導每一個 stage 是否 build 得到，拿掉 example
       # 會紅。
       extra_stages: e2e-test,example
-      # The Dockerfile's runtime-test stage bakes a strong default
-      # RUNTIME_SMOKE_CMD (serve + curl 200 for BOTH /app/usd-viewer/dist
-      # and /app/stream-only/dist), so passing it here is optional. We pass
-      # it explicitly so the production serve smoke is visible in the CI
-      # config, not only in the Dockerfile. Single quotes around the inner
-      # bash -c body keep the YAML value one literal line.
+      # Match the Dockerfile runtime-test default: serve the stream-only dist
+      # and check its HTTP response on port 5174.
       build_args: |
-        RUNTIME_SMOKE_CMD=timeout 30 bash -c 'serve -s /app/usd-viewer/dist -l 5173 & serve -s /app/stream-only/dist -l 5174 & for _ in $(seq 1 30); do if curl -fsS http://127.0.0.1:5173 >/dev/null 2>&1 && curl -fsS http://127.0.0.1:5174 >/dev/null 2>&1; then exit 0; fi; sleep 0.5; done; exit 1'
+        RUNTIME_SMOKE_CMD=timeout 30 bash -c 'serve -s /app/stream-only/dist -l 5174 & for _ in $(seq 1 30); do if curl -fsS http://127.0.0.1:5174 >/dev/null 2>&1; then exit 0; fi; sleep 0.5; done; exit 1'
 
   # ------------------- 照部署方式啟動 runtime（#136） -------------------------
   # org 測試分級第 3 層「系統測試」（ycpss91255-lab/.github#56）缺的那一塊，
@@ -231,7 +227,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          # usd-viewer 從上游 `src` submodule 建置，runtime 兩個 app 都要。
           submodules: recursive
 
       # 工作內容就是這一行，check_release_gates.py 把它釘住（GATE_WORK_DRIVERS）：
@@ -467,8 +462,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          # The runtime stage builds both app dists, and usd-viewer builds from
-          # the upstream `src` submodule.
           submodules: recursive
 
       # `GITHUB_REPOSITORY` is ycpss91255-lab/omniverse_web_viewer, i.e. the
@@ -595,7 +588,7 @@ jobs:
         with:
           context: .
           file: Dockerfile
-          # `runtime` is the lean deployable stage (built dists + serve, no
+          # `runtime` is the lean deployable stage (stream-only dist + serve, no
           # toolchain / src / node_modules) -- what a downstream consumer runs.
           target: runtime
           # linux/amd64 only: the platform call-docker-build actually builds
