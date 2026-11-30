@@ -571,7 +571,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 |------|-------------|
 | `the shipped setup.toml booting as deployed passes` | 出貨的 `setup.toml`，全部條件成立；也確認 wrapper 以 `apply`、`-t runtime`、`-t runtime -d` 被呼叫，並且收掉 |
 | `another way of writing the same [environment] passes` | 第二種人類寫法：literal 字串、等號兩側沒有空白、行尾註解、`env_` 以外的鍵被忽略（和 `setup.sh` 一樣） |
-| `usd-viewer mode serving the usd-viewer app passes` | `VIEWER_UI_MODE=usd-viewer` 時要回 usd-viewer 的頁面 |
+| `the override written for VIEWER_UI_MODE is not the removed usd-viewer (owv#153)` | 腳本啟動容器前寫進 `setup.toml` 的 `VIEWER_UI_MODE` 不能是已被 entrypoint 拒絕的 `usd-viewer`；只剩 `stream-only`，不參與預設值比對 |
 | `a tcp:// SERVE_PORT is probed on its own port` | 保留 `tcp://<host>:<port>` 的 host，改用 5199 探測 |
 | `the stack runs under its own project and image name` | `run.sh` 讀到的是這次專屬的 `PROJECT_NAME` / `DOCKER_HUB_USER`，結束後還原 |
 | `setup.toml is restored byte-for-byte on success and failure` | 用 `cmp` 確認成功與 `setup.sh` 失敗後都逐位元組還原出貨的 `setup.toml` |

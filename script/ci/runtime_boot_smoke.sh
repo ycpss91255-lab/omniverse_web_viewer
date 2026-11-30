@@ -163,7 +163,9 @@ parse_environment() {
             *) value="5199" ;;
           esac
           ;;
-        VIEWER_UI_MODE) value="usd-viewer" ;;
+        # owv#153: stream-only 是唯一還支援的值，沒有「另一個合法值」可覆寫；
+        # 保持出貨值（usd-viewer 已被 entrypoint 拒絕，不能再寫進來）。
+        VIEWER_UI_MODE) ;;
         *) value+="-runtime-boot" ;;
       esac
       pair="${name}=${value}"
@@ -345,6 +347,8 @@ while IFS= read -r kv; do
   [[ "${kv}" == *=* ]] || continue
   name="${kv%%=*}"
   [[ -n "${expected[${name}]+x}" ]] || continue
+  # owv#153: VIEWER_UI_MODE 只剩 stream-only，覆寫不了，不參與預設值比對。
+  [[ "${name}" == "VIEWER_UI_MODE" ]] && continue
   if [[ "${kv#*=}" == "${expected[${name}]}" ]]; then
     fail "${name}: the override '${expected[${name}]}' equals the image default; the comparison could not tell setup.toml from the image"
   fi
@@ -389,8 +393,7 @@ address="$(serve_address "${serve_port}")" \
   || fail "VIEWER_UI_MODE is set neither in setup.toml nor in the container"
 case "${mode}" in
   stream-only) other="usd-viewer" ;;
-  usd-viewer) other="stream-only" ;;
-  *) fail "VIEWER_UI_MODE='${mode}' is not one of stream-only, usd-viewer" ;;
+  *) fail "VIEWER_UI_MODE='${mode}' is not stream-only (usd-viewer was removed, owv#153)" ;;
 esac
 
 index="/app/${mode}/dist/index.html"

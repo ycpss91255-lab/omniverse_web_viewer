@@ -45,7 +45,7 @@ setup() {
     SIGNALING_SERVER=203.0.113.7 \
     SIGNALING_PORT=49123 \
     SERVE_PORT=5199 \
-    VIEWER_UI_MODE=usd-viewer
+    VIEWER_UI_MODE=stream-only
 
   _write_wrappers
   _write_docker_stub
@@ -79,6 +79,7 @@ _write_wrappers() {
     '#!/usr/bin/env bash' \
     'root="$(cd "$(dirname "$0")/.." && pwd)"' \
     'echo "run.sh $*" >> "${STUB_STATE}/wrappers.argv"' \
+    'cp "${root}/setup.toml" "${STUB_STATE}/setup-at-run.toml"' \
     'grep -E "^(PROJECT_NAME|DOCKER_HUB_USER)=" "${root}/.env.generated" \' \
     '  > "${STUB_STATE}/run-saw"' \
     'if [ -z "${STUB_NO_CONTAINER:-}" ]; then : > "${STUB_STATE}/started"; fi' \
@@ -158,7 +159,7 @@ _write_docker_stub() {
 }
 
 # 假的 curl：容器跑起來之後才有東西在 STUB_LISTEN_PORT（預設 5199）上回應，
-# 回的是 STUB_SERVED_APP（預設 usd-viewer）的 index.html。
+# 回的是 STUB_SERVED_APP（預設 stream-only）的 index.html。
 #   STUB_PORT_BUSY=1   容器還沒起來，那個 port 上就已經有別的服務
 _write_curl_stub() {
   printf '%s\n' \
@@ -171,7 +172,7 @@ _write_curl_stub() {
     'if [ -n "${STUB_PORT_BUSY:-}" ]; then echo "someone else"; exit 0; fi' \
     '[ -f "${state}/started" ] && [ ! -f "${state}/killed" ] || exit 7' \
     '[ "${hostport}" = "127.0.0.1:${STUB_LISTEN_PORT:-5199}" ] || exit 7' \
-    'cat "${STUB_APP_ROOT}/app/${STUB_SERVED_APP:-usd-viewer}/dist/index.html"' \
+    'cat "${STUB_APP_ROOT}/app/${STUB_SERVED_APP:-stream-only}/dist/index.html"' \
     > "${STUB_BIN}/curl"
   chmod 0755 "${STUB_BIN}/curl"
 }
@@ -205,7 +206,7 @@ _assert_torn_down() {
 
 # ------------------------------------------------------------- 正常的部署 --
 
-# why: 出貨的 setup.toml、容器在跑、沒有重啟、SERVE_PORT 回 usd-viewer 的
+# why: 出貨的 setup.toml、容器在跑、沒有重啟、SERVE_PORT 回 stream-only 的
 # index.html、環境變數一致、SIGTERM 後結束：全部通過
 @test "runtime-boot: the shipped setup.toml booting as deployed passes" {
   _smoke
@@ -237,21 +238,12 @@ _assert_torn_down() {
   assert_output --partial "[runtime-boot] OK"
 }
 
-# why: VIEWER_UI_MODE 選 usd-viewer 時，SERVE_PORT 要回 usd-viewer 的頁面
-@test "runtime-boot: usd-viewer mode serving the usd-viewer app passes" {
-  sed -i 's/VIEWER_UI_MODE=stream-only/VIEWER_UI_MODE=usd-viewer/' \
-    "${FAKE_ROOT}/setup.toml"
-  _smoke STUB_SERVED_APP=usd-viewer
-  assert_success
-  assert_output --partial "[runtime-boot] OK"
-}
-
 # why: entrypoint 接受的 `tcp://<host>:<port>` 寫法，要對那個 port 檢查
 @test "runtime-boot: a tcp:// SERVE_PORT is probed on its own port" {
   sed -i 's|SERVE_PORT=5173|SERVE_PORT=tcp://0.0.0.0:5180|' \
     "${FAKE_ROOT}/setup.toml"
   _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49123 \
-    SERVE_PORT=tcp://0.0.0.0:5199 VIEWER_UI_MODE=usd-viewer
+    SERVE_PORT=tcp://0.0.0.0:5199 VIEWER_UI_MODE=stream-only
   _smoke STUB_LISTEN_PORT=5199
   assert_success
   run grep -q "127.0.0.1:5199" "${STUB_STATE}/curl.argv"
@@ -328,9 +320,9 @@ _assert_torn_down() {
 
 # why: SERVE_PORT 回的是另一個 app 的 index.html 要失敗
 @test "runtime-boot: serving the other app's page fails" {
-  _smoke STUB_SERVED_APP=stream-only
+  _smoke STUB_SERVED_APP=usd-viewer
   assert_failure 1
-  assert_output --partial "not /app/usd-viewer/dist/index.html"
+  assert_output --partial "not /app/stream-only/dist/index.html"
   _assert_torn_down
 }
 
@@ -357,7 +349,7 @@ _assert_torn_down() {
 # why: 容器內的值和 setup.toml 的 [environment] 不一樣要失敗，並說出是哪個鍵
 @test "runtime-boot: a container value differing from setup.toml fails" {
   _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49200 \
-    SERVE_PORT=5199 VIEWER_UI_MODE=usd-viewer
+    SERVE_PORT=5199 VIEWER_UI_MODE=stream-only
   _smoke
   assert_failure 1
   assert_output --partial "SIGNALING_PORT"
@@ -368,26 +360,35 @@ _assert_torn_down() {
 # why: setup.toml 有、容器裡沒有的鍵要失敗
 @test "runtime-boot: a key missing from the container fails" {
   _container_env SIGNALING_PORT=49123 SERVE_PORT=5199 \
-    VIEWER_UI_MODE=usd-viewer
+    VIEWER_UI_MODE=stream-only
   _smoke
   assert_failure 1
   assert_output --partial "SIGNALING_SERVER"
   _assert_torn_down
 }
 
+# why: owv#153 移除了 usd-viewer，entrypoint 對它 exit 1。腳本啟動容器前寫進
+# setup.toml 的覆寫值若是 usd-viewer，真的 runtime 一開機就死。啟動時
+# （run.sh 被呼叫的那一刻）setup.toml 裡的 VIEWER_UI_MODE 不能是已移除的值。
+@test "runtime-boot: the override written for VIEWER_UI_MODE is not the removed usd-viewer (owv#153)" {
+  _smoke
+  run grep -E 'VIEWER_UI_MODE=' "${STUB_STATE}/setup-at-run.toml"
+  assert_success
+  refute_output --partial "usd-viewer"
+}
+
 # why: 比對要用「不是 image 預設值」的值才有意義（owv#136）。容器拿到的是
 # Dockerfile 的預設（127.0.0.1 / 49100 / 5173 / stream-only，env_file 沒有
-# 生效的樣子）時，腳本寫進 setup.toml 的非預設值（49123 / 5199 / usd-viewer）
+# 生效的樣子）時，腳本寫進 setup.toml 的非預設值（49123 / 5199）
 # 對不上，必須失敗並說出是哪些鍵；拿出貨的 setup.toml 當預期值會和預設值
 # 相同，這一種壞掉的樣子就看不出來。
 @test "runtime-boot: a container left on the image defaults fails against the non-default values" {
   _container_env SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 \
     SERVE_PORT=5173 VIEWER_UI_MODE=stream-only
-  _smoke STUB_LISTEN_PORT=5199 STUB_SERVED_APP=usd-viewer
+  _smoke STUB_LISTEN_PORT=5199
   assert_failure 1
   assert_output --partial "SIGNALING_PORT: setup.toml has '49123', the container has '49100'"
   assert_output --partial "SERVE_PORT: setup.toml has '5199', the container has '5173'"
-  assert_output --partial "VIEWER_UI_MODE: setup.toml has 'usd-viewer', the container has 'stream-only'"
   _assert_torn_down
 }
 
