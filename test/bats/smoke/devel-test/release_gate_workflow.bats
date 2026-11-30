@@ -96,14 +96,14 @@ setup() {
   cp "${WORKFLOW}" "${WORKFLOW_DIR}/main.yaml"
 }
 
-# _mutate <sed-expr>...: write the shipped workflow through every <sed-expr>
-# to "${MUTATED}". Fails the test if the result is unchanged -- an unapplied
-# mutation would make the case below assert on the UNMODIFIED workflow, which
-# is precisely the test-that-cannot-fail this file exists to avoid.
 # owv#174: Tier B 的 runs-on 現在帶 vram-gb-N label；sed 錨點統一用這個字面值。
 TIER_B_RUNS_ON='\[self-hosted, gpu, vram-gb-2\]'
 TIER_B_RUNS_ON_PLAIN='[self-hosted, gpu, vram-gb-2]'
 
+# _mutate <sed-expr>...: write the shipped workflow through every <sed-expr>
+# to "${MUTATED}". Fails the test if the result is unchanged -- an unapplied
+# mutation would make the case below assert on the UNMODIFIED workflow, which
+# is precisely the test-that-cannot-fail this file exists to avoid.
 _mutate() {
   local args=()
   local expr
