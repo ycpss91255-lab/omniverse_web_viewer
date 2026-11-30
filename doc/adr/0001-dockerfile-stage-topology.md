@@ -38,14 +38,15 @@ hold:
   `test/e2e/run-in-image.sh`), and removing it while `node` -- which has a
   global `fetch` -- remains would change the contract without changing what
   an attacker can do.
-- **Two apps with different builds.** `usd-viewer` is the upstream
-  `web-viewer-sample` built UNMODIFIED (D2) from its own `src/` + `npm install`;
-  `stream-only` is our own app built through the npm WORKSPACE so it resolves
-  its sibling `stream-core`. These are genuinely different build procedures.
+- **Two apps with different builds.** (Historical; see the owv#156 note below.)
+  `usd-viewer` was the upstream `web-viewer-sample` built UNMODIFIED (D2) from
+  its own `src/` + `npm install`; `stream-only` is our own app built through the
+  npm WORKSPACE so it resolves its sibling `stream-core`. These were genuinely
+  different build procedures.
 
 Key fact that makes the "use devel as the builder" idea misleading: `devel`
-today is NOT a builder. It runs `npm install` and copies `src/` so a human can
-rebuild in place, but it does NOT run `npm run build`; the dists it serves are
+was NOT a builder. It ran `npm install` and copied `src/` so a human could
+rebuild in place (removed in owv#156), but it did NOT run `npm run build`; the dists it serves are
 `COPY --from` the dedicated build stages. Making `runtime` copy from `devel`
 would require turning `devel` into a dual-purpose dev-environment-plus-builder
 that builds BOTH apps, and would put the fat `devel` image on the production
@@ -123,8 +124,10 @@ Costs (accepted):
   Which install differs, and the difference is deliberate: `stream-only-build`
   (and the `example` stage) run `npm ci` from the committed workspace lockfile,
   because the bundle they emit is what ships; `usd-viewer-build` and `devel`
-  run `npm install`, because that tree is the upstream `web-viewer-sample`
-  submodule, which ships no lockfile and which D2 says is built UNMODIFIED.
+  used to run `npm install`, because that tree was the upstream
+  `web-viewer-sample` submodule, which ships no lockfile and which D2 says is
+  built UNMODIFIED. (owv#156, 2026-11-30: the `src` submodule, `.gitmodules`,
+  `overlay/` and devel's upstream install are gone; only `npm ci` remains.)
   This duplicate install is the unavoidable price of keeping a separate
   interactive dev image AND dedicated builders; it buys all the benefits above.
 
