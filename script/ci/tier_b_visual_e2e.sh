@@ -85,6 +85,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 # summary line. Kept beside this script so the bats can test it directly.
 # shellcheck source=script/ci/tier_b_boot_phases.sh
 . "${SCRIPT_DIR}/tier_b_boot_phases.sh"
+# shellcheck source=script/ci/tier_b_vram.sh
+. "${SCRIPT_DIR}/tier_b_vram.sh"
 
 # PINNED BY DIGEST, not by the mutable `:6.2.0.1` tag.
 #
@@ -356,6 +358,12 @@ cleanup() {
   log "teardown: dropping ${VIEWER_NAME} + ${PRODUCER_NAME}"
   _drop "${VIEWER_NAME}"
   _drop "${PRODUCER_NAME}"
+  # VRAM peak (owv#175): the final sample is taken after teardown. Measuring
+  # never decides the exit status, so every call is `|| true`.
+  tbv_stop_sampler || true
+  if [ -n "${TBV_BASELINE}" ]; then
+    tbv_report "${TBV_BASELINE}" "${TBV_SAMPLE_FILE}" || true
+  fi
 }
 trap cleanup EXIT
 # `exit` here runs cleanup once, through the EXIT trap, with a status that says
@@ -534,6 +542,7 @@ producer_args=(-d --name "${PRODUCER_NAME}" --shm-size=2g --gpus all
 if [ -n "${PRODUCER_USER}" ]; then
   producer_args+=(--user "${PRODUCER_USER}")
 fi
+tbv_start_sampler "${ARTIFACT_DIR}/vram-samples.txt" || true
 LAUNCH_MS="$(tbp_now_ms)"
 docker run "${producer_args[@]}" \
   -v "${SCENE}:${SCENE_IN_CONTAINER}:ro" \

@@ -1334,3 +1334,62 @@ _log_script() {
   run grep -c '^::group::' "${DRIVER_LOG}"
   assert_output "0"
 }
+
+# why: owv#175 -- the VRAM library is only worth anything if the driver calls
+# it: the baseline is taken BEFORE the producer's `docker run`, and the report
+# comes after teardown, in the job log and in $GITHUB_STEP_SUMMARY. The fake
+# nvidia-smi answers as the real one does under csv,noheader,nounits: the
+# one-shot memory.used query says 1200 the first time (baseline), `-l 1`
+# streams 15420 (the peak), later one-shots say 1210 (the final sample), and
+# name,memory.total says the model and capacity. The expected delta 14220 is
+# a worked literal (15420 - 1200). The fake notes whether the producer had
+# been started when the baseline query came in.
+@test "tier_b: the driver takes the VRAM baseline before the producer starts and reports the peak after teardown" {
+  _write_passing_docker_stub
+  _write_attestation
+  cat >"${STUB_BIN}/nvidia-smi" <<FAKE
+#!/usr/bin/env bash
+echo "\$*" >>"${TMP}/smi-argv.log"
+case "\$*" in
+  *name,memory.total*) echo "NVIDIA GeForce RTX 5090, 32607" ;;
+  *-l\ 1*)
+    echo 15420
+    while true; do sleep 1; done
+    ;;
+  *memory.used*)
+    n=\$(cat "${TMP}/smi-oneshot.count" 2>/dev/null || echo 0)
+    n=\$((n + 1))
+    echo "\${n}" >"${TMP}/smi-oneshot.count"
+    if [ "\${n}" -eq 1 ]; then
+      if grep -q 'stub/producer' "${ARGV_LOG}" 2>/dev/null; then
+        echo late >"${TMP}/smi-baseline-when"
+      else
+        echo early >"${TMP}/smi-baseline-when"
+      fi
+      echo 1200
+    else
+      echo 1210
+    fi
+    ;;
+  *) exit 1 ;;
+esac
+FAKE
+  chmod 0755 "${STUB_BIN}/nvidia-smi"
+  local summary="${TMP}/step-summary.md"
+  : >"${summary}"
+
+  run _run_driver_to_completion TIER_B_POLL_SECONDS=1 \
+    GITHUB_STEP_SUMMARY="${summary}"
+  [ "${status}" -eq 0 ]
+
+  run cat "${TMP}/smi-baseline-when"
+  assert_output "early"
+  run grep -c -x -- '--query-gpu=memory.used --format=csv,noheader,nounits -l 1' "${TMP}/smi-argv.log"
+  assert_output "1"
+  run grep -cF -- "[tier-b] VRAM peak: 14220 MiB (baseline 1200 MiB, max 15420 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB)" "${DRIVER_LOG}"
+  assert_output "1"
+  run bash -c 'sed -n "/teardown: dropping/,\$p" "$1" | grep -c "VRAM peak: 14220 MiB"' _ "${DRIVER_LOG}"
+  assert_output "1"
+  run grep -cF -- "| 14220 | 1200 | 15420 | NVIDIA GeForce RTX 5090 | 32607 |" "${summary}"
+  assert_output "1"
+}

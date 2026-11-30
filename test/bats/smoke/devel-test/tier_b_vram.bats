@@ -1,0 +1,165 @@
+#!/usr/bin/env bats
+#
+# Tier B VRAM peak (#175): script/ci/tier_b_vram.sh, the library the Tier B
+# driver uses to measure how much GPU memory a run takes, so the two
+# self-hosted runners can be capacity-planned.
+#
+# Nothing here is a GPU. A fake `nvidia-smi` on PATH answers with what the real
+# one prints under `--format=csv,noheader,nounits`: bare integers in MiB, one
+# per line for memory.used, and `<name>, <total>` for name,memory.total. The
+# sample values and the expected deltas below are worked literals, not output
+# of the parser under test.
+#
+# The library is copied into the image at /ci/ by the `devel-test` stage.
+
+LIB="/ci/tier_b_vram.sh"
+
+setup() {
+  load "${BATS_TEST_DIRNAME}/test_helper"
+  TMP="${BATS_TEST_TMPDIR:-$(mktemp -d)}"
+  mkdir -p "${TMP}/bin"
+  cat >"${TMP}/bin/nvidia-smi" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  *name,memory.total*) echo "NVIDIA GeForce RTX 5090, 32607" ;;
+  *) exit 1 ;;
+esac
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+  export PATH="${TMP}/bin:${PATH}"
+  unset GITHUB_STEP_SUMMARY
+  # shellcheck source=/dev/null
+  source "${LIB}"
+}
+
+# why: the number Tier B reports is the HIGHEST sample minus the baseline taken
+# before the producer started, in MiB. The last sample (teardown, memory back
+# near baseline) and the first sample are not the peak, and the peak is not
+# the raw maximum (other tenants on the shared runner are in the baseline).
+# Two differently shaped sample files: ascending-then-falling, and unsorted
+# with the peak in the middle plus CRLF and trailing-space lines
+@test "tier_b_vram: report is the max sample minus the baseline, in MiB" {
+  printf '%s\n' 1200 9876 15420 15310 1210 >"${TMP}/a.txt"
+  run tbv_report 1200 "${TMP}/a.txt"
+  assert_success
+  assert_output "[tier-b] VRAM peak: 14220 MiB (baseline 1200 MiB, max 15420 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB)"
+
+  printf '%s\r\n' 4000 "21000 " 5000 >"${TMP}/b.txt"
+  run tbv_report 3000 "${TMP}/b.txt"
+  assert_success
+  assert_output "[tier-b] VRAM peak: 18000 MiB (baseline 3000 MiB, max 21000 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB)"
+}
+
+# why: the job summary page is where people look for the number, not the raw
+# log. $GITHUB_STEP_SUMMARY must receive the peak delta, the baseline, the
+# maximum, the GPU model and the total capacity (AC2). It is appended to, not
+# truncated (other steps write to it too), and the log line is still printed.
+# With the variable unset (local run) the report must still succeed.
+@test "tier_b_vram: report appends delta, baseline, max, GPU and total to GITHUB_STEP_SUMMARY" {
+  printf '%s\n' 1200 9876 15420 15310 1210 >"${TMP}/a.txt"
+  printf 'earlier step\n' >"${TMP}/summary.md"
+  export GITHUB_STEP_SUMMARY="${TMP}/summary.md"
+  run tbv_report 1200 "${TMP}/a.txt"
+  assert_success
+  assert_output --partial "VRAM peak: 14220 MiB"
+  run cat "${TMP}/summary.md"
+  assert_line --index 0 "earlier step"
+  assert_output --partial "14220"
+  assert_output --partial "1200"
+  assert_output --partial "15420"
+  assert_output --partial "NVIDIA GeForce RTX 5090"
+  assert_output --partial "32607"
+
+  unset GITHUB_STEP_SUMMARY
+  run tbv_report 1200 "${TMP}/a.txt"
+  assert_success
+}
+
+# why: measuring VRAM must never decide the Tier B gate (AC4). Whatever is
+# wrong with nvidia-smi -- it errors out, prints something that is not a
+# number (`N/A`, `[Not Supported]`), or is not installed at all -- start, stop
+# and report each return 0, say `warning`, and do NOT print a VRAM-peak number
+# (an unparsable sample is not 0 MiB). Three different failure shapes.
+@test "tier_b_vram: a broken or missing nvidia-smi only warns and returns 0" {
+  local mode
+  for mode in error garbage absent; do
+    rm -f "${TMP}/bin/nvidia-smi"
+    case "${mode}" in
+      error)
+        printf '#!/usr/bin/env bash\necho "NVIDIA-SMI has failed" >&2\nexit 9\n' >"${TMP}/bin/nvidia-smi"
+        ;;
+      garbage)
+        printf '#!/usr/bin/env bash\necho "[Not Supported]"\necho "N/A"\n' >"${TMP}/bin/nvidia-smi"
+        ;;
+    esac
+    [ -e "${TMP}/bin/nvidia-smi" ] && chmod +x "${TMP}/bin/nvidia-smi"
+    printf 'N/A\n[Not Supported]\n' >"${TMP}/junk.txt"
+
+    run tbv_start_sampler "${TMP}/${mode}.out"
+    assert_success
+    assert_output --partial "warning"
+
+    run tbv_stop_sampler
+    assert_success
+
+    run tbv_report 1200 "${TMP}/junk.txt"
+    assert_success
+    assert_output --partial "warning"
+    refute_output --partial "VRAM peak:"
+  done
+}
+
+# why: the sampler is the part that spans the run (AC3). It must be exactly
+# `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 1` in
+# the background (not a shell polling loop), already running when
+# tbv_start_sampler returns, followed by one more one-shot sample taken by
+# tbv_stop_sampler (teardown is when the memory is released, so the peak must
+# not depend on the loop's last tick), and gone after stop (a leaked
+# `-l 1` child would hang the CI step). `--query-compute-apps` is never used.
+# The fake answers by call shape: the 1st one-shot query is the baseline
+# (1111), later one-shots are the final sample (2222), `-l 1` streams 5555.
+# Not run under `run`: the sampler pid lives in the library's shell globals.
+@test "tier_b_vram: sampler is nvidia-smi -l 1 in the background, stop takes a final sample and kills it" {
+  cat >"${TMP}/bin/nvidia-smi" <<FAKE
+#!/usr/bin/env bash
+echo "\$*" >>"${TMP}/argv.log"
+case "\$*" in
+  *-l\ 1*)
+    echo "\$\$" >"${TMP}/sampler.pid"
+    echo 5555
+    while true; do sleep 1; done
+    ;;
+  *memory.used*)
+    n=\$(cat "${TMP}/oneshot.count" 2>/dev/null || echo 0)
+    n=\$((n + 1))
+    echo "\${n}" >"${TMP}/oneshot.count"
+    if [ "\${n}" -eq 1 ]; then echo 1111; else echo 2222; fi
+    ;;
+  *) exit 1 ;;
+esac
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+
+  tbv_start_sampler "${TMP}/samples.txt" >/dev/null 2>&1 </dev/null
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    [ -s "${TMP}/sampler.pid" ] && break
+    sleep 0.5
+  done
+  [ -s "${TMP}/sampler.pid" ]
+  local pid
+  pid="$(cat "${TMP}/sampler.pid")"
+  kill -0 "${pid}"
+
+  tbv_stop_sampler >/dev/null 2>&1 </dev/null
+  ! kill -0 "${pid}" 2>/dev/null
+
+  run grep -c -x -- '--query-gpu=memory.used --format=csv,noheader,nounits -l 1' "${TMP}/argv.log"
+  assert_output "1"
+  run grep -c -- 'compute-apps' "${TMP}/argv.log"
+  assert_output "0"
+  run tail -n 1 "${TMP}/samples.txt"
+  assert_output "2222"
+  run grep -c -x 5555 "${TMP}/samples.txt"
+  assert_output "1"
+}
