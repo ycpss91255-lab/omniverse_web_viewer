@@ -93,12 +93,10 @@ main viewer in an `<iframe>` instead:
 <iframe src="http://<viewer-host>:5173/" allow="autoplay" style="width:100%;height:60vh;border:0"></iframe>
 ```
 
-Run that viewer with **`VIEWER_UI_MODE=stream-only`** (or `viewer.ui_mode` in
-`host.yaml`) for the iframe to boot straight into the stream. The default mode is
-the interactive `usd-viewer`, which shows its landing / "UI Option" screen and,
-against an Isaac-family Kit app, blanks by design (#18). The `VIEWER_AUTO_LAUNCH`
-knob this section used to name was removed entirely (BREAKING, D7);
-`VIEWER_UI_MODE=stream-only` is how auto-entry into a bare stream is selected now.
+The viewer's `stream-only` app is the only app it serves, and it boots straight
+into the stream with no click, so the iframe needs no extra setting. The
+`VIEWER_AUTO_LAUNCH` knob this section used to name was removed entirely
+(BREAKING, D7), and the app selector that replaced it is gone too (owv#154).
 
 The direct-connect approach in this example gives you full control over layout
 and lifecycle; the iframe is the zero-code option.
