@@ -80,7 +80,7 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `env: every ENTRYPOINT is base's orchestrator, not the bringup` | The entry point is base's orchestrator in all three booting stages, so base's logging / watchdog / exec plumbing updates with the subtree instead of being frozen in a repo-owned copy (#77) |
 | `env: base's upgrade detectors find no entrypoint or bringup residue` | The bringup is SOURCED by the orchestrator, so an `exec` in it pre-empts the watchdog and a base helper source in it runs that helper twice; base's own upgrade detectors (entrypoint_orchestrator / bringup_residue) must find nothing to warn about (#77) |
 | `env: the entry point replaces itself with the CMD (same PID)` | The entry point exec's the CMD (same PID), so `docker stop`'s SIGTERM reaches the workload instead of stopping at a forking parent |
-## test/bats/smoke/devel-test/example_demo.bats (7)
+## test/bats/smoke/devel-test/example_demo.bats (8)
 
 | Test | Description |
 |------|-------------|
@@ -91,6 +91,7 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `example: resolveTarget unit tests pass (node --test)` | Runs the example's own glue tests in-image |
 | `example: onStart does not claim the stream is live (#63)` | `onStart` fires when an ATTEMPT begins and re-fires on every session-start retry, so `streaming <server>:<port>` reports a live stream with nothing connected. Fixed in `apps/stream-only` on 2026-08-14; this second consumer of the same stream-core interface kept the defect for three weeks and was edited again in between, because nothing asserted it. Over the source, not a rendered page: the demo has no browser suite, and the trade is admitted rather than skipped |
 | `example: a failed connect is not rendered with String()` | The library rejects with plain objects (`throw{action,status,info:"..."}`), so `String(e)` is `[object Object]` and the only actionable sentence is discarded. Asserts `describeStreamError` is used instead |
+| `example: stage block names no usd-viewer path (owv#152)` | The example stage borrows the default mode dir as a path alias; its block (incl. comments) must not name `usd-viewer`, an app it does not build |
 
 ## test/bats/smoke/devel-test/readme_operator_claims.bats (4)
 

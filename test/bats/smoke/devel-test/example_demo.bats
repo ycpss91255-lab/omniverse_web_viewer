@@ -88,3 +88,19 @@ setup() {
   run grep -F "describeStreamError" "${EXAMPLE_DIR}/src/main.ts"
   assert_success
 }
+
+# why: owv#152 -- the example stage builds no usd-viewer app, yet it borrowed
+# /app/usd-viewer/dist and ENV VIEWER_UI_MODE=usd-viewer just to satisfy the
+# generic entrypoint path. Extracts the stage block from /lint/Dockerfile (from
+# `FROM devel-base AS example` to the next FROM) and expects the literal 0
+# occurrences of `usd-viewer` (comments included). The non-empty / `serve -s`
+# guard stops an empty extraction from passing vacuously.
+@test "example: stage block names no usd-viewer path (owv#152)" {
+  run awk '/^FROM devel-base AS example$/ {f=1; next} f && /^FROM / {exit} f' /lint/Dockerfile
+  assert_success
+  assert_output --partial "serve -s"
+
+  local block="${output}"
+  run grep -c "usd-viewer" <<<"${block}"
+  assert_output "0"
+}
