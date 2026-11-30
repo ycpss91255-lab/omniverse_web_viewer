@@ -32,10 +32,10 @@ on:
     types: [checks_requested]
   # 沒有 `schedule`（#106，對齊 isaac#434）。Tier B 以前每晚跑一次，從
   # 2026-09-06 起每晚都紅、兩個多月沒有人處理（#104）：每晚跑的檢查沒有發揮
-  # 作用。現在改成依變更範圍在 PR 上跑（`changes` job），push 到 main 和 tag
-  # 一律全跑。也沒有觸發層的 `paths:` / `paths-ignore:`：整個 workflow 被觸發
-  # 層略過時，PR 上的狀態會永遠停在 pending。check_release_gates.py 會擋住這
-  # 三個鍵再次出現。
+  # 作用。現在改成依變更範圍在 merge queue 跑（`changes` job；#142 起 PR 上
+  # 不跑），push 到 main 和 tag 一律全跑。也沒有觸發層的 `paths:` /
+  # `paths-ignore:`：整個 workflow 被觸發層略過時，PR 上的狀態會永遠停在
+  # pending。check_release_gates.py 會擋住這三個鍵再次出現。
   workflow_dispatch:
     inputs:
       run_tier_b:
@@ -140,6 +140,29 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: python3 script/ci/changed_scope.py | tee -a "${GITHUB_OUTPUT}"
 
+  # ------------------------- commit 署名檢查（#162） -------------------------
+  # PR 與 merge queue 範圍內任一 commit 帶 AI 署名就失敗。直接跑 base subtree
+  # 的腳本（不複製），base 升級時規則同步。非 pull_request / merge_group 事件
+  # 腳本自己印 notice 並 exit 0，所以不加 `if:`，job 永遠 success、不會 SKIPPED。
+  commit-attribution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout (full history, so base..head can be listed)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Check commit attribution
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          # pull_request 與 merge_group 各自只有一邊有值。
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: bash ./.base/script/ci/check_commit_attribution.sh
+
   call-docker-build:
     # 只改文件的 PR 不 build（#106）。tag 上 `viewer` 一律是 true，所以發版
     # 路徑的 build 不受影響；`changes` 沒成功時這裡被跳過，call-release 與
@@ -162,7 +185,13 @@ jobs:
       # (FROM runtime) that boots the served dists in headless Chromium and
       # asserts the bundle dials the injected server/port (+ media). No GPU,
       # no Isaac, no self-hosted runner -- runs per-PR on the hosted builder.
-      extra_stages: e2e-test
+      #
+      # `example`（#116）：examples/embedded-site-demo 的展示站。它的 RUN 跑
+      # eslint、單元測試、vite build 與 sentinel 檢查，但不在這裡就沒有任何
+      # job build 它，展示站壞掉的變更可以全綠合併。ci_stage_coverage.bats
+      # 從這一行與 Dockerfile 推導每一個 stage 是否 build 得到，拿掉 example
+      # 會紅。
+      extra_stages: e2e-test,example
       # The Dockerfile's runtime-test stage bakes a strong default
       # RUNTIME_SMOKE_CMD (serve + curl 200 for BOTH /app/usd-viewer/dist
       # and /app/stream-only/dist), so passing it here is optional. We pass
@@ -171,6 +200,44 @@ jobs:
       # bash -c body keep the YAML value one literal line.
       build_args: |
         RUNTIME_SMOKE_CMD=timeout 30 bash -c 'serve -s /app/usd-viewer/dist -l 5173 & serve -s /app/stream-only/dist -l 5174 & for _ in $(seq 1 30); do if curl -fsS http://127.0.0.1:5173 >/dev/null 2>&1 && curl -fsS http://127.0.0.1:5174 >/dev/null 2>&1; then exit 0; fi; sleep 0.5; done; exit 1'
+
+  # ------------------- 照部署方式啟動 runtime（#136） -------------------------
+  # org 測試分級第 3 層「系統測試」（ycpss91255-lab/.github#56）缺的那一塊，
+  # 做法對齊 isaac#461。call-docker-build 只 build、在 build 階段跑 smoke，
+  # 從來不照部署的方式啟動：部署是 compose 的 `runtime` service（extends
+  # devel：env_file 讓 setup.toml 的 [environment] 覆寫 image ENV、init、
+  # network_mode、ipc、volume、restart: unless-stopped）。那些東西寫錯時，
+  # 例如 setup.toml 寫成 `SERVE_PORT=`，build 照樣綠，部署出去的容器一直重啟。
+  #
+  # script/ci/runtime_boot_smoke.sh 用 repo 出貨的 setup.toml 跑 setup、build
+  # runtime、`run.sh -t runtime -d`（這次專屬的 compose project），然後要求
+  # 容器撐住且 RestartCount 為 0、SERVE_PORT 回所選 app 的 index.html、容器內
+  # 的值等於 setup.toml、SIGTERM 後會結束，最後一律收掉。runtime 不需要 GPU，
+  # 跑在 hosted runner。
+  #
+  # 執行時機與 call-docker-build 相同（`viewer` 範圍；push main、merge_group、
+  # tag、dispatch 一律是 true）。它是發版的前提：call-release 與 publish-image
+  # 都 needs 它、publish-image 要求它 success，gate 也 needs 它，
+  # check_release_gates.py 擋住這些接線被拿掉。代價是每次 build 範圍內的 PR
+  # 多一次 runtime build（含兩個 app 的 node build）。
+  runtime-boot:
+    needs: [changes]
+    if: needs.changes.outputs.viewer == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # usd-viewer 從上游 `src` submodule 建置，runtime 兩個 app 都要。
+          submodules: recursive
+
+      # 工作內容就是這一行，check_release_gates.py 把它釘住（GATE_WORK_DRIVERS）：
+      # 不能加參數、`env:`、`shell:`、`|| true`。
+      - name: Boot runtime as deployed (setup.toml -> compose -> run.sh -t runtime -d)
+        run: bash script/ci/runtime_boot_smoke.sh
 
   # ------------------- version-shape gate, before the damage ----------------
   # The authoritative answer to "can this ref be published?", placed BEFORE
@@ -265,7 +332,9 @@ jobs:
     # "call-release failed, so no Release was cut" into "the recovery dispatch
     # publishes the image anyway". Do not narrow that guard's condition without
     # revisiting this one.
-    needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence]
+    # runtime-boot（#136）與 call-docker-build 同樣是前提：它沒成功，預設的
+    # skip 傳遞就擋住 Release。
+    needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
     if: >-
       startsWith(github.ref, 'refs/tags/')
       && !(github.event_name == 'workflow_dispatch'
@@ -373,10 +442,13 @@ jobs:
     # skipped, failed, cancelled and timed-out all block the publish, on the
     # tag path AND on the manual escape-hatch path (which is why a non-empty
     # publish_image_tag makes the Tier B job run for that dispatch too).
-    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence]
+    # runtime-boot（#136）：沒有照部署方式啟動過的 runtime 不推 image，所以
+    # 下面要求它 success，和 call-docker-build 一樣。
+    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
     if: >-
       !cancelled()
       && needs.call-docker-build.result == 'success'
+      && needs.runtime-boot.result == 'success'
       && needs.tier-b-visual-e2e.result == 'success'
       && needs.require-picture-evidence.result == 'success'
       && (needs.call-release.result == 'success'
@@ -558,16 +630,19 @@ jobs:
   # frame. Everything per-PR stops one step short of that (config dial against
   # a dead host; status states against a canvas the spec paints itself).
   #
-  # 什麼時候跑（#106，對齊 isaac#434；以前是每晚 + 發版路徑 + 手動）：
+  # 什麼時候跑（#106 拿掉每晚排程；#142 拿掉 PR）：
   #   - tag ref                 -> 發版路徑本身，一律跑
   #   - push 到 main            -> 一律跑
-  #   - PR，且 `changes` 選到 viewer（改到任何一個不是文件的檔案），且 PR 的
-  #     head 是本 repo 的分支 -> 跑。fork 來的 PR 永遠不跑：這個 job 在持久的
-  #     self-hosted GPU host 上執行 PR 分支裡的 Dockerfile 與腳本
+  #   - merge_group，且 `changes` 選到 viewer（改到任何一個不是文件的檔案）
+  #     -> 跑（#109）
   #   - workflow_dispatch 勾了 run_tier_b 或帶了 publish_image_tag -> 跑
-  # 以前 PR 上從來不跑，#88 的錯誤因此一路 merge 進 main，之後每晚都紅了兩個
-  # 多月（#104）。`runs-on: [self-hosted, gpu]` because no hosted runner has
-  # NVENC.
+  # pull_request 上不跑（#142）。Tier B 接真的 Isaac Sim，依 org 規範屬於
+  # 第 4 層系統整合測試（ycpss91255-lab/.github#55 / #56）：外部依賴不穩、
+  # 佔用共用的 GPU，PR 上不跑，merge queue 跑，release 必須完成。main 只經過
+  # merge queue 合併，而 queue 裡那一筆一定跑 Tier B，畫面壞掉的變更進不了
+  # main（#88 一路 merge 進 main 的那種情況因此不會再發生，#104）；PR 上
+  # 再跑一次只是重複，還會遇到與 PR 內容無關的失敗（#120、#126）。
+  # `runs-on: [self-hosted, gpu]` because no hosted runner has NVENC.
   #
   # 條件的形狀受 check_release_gates.py 約束：頂層只能有 `||`，而且其中一個
   # 選項必須是單純的 tag 判斷，所以「tag 一律跑」不會被其他條件的 `&&` 吃掉。
@@ -594,19 +669,19 @@ jobs:
   # The other cost is that this gate now depends on HOSTED jobs: a checkout
   # flake in any of the three needs ends it non-success and SKIPS this job. On
   # a tag ref that is reported by release-blocked-report, which is report-only:
-  # nothing needs it, so it cannot wave anything through. On a PR or a push to
-  # main the run is red anyway (`gate` fails on a `changes` that did not
-  # succeed).
+  # nothing needs it, so it cannot wave anything through. In the merge queue or
+  # on a push to main the run is red anyway (`gate` fails on a `changes` that
+  # did not succeed).
   #
   # concurrency 依 ref 分組（#106）：`owv-tier-b-visual-e2e-<ref>`。以前所有
   # 執行共用一個 group，而 GitHub 會把 group 裡「還在等待中」的成員直接取消
-  # （`cancel-in-progress: false` 只保護正在跑的那一個）。PR 上也跑 Tier B 之
-  # 後，排隊的人會多很多，共用 group 會讓一個在等 GPU 的 tag 被後來的 PR 擠掉。
-  # 依 ref 分組之後，只有同一個 ref 的新執行會取代舊的等待中執行（同一個 PR
-  # 的新 push；tag 不會被推兩次），tag 不再被別人擠掉。GPU 的排隊交給 runner
-  # 本身：一個 runner 一次只跑一個 job，isaac 的 GPU job 也是這樣排。driver
-  # 的容器名稱與 port 都依執行個體隔離（見 tier_b_visual_e2e.sh），兩個 runner
-  # 同時跑也不會互相拆掉。
+  # （`cancel-in-progress: false` 只保護正在跑的那一個），共用 group 會讓一個
+  # 在等 GPU 的 tag 被後來的執行（merge queue 的一筆、push 到 main）擠掉。
+  # 依 ref 分組之後，只有同一個 ref 的新執行會取代舊的等待中執行（tag 不會
+  # 被推兩次），tag 不再被別人擠掉。GPU 的排隊交給 runner 本身：一個 runner
+  # 一次只跑一個 job，isaac 的 GPU job 也是這樣排。driver 的容器名稱與 port
+  # 都依執行個體隔離（見 tier_b_visual_e2e.sh），兩個 runner 同時跑也不會互相
+  # 拆掉。
   #
   # 被取消的 Tier B 仍然是 fail-closed：call-release skips on a non-success
   # need and publish-image requires `result == 'success'`, so nothing unsafe
@@ -625,9 +700,6 @@ jobs:
     if: >-
       github.event_name == 'push'
       || startsWith(github.ref, 'refs/tags/')
-      || (github.event_name == 'pull_request'
-          && needs.changes.outputs.viewer == 'true'
-          && github.event.pull_request.head.repo.full_name == github.repository)
       || (github.event_name == 'merge_group'
           && needs.changes.outputs.viewer == 'true')
       || (github.event_name == 'workflow_dispatch'
@@ -686,7 +758,7 @@ jobs:
       # failure and a multi-GB pull does not eat the acceptance step's budget.
       #
       # The reference comes FROM the driver rather than being repeated here:
-      # the producer is pinned by DIGEST (it runs with `--network=host --gpus
+      # the producer is pinned by DIGEST (it runs with `--gpus
       # all` on this persistent shared GPU host, and registry tags are mutable
       # -- see the driver's own note and the busybox pin above), and a second
       # copy of that digest in this file is a
@@ -808,7 +880,7 @@ jobs:
   # publish-image keep needing tier-b-visual-e2e directly, so this `always()`
   # can never let a release through.
   gate:
-    needs: [changes, call-docker-build, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]
+    needs: [changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:

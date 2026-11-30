@@ -88,8 +88,9 @@ people looking.
     spelling to that set -- and an inequivalent one that happens to
     canonicalise to a set member is not caught. `contains()`, `format()`,
     `fromJSON()` and every other function are opaque text.
- 3. Gate WORK is pinned by IDENTITY for exactly the two jobs in
-    GATE_WORK_DRIVERS (tier-b-visual-e2e, verify-tag-shape): each must carry
+ 3. Gate WORK is pinned by IDENTITY for exactly the jobs in
+    GATE_WORK_DRIVERS (tier-b-visual-e2e, verify-tag-shape, the evidence gate
+    and runtime-boot, #136): each must carry
     a step whose `run:` is that job's driver invocation verbatim,
     unconditional, with no second guarded copy of the same script. For EVERY
     OTHER gate or publishing job the older, weaker test still applies -- "an
@@ -294,9 +295,18 @@ GATE_JOBS = (
     # a job to the release path without adding it here is how that happens,
     # and it happened once already.
     "require-picture-evidence",
+    # 照部署方式啟動 runtime 的系統測試（#136）。call-release 與 publish-image
+    # 都要它成功；`continue-on-error: true` 會讓失敗的它在 needs.*.result 裡
+    # 看起來是 success。
+    "runtime-boot",
 )
 
 TIER_B = "tier-b-visual-e2e"
+
+# runtime-boot（#136）：照部署方式（setup.toml -> compose -> run.sh -t runtime
+# -d）啟動 runtime 的系統測試。它和 call-docker-build 一樣是發版的前提，接線見
+# check() 的 4a。
+RUNTIME_BOOT = "runtime-boot"
 
 # The gate jobs whose WORK IS ONE EXACT COMMAND, and what that command is.
 #
@@ -335,6 +345,9 @@ GATE_WORK_DRIVERS = {
     "require-picture-evidence": "bash script/ci/require_attestation.sh",
     TIER_B: "bash script/ci/tier_b_visual_e2e.sh",
     "verify-tag-shape": "bash script/ci/derive_image_tag.sh",
+    # 工作就是這一行：參數、`env:`（例如把等待時間設成 0）、`|| true` 都會讓
+    # job 在什麼都沒驗的情況下 success。
+    RUNTIME_BOOT: "bash script/ci/runtime_boot_smoke.sh",
 }
 
 # A STRING IS NOT AN INVOCATION. The table above is compared against
@@ -411,7 +424,8 @@ REPORT_ONLY_JOBS = ("release-blocked-report",)
 
 # 觸發條件裡不能出現的鍵（#106，對齊 isaac#434）。
 #   - schedule：每晚跑的檢查沒有發揮作用 -- Tier B 從 2026-09-06 起每晚都紅，
-#     兩個多月沒有人處理（#104）。檢查改成依變更範圍在 PR 上跑。
+#     兩個多月沒有人處理（#104）。檢查改成依變更範圍在 merge queue 跑
+#     （#106 原本放在 PR 上，#142 移到 merge queue）。
 #   - paths / paths-ignore：整個 workflow 被觸發層略過時，PR 上的狀態會永遠
 #     停在 pending；範圍判斷放在 `changes` job 裡。
 FORBIDDEN_TRIGGER_KEYS = ("schedule", "paths", "paths-ignore")
@@ -843,6 +857,25 @@ EVIDENCE_SUCCESS_TESTS = frozenset(
     )
 )
 
+# runtime-boot（#136）成功的判斷，兩種寫法（運算元前後對調）。publish-image
+# 帶 `!cancelled()`，被跳過的 runtime-boot 不會連帶跳過它，所以這一條必須是
+# 頂層的 `&&` 項。
+RUNTIME_BOOT_SUCCESS_TESTS = frozenset(
+    (
+        "needs.runtime-boot.result=='success'",
+        "'success'==needs.runtime-boot.result",
+    )
+)
+
+# runtime-boot（#136）的 job 條件：和 call-docker-build 同一個 viewer 範圍
+# 判斷，兩種寫法（運算元前後對調）。
+RUNTIME_BOOT_SCOPE_TESTS = frozenset(
+    (
+        "needs.changes.outputs.viewer=='true'",
+        "'true'==needs.changes.outputs.viewer",
+    )
+)
+
 # The narrow status function, and only it. See publish_image_status_is_narrow.
 NOT_CANCELLED_TESTS = frozenset(
     ("!cancelled()", "cancelled()==false", "false==cancelled()")
@@ -856,26 +889,12 @@ TIER_B_NOT_SUCCESS_TESTS = frozenset(
 )
 
 
-# Tier B 在 PR 上跑時必須同時帶的兩個條件（#106）。每個集合收同一個判斷的
-# 兩種寫法（運算元前後對調），和上面幾個集合一樣先 canon_key() 再比對。
+# pull_request 事件的判斷（#142：Tier B 不得在 PR 上跑）。每個集合收同一個
+# 判斷的兩種寫法（運算元前後對調），和上面幾個集合一樣先 canon_key() 再比對。
 PR_EVENT_TESTS = frozenset(
     (
         "github.event_name=='pull_request'",
         "'pull_request'==github.event_name",
-    )
-)
-# fork 來的 PR 不能讓 self-hosted GPU host 執行它分支裡的 Dockerfile 與腳本。
-PR_OWN_BRANCH_TESTS = frozenset(
-    (
-        "github.event.pull_request.head.repo.full_name==github.repository",
-        "github.repository==github.event.pull_request.head.repo.full_name",
-    )
-)
-# 只改文件的 PR 不佔用 GPU：選不選由 `changes` job 決定。
-PR_SCOPE_TESTS = frozenset(
-    (
-        "needs.changes.outputs.viewer=='true'",
-        "'true'==needs.changes.outputs.viewer",
     )
 )
 
@@ -919,6 +938,30 @@ def status_functions_in(expr):
         if re.search(r"\b%s\s*\(" % name, text, re.IGNORECASE):
             found.append(name)
     return found
+
+
+def admits_event(expr, tests):
+    """True when some alternative of <expr> requires an event test in <tests>.
+
+    Walks every `||` alternative and, inside it, every `&&` conjunct; a
+    conjunct that is itself a parenthesised `||` / `&&` group is walked the
+    same way, so `((A || pull_request) && B)` is seen as well as a top-level
+    `pull_request` alternative. A negated group (`!(...)`) is a leaf: it
+    EXCLUDES the event rather than admitting it.
+    """
+    for term in top_terms(canon(expr), "|"):
+        for conjunct in top_terms(canon(term), "&"):
+            if canon_key(conjunct) in tests:
+                return True
+            inner = canon(conjunct)
+            grouped = (
+                len(top_terms(inner, "|")) > 1
+                or len(top_terms(inner, "&")) > 1
+            )
+            if grouped and inner != canon(expr):
+                if admits_event(inner, tests):
+                    return True
+    return False
 
 
 def has_top_level_or(expr):
@@ -1619,8 +1662,9 @@ def check(wf):
                 violation(
                     "no-schedule-or-trigger-path-filter",
                     "on.%s is back. A schedule is a check nobody reads (Tier B "
-                    "was red every night for two months, #104); run it per "
-                    "PR by scope instead, through the `changes` job (#106)."
+                    "was red every night for two months, #104); run it in the "
+                    "merge queue by scope instead, through the `changes` job "
+                    "(#106, #142)."
                     % event,
                 )
             if isinstance(spec, dict):
@@ -1638,7 +1682,8 @@ def check(wf):
         if "schedule" in events:
             violation(
                 "no-schedule-or-trigger-path-filter",
-                "on: lists schedule. Run Tier B per PR by scope instead (#106).",
+                "on: lists schedule. Run Tier B in the merge queue by scope "
+                "instead (#106, #142).",
             )
 
     # --- 0b. the merge queue can see this workflow (#109) -----------------
@@ -1776,6 +1821,67 @@ def check(wf):
             "would stop blocking the Release. if: %s"
             % (name, TIER_B, release_if),
         )
+
+    # --- 4a. 照部署方式啟動過的 runtime 才發版（#136） --------------------
+    # runtime-boot 用 repo 出貨的 setup.toml 經 compose 啟動 runtime，檢查它
+    # 撐住、回對的頁面、值正確、SIGTERM 會結束。它和 call-docker-build 一樣是
+    # 發版的前提，而且四條接線各少一條時，其他檢查照樣是綠的：
+    #   - call-release needs 它（call-release 沒有狀態函式，預設的 skip 傳遞
+    #     讓它沒成功就不切 Release；狀態函式由第 4 條擋住）；
+    #   - publish-image needs 它，並以頂層 `&&` 項要求它 success（publish-image
+    #     有 `!cancelled()`，被跳過的 need 不會連帶跳過它）；
+    #   - gate needs 它，否則 PR 與 merge queue 上它失敗也不會紅；
+    #   - 它的條件就是 call-docker-build 的範圍判斷。gate 把被跳過的 job 算成
+    #     通過，所以條件被改窄（例如 `if: false`）時 PR 上就再也不跑，而 tag 上
+    #     的發版被擋住時也看不出原因。
+    if not wf.needs_job("call-release", RUNTIME_BOOT):
+        violation(
+            "call-release-needs-runtime-boot",
+            "call-release does not have %s as an ITEM of its needs, so a "
+            "GitHub Release can be cut for a commit whose runtime was never "
+            "booted the way it is deployed. needs: %s"
+            % (RUNTIME_BOOT, wf.needs("call-release") or "<absent>"),
+        )
+    if not wf.needs_job("publish-image", RUNTIME_BOOT):
+        violation(
+            "publish-image-needs-runtime-boot",
+            "publish-image does not have %s as an ITEM of its needs, so an "
+            "image can be pushed whose runtime was never booted the way it is "
+            "deployed. needs: %s"
+            % (RUNTIME_BOOT, wf.needs("publish-image") or "<absent>"),
+        )
+    if not any(
+        canon_key(term) in RUNTIME_BOOT_SUCCESS_TESTS
+        for term in top_terms(publish_if, "&")
+    ):
+        violation(
+            "publish-image-requires-runtime-boot-success",
+            "publish-image's condition has no MANDATORY top-level conjunct "
+            "requiring %s to have succeeded; with its !cancelled() a SKIPPED "
+            "or failed boot check would no longer stop the push. Write it as "
+            "one top-level '&&' term spelled \"needs.%s.result == 'success'\" "
+            "(or that with the operands reversed). if: %s"
+            % (RUNTIME_BOOT, RUNTIME_BOOT, publish_if or "<absent>"),
+        )
+    if not wf.needs_job("gate", RUNTIME_BOOT):
+        violation(
+            "gate-needs-runtime-boot",
+            "gate does not have %s as an ITEM of its needs, so on a PR and in "
+            "the merge queue a runtime that does not boot as deployed is "
+            "green. needs: %s" % (RUNTIME_BOOT, wf.needs("gate") or "<absent>"),
+        )
+    if wf.has(RUNTIME_BOOT):
+        boot_if = wf.condition(RUNTIME_BOOT)
+        if canon_key(boot_if or "") not in RUNTIME_BOOT_SCOPE_TESTS:
+            violation(
+                "runtime-boot-runs-when-the-build-does",
+                "%s's condition is not the viewer-scope test call-docker-build "
+                "uses (\"needs.changes.outputs.viewer == 'true'\", or that "
+                "with the operands reversed). `gate` counts a skipped job as "
+                "passed, so a narrower condition stops the boot check running "
+                "on PRs without anything turning red. if: %s"
+                % (RUNTIME_BOOT, boot_if or "<absent>"),
+            )
 
     # --- 5. no gate may be advisory ---------------------------------------
     # Over the named gate jobs AND every derived publishing job, so a job
@@ -1918,40 +2024,23 @@ def check(wf):
                 % (TIER_B, tier_b_if),
             )
 
-    # --- 8a. on a PR, Tier B runs only for this repo's branches, by scope --
-    # (#106) Tier B runs on PRs now. Every top-level alternative of its
-    # condition that names the pull_request event must ALSO require the PR to
-    # come from this repository (a fork's Dockerfile and scripts never reach
-    # the persistent GPU host) and the `changes` job to have selected the
-    # viewer (a docs-only PR never takes the GPU). An alternative that admits
-    # PRs without naming the event -- `github.event_name != 'push'`, say --
-    # is not something this can see; that limit is stated, not hidden.
-    if tier_b_if:
-        for term in top_terms(tier_b_if, "|"):
-            # canon(), not unwrap(): unwrap() only strips `${{ }}`, so the
-            # alternative's own outer parentheses survived it and the whole
-            # term came back as ONE conjunct -- the guard was never seen,
-            # and the mutation cases below caught exactly that.
-            conjuncts = {canon_key(c) for c in top_terms(canon(term), "&")}
-            if not conjuncts & PR_EVENT_TESTS:
-                continue
-            if not conjuncts & PR_OWN_BRANCH_TESTS:
-                violation(
-                    "tier-b-pr-runs-only-on-own-branches",
-                    "%s runs on pull_request without requiring "
-                    "github.event.pull_request.head.repo.full_name == "
-                    "github.repository in the same alternative, so a fork's "
-                    "code would run on the self-hosted GPU host. term: %s"
-                    % (TIER_B, term.strip()),
-                )
-            if not conjuncts & PR_SCOPE_TESTS:
-                violation(
-                    "tier-b-pr-runs-by-scope",
-                    "%s runs on pull_request without requiring "
-                    "needs.changes.outputs.viewer == 'true' in the same "
-                    "alternative, so a docs-only PR would take the GPU. "
-                    "term: %s" % (TIER_B, term.strip()),
-                )
+    # --- 8a. Tier B never runs on a pull_request (#142) -------------------
+    # Tier B drives a real Isaac Sim: an org tier-4 system integration test
+    # (ycpss91255-lab/.github#55 / #56), which does not run on PRs. The merge
+    # queue already keeps a broken picture out of main (8b), so a PR run is a
+    # duplicate that holds the shared GPU. No alternative of the condition --
+    # top-level or inside a parenthesised group -- may require the
+    # pull_request event. An alternative that admits PRs without naming the
+    # event -- `github.event_name != 'push'`, say -- is not something this can
+    # see; that limit is stated, not hidden.
+    if tier_b_if and admits_event(tier_b_if, PR_EVENT_TESTS):
+        violation(
+            "tier-b-not-on-pull-request",
+            "%s's condition has an alternative for github.event_name == "
+            "'pull_request'. Tier B is a tier-4 system integration test and "
+            "does not run on PRs; the merge queue runs it (#142). if: %s"
+            % (TIER_B, tier_b_if),
+        )
 
     # --- 8b. Tier B runs in the merge queue (#109) ------------------------
     # The queue's required check is `gate`, which counts a SKIPPED Tier B as a
@@ -2718,6 +2807,11 @@ GATE_JOB_ALLOWED_STEPS = {
     "require-picture-evidence": (
         "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
         "run:bash script/ci/require_attestation.sh",
+    ),
+    RUNTIME_BOOT: (
+        "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803"
+        " with:submodules=recursive",
+        "run:bash script/ci/runtime_boot_smoke.sh",
     ),
 }
 

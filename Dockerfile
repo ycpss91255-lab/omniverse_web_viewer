@@ -220,9 +220,13 @@ RUN SUDO_FORCE_REMOVE=yes apt-get purge -y git sudo && \
            /usr/bin/npm /usr/bin/npx /usr/bin/corepack && \
     rm -rf /var/lib/apt/lists/*
 
+# The repo's BRINGUP, not the container ENTRYPOINT (#77): base's orchestrator
+# (installed by the next COPY, named by this stage's ENTRYPOINT) sources it.
 COPY --chmod=0755 "./${ENTRYPOINT_FILE}" "/entrypoint.sh"
-# Host-side log tee helper (base#328 / base#368). No-op when [logging]
-# local_path is unset; sourced unconditionally by script/entrypoint.sh.
+# base's runtime directory: the orchestrator (entrypoint.sh) plus the helpers
+# it sources -- logging.sh (host log tee, no-op until [logging] local_path is
+# set) and watchdog.sh (no-op until WATCHDOG_CHECK is set). The directory, not
+# a file list, so a subtree pull brings whatever base ships here.
 COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
 
 # Both app dists at the path the entrypoint serves: /app/<mode>/dist.
@@ -245,7 +249,7 @@ ENV VIEWER_UI_MODE="stream-only"
 
 WORKDIR "${HOME}/work"
 
-ENTRYPOINT ["/entrypoint.sh"]
+ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 # `exec serve`, not `serve`. Without it `sh` stays PID 1 and `serve` is its
 # child, so the SIGTERM Docker sends on stop goes to a shell that does not
 # forward it: MEASURED on the published 0.3.0 image, `docker top` shows
@@ -325,7 +329,7 @@ ENV SERVE_PORT="5173"
 # value the bats smoke suite observes as "the shipped default".
 ENV VIEWER_UI_MODE="stream-only"
 
-ENTRYPOINT ["/entrypoint.sh"]
+ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 CMD ["sh", "-c", "exec serve -s /app/${VIEWER_UI_MODE}/dist -l ${SERVE_PORT}"]
 
 ############################## runtime-test ##############################
@@ -377,7 +381,7 @@ RUN present=""; \
 # Embeddable stream demo site (examples/embedded-site-demo). Vanilla
 # TS + Vite, served on EXAMPLE_PORT (8080) -- independent of the main
 # viewer so both can run at once. Reuses the same entrypoint, serving the
-# example bundle under the usd-viewer mode dir. Closes #15.
+# example bundle under the default mode dir. Closes #15.
 FROM devel-base AS example
 
 ARG USER_NAME="user"
@@ -387,8 +391,8 @@ ARG GROUP="${USER_GROUP}"
 ARG ENTRYPOINT_FILE="script/entrypoint.sh"
 
 COPY --chmod=0755 "./${ENTRYPOINT_FILE}" "/entrypoint.sh"
-# Same log tee helper as the runtime/devel stages: this stage builds from
-# devel-base, so those COPYs are not inherited and must be repeated.
+# Same orchestrator + helpers as the runtime/devel stages: this stage builds
+# from devel-base, so those COPYs are not inherited and must be repeated.
 COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
 
 USER "${USER}"
@@ -398,8 +402,8 @@ WORKDIR /app
 # Workspace-aware build: the example imports its sibling `stream-core`, so the
 # whole npm workspace must be present and installed at the root (an isolated
 # install of only the example can no longer resolve stream-core). The built
-# example dist is served via the usd-viewer mode dir so the generic entrypoint
-# renders it (VIEWER_UI_MODE=usd-viewer).
+# example dist is served via the default mode dir (path alias, owv#152) so the
+# generic entrypoint renders it (VIEWER_UI_MODE=stream-only).
 COPY --chown="${USER}":"${GROUP}" package.json package-lock.json .npmrc /app/
 COPY --chown="${USER}":"${GROUP}" packages/stream-core /app/packages/stream-core
 COPY --chown="${USER}":"${GROUP}" examples/embedded-site-demo /app/examples/embedded-site-demo
@@ -410,18 +414,18 @@ RUN npm ci && \
     npm -w embedded-site-demo run lint && \
     npm -w embedded-site-demo test && \
     npm -w embedded-site-demo run build && \
-    mkdir -p /app/usd-viewer && \
-    cp -r examples/embedded-site-demo/dist /app/usd-viewer/dist && \
-    for f in /app/usd-viewer/dist/assets/*.js; do \
+    mkdir -p /app/stream-only && \
+    cp -r examples/embedded-site-demo/dist /app/stream-only/dist && \
+    for f in /app/stream-only/dist/assets/*.js; do \
         if grep -q '__OWV_' "${f}"; then cp -- "${f}" "${f}.tmpl"; fi; \
     done && \
-    test -n "$(ls /app/usd-viewer/dist/assets/*.js.tmpl 2>/dev/null)"
+    test -n "$(ls /app/stream-only/dist/assets/*.js.tmpl 2>/dev/null)"
 # Smoke: the static server answers 200 on 8080 (pre-render bundle is fine).
 # Run in a bounded inner shell that backgrounds serve and exits as soon as a
 # request succeeds; the build step tears the backgrounded server down on exit.
 # SC2016: the $ expressions are meant for the inner `bash -c`, not the outer shell.
 # hadolint ignore=SC2016
-RUN timeout 30 bash -c 'serve -s /app/usd-viewer/dist -l 8080 & \
+RUN timeout 30 bash -c 'serve -s /app/stream-only/dist -l 8080 & \
     for _ in $(seq 1 30); do \
         curl -fsS http://127.0.0.1:8080 >/dev/null 2>&1 && exit 0; \
         sleep 0.5; \
@@ -433,15 +437,12 @@ WORKDIR "${HOME}/work"
 ENV SIGNALING_SERVER="127.0.0.1"
 ENV SIGNALING_PORT="49100"
 ENV EXAMPLE_PORT="8080"
-# NOT the shipped default, and deliberately left at usd-viewer when #97 moved
-# that default to stream-only. This stage has no usd-viewer app: it copies the
-# embedded-site demo's dist INTO /app/usd-viewer/dist (above) purely so the
-# generic entrypoint path /app/${VIEWER_UI_MODE}/dist resolves without
-# special-casing. This is a path alias, not a mode choice -- pointing it at
-# stream-only would name a directory this stage does not build.
-ENV VIEWER_UI_MODE="usd-viewer"
+# Path alias (owv#152), not a mode choice: the entrypoint accepts only two
+# fixed mode names, so this stage borrows the default mode's dist path. It
+# builds no stream-only app, so the directory does not collide.
+ENV VIEWER_UI_MODE="stream-only"
 
-ENTRYPOINT ["/entrypoint.sh"]
+ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 CMD ["sh", "-c", "exec serve -s /app/${VIEWER_UI_MODE}/dist -l ${EXAMPLE_PORT}"]
 
 ############################## devel-test ##############################
@@ -509,8 +510,11 @@ USER root
 # unreachable imports and shadowed definitions, and NOTHING about whether a
 # property is right; release_gate_workflow.bats, which proves each property
 # fails when removed, is still the only thing that does that.
+#
+# python3-coverage is the third, for the Python coverage gate (#85) at the
+# end of this stage. Same leaf argument: nothing ships from here.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends python3-yaml python3-pyflakes && \
+    apt-get install -y --no-install-recommends python3-yaml python3-pyflakes python3-coverage && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
@@ -538,6 +542,12 @@ COPY .base/dist/script/docker/wrapper /lint/wrapper
 # running it, because a syntax error would otherwise surface as a checker that
 # exits 2 on every workflow, which reads like a broken input.
 COPY --chmod=0755 script/ci/ /ci/
+# owv#162: base's commit-attribution check is run by CI straight from the subtree
+# (`bash ./.base/script/ci/check_commit_attribution.sh`). devel-test also needs
+# it so ci_commit_attribution.bats can execute it against a throwaway git repo.
+# Kept apart from /ci/ so the subtree file stays out of this repo's `/ci/*.sh`
+# shellcheck glob.
+COPY --chmod=0755 .base/script/ci/check_commit_attribution.sh /base-ci/check_commit_attribution.sh
 # The Tier B scene (#103): not CI logic -- it is the thing Tier B looks at, run
 # inside isaac's `stream` image -- but its Isaac-free contract is checked here
 # by tier_b_producer.bats, and pyflakes below is its only static check.
@@ -639,10 +649,34 @@ COPY script/ci/visual_thresholds.json /tierb/script/ci/visual_thresholds.json
 # stage above.
 COPY examples/ /examples/
 
+# Python line-coverage gate (#85): script/ci/*.py must stay at >= 90%.
+# The specs run the CI scripts as subprocesses (`python3 /ci/x.py`, some with
+# `-I -B`), so the hook is a .pth in the system dist-packages -- the one
+# startup path `-I` keeps -- and it does nothing unless COVERAGE_PROCESS_START
+# is set, which only the RUN below does. Threshold, denominator (all of /ci)
+# and data location live in the rcfile, the single source for all three.
+COPY test/coverage-gate/owv_coverage.pth /usr/lib/python3/dist-packages/owv_coverage.pth
+COPY test/coverage-gate/python.coveragerc /coverage/python.coveragerc
+# Read by coverage_gate_wiring.bats, which locks the JS gate (the flags in
+# stream-core's `test` script) the way it locks the RUN below. Data only.
+COPY packages/stream-core/package.json /coverage/stream-core.package.json
+
+# The Tier B acceptance spec, for one wiring check only (#147):
+# tier_b_boot_phases.bats asserts the spec prints the first-frame line the
+# driver's parser (script/ci/tier_b_boot_phases.sh) reads back. The spec
+# itself needs a GPU and runs only in Tier B.
+COPY test/e2e/tier-b-visual.spec.ts /tier-b-spec/
+
 ARG USER
 USER "${USER}"
 
-RUN bats /smoke_test/
+# ONE bats run, measured, then the gate. `coverage report` exits non-zero
+# below `fail_under`, which fails the build; the table it prints names each
+# file's missed lines, so a red gate says where.
+RUN mkdir -p /tmp/owv-pycov && \
+    COVERAGE_PROCESS_START=/coverage/python.coveragerc bats /smoke_test/ && \
+    python3 -m coverage combine -q --rcfile=/coverage/python.coveragerc && \
+    python3 -m coverage report --rcfile=/coverage/python.coveragerc
 
 ############################## e2e-test ##############################
 # Tier-1 browser config-dial e2e (#47). FROM runtime so it drives the REAL

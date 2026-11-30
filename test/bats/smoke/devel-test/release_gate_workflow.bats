@@ -373,7 +373,7 @@ _sibling_workflow() {
 # why: `[publish-image-needs-tier-b]` -- an image pushed for a commit whose
 # picture was never verified
 @test "gates: dropping tier-b from publish-image's needs is caught" {
-  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence\]/needs: [call-docker-build, call-release, require-picture-evidence]/'
+  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, require-picture-evidence, runtime-boot]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[publish-image-needs-tier-b]"
@@ -428,7 +428,7 @@ _sibling_workflow() {
 # why: `[call-release-needs-tier-b]` -- a Release cut for a commit whose
 # picture was never verified
 @test "gates: dropping tier-b from call-release's needs is caught" {
-  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, require-picture-evidence]/'
+  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, require-picture-evidence, runtime-boot]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[call-release-needs-tier-b]"
@@ -536,14 +536,15 @@ _sibling_workflow() {
 # `always()` and exists only to ADD a failure; a job that waits on it inherits
 # that `always()`
 @test "gates: making a report-only job a dependency is caught" {
-  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence\]/needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, release-blocked-report]/'
+  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot, release-blocked-report]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[no-job-needs-a-report-only-job]"
 }
 
 # ---------------------------------------------------------------------------
-# #106（對齊 isaac#434）：沒有每晚排程，Tier B 依變更範圍在 PR 上跑。
+# #106（對齊 isaac#434）：沒有每晚排程，範圍判斷放在 `changes` job。
+# #142：Tier B 不在 PR 上跑（org 第 4 層規範 .github#55 / #56）。
 
 # why: `[no-schedule-or-trigger-path-filter]` -- 每晚跑的檢查沒有發揮作用：
 # Tier B 從 2026-09-06 起每晚都紅，兩個多月沒有人處理（#104）
@@ -568,22 +569,34 @@ _sibling_workflow() {
   assert_output --partial "on.push.paths-ignore"
 }
 
-# why: `[tier-b-pr-runs-only-on-own-branches]` -- Tier B 在持久的 self-hosted
-# GPU host 上執行 PR 分支裡的 Dockerfile 與腳本，fork 來的 PR 不能跑
-@test "gates: Tier B on a PR without the fork guard is caught" {
-  _mutate 's/^          \&\& github\.event\.pull_request\.head\.repo\.full_name == github\.repository)$/          )/'
+# why: `[tier-b-not-on-pull-request]` -- Tier B 接真的 Isaac Sim，屬於 org
+# 第 4 層系統整合測試，PR 上不跑（.github#55 / #56）；merge queue 已經擋住
+# main，PR 上那一次只是重複佔用 GPU（#142）
+@test "gates: Tier B running on pull_request is caught" {
+  _mutate "s/^      || (github\.event_name == 'merge_group'\$/      || (github.event_name == 'pull_request'\n          \&\& needs.changes.outputs.viewer == 'true')\n&/"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
-  assert_output --partial "[tier-b-pr-runs-only-on-own-branches]"
+  assert_output --partial "[tier-b-not-on-pull-request]"
 }
 
-# why: `[tier-b-pr-runs-by-scope]` -- 只改文件的 PR 不能佔用 GPU，選不選由
-# `changes` job 決定
-@test "gates: Tier B on a PR without the scope selection is caught" {
-  _mutate "/^          && needs\.changes\.outputs\.viewer == 'true'\$/d"
+# why: `[tier-b-not-on-pull-request]` -- 運算元前後對調、不帶其他條件的單純
+# 事件判斷也是同一件事
+@test "gates: Tier B on pull_request with the event test reversed is caught" {
+  _mutate "s/^      || (github\.event_name == 'merge_group'\$/      || 'pull_request' == github.event_name\n&/"
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
-  assert_output --partial "[tier-b-pr-runs-by-scope]"
+  assert_output --partial "[tier-b-not-on-pull-request]"
+}
+
+# why: `[tier-b-not-on-pull-request]` -- 包在括號群組裡的 `||` 也是一個讓 PR
+# 跑 Tier B 的選項，不能因為不在最外層就看不見。merge_group 那個選項保持在
+# 最外層不動，讓這條規則是唯一會報的違規，exit code 才有意義
+@test "gates: Tier B on pull_request nested inside a grouped alternative is caught" {
+  _mutate "s/^      github\.event_name == 'push'\$/      (github.event_name == 'push' || github.event_name == 'pull_request')/"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[tier-b-not-on-pull-request]"
+  assert_output --partial "check_release_gates: 1 violation(s)"
 }
 
 # ---------------------------------------------------------------------------
@@ -615,10 +628,15 @@ _sibling_workflow() {
   assert_output --partial "holds the release invariant"
 }
 
-# why: 同一個判斷運算元前後對調是同一件事，不能被當成違規
-@test "gates: the PR guards with their operands reversed are accepted" {
-  _mutate 's/github\.event\.pull_request\.head\.repo\.full_name == github\.repository)$/github.repository == github.event.pull_request.head.repo.full_name)/' \
-    "s/^          && needs\.changes\.outputs\.viewer == 'true'\$/          \&\& 'true' == needs.changes.outputs.viewer/"
+# why: 排除 pull_request 的判斷不是讓 PR 跑的選項，兩種寫法（運算元前後
+# 對調）都不能被當成違規；和上面的失敗案例成對，接受不會擴大成全部放行
+@test "gates: a test that excludes pull_request is accepted" {
+  _mutate "s/^      || (github\.event_name == 'merge_group'\$/      || (github.event_name == 'merge_group' \&\& github.event_name != 'pull_request'/"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_success
+  assert_output --partial "holds the release invariant"
+
+  _mutate "s/^      || (github\.event_name == 'merge_group'\$/      || (github.event_name == 'merge_group' \&\& 'pull_request' != github.event_name/"
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -661,7 +679,7 @@ _sibling_workflow() {
 # carries a status function
 @test "gates: a decoy job named after the gate does not satisfy a needs" {
   {
-    sed 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e-summary, require-picture-evidence]/' \
+    sed 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e-summary, require-picture-evidence, runtime-boot]/' \
       "${WORKFLOW}"
     printf '%s\n' \
       "  tier-b-visual-e2e-summary:" \
@@ -687,7 +705,7 @@ _sibling_workflow() {
 # a membership test that keeps the quotes reports a correct workflow as
 # missing its gate
 @test "gates: a quoted needs list is read as the same list" {
-  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence\]/needs: ["verify-tag-shape", "verify-tag-on-main", "call-docker-build", "tier-b-visual-e2e", "require-picture-evidence"]/'
+  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: ["verify-tag-shape", "verify-tag-on-main", "call-docker-build", "tier-b-visual-e2e", "require-picture-evidence", "runtime-boot"]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -1352,7 +1370,7 @@ JOB
 # split on whitespace along with the list, and the words in it were reported
 # as jobs that do not exist -- "#", "the", "picture", "gate"
 @test "gates: a trailing comment after needs: is not four missing jobs" {
-  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence]  # the picture gate|'
+  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot]  # the picture gate|'
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -2343,7 +2361,7 @@ JOB
 }
 
 @test "gates: a publisher dropping the evidence gate from needs is caught" {
-  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e]|'
+  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, runtime-boot]|'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[picture-leaves-evidence]"
@@ -2911,7 +2929,7 @@ jobs:
     steps:
       - run: echo ok'
   # Break main.yaml inside the same directory: the sweep must not lose it.
-  sed -i 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence\]$|    needs: [call-docker-build, call-release]|' \
+  sed -i 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release]|' \
     "${WORKFLOW_DIR}/main.yaml"
   run bash "${CHECK}" "${WORKFLOW_DIR}"
   assert_failure 1
@@ -3062,6 +3080,128 @@ YAML
 
 @test "gates: dropping a declared checkout's with: is caught" {
   _mutate 's|^          submodules: recursive$|          submodules: false|'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[gate-job-runs-only-declared-steps]"
+}
+
+# ==========================================================================
+# runtime-boot（#136）：照部署方式啟動 runtime 的系統測試。
+#
+# 它和 call-docker-build 一樣是發版的前提：call-release 與 publish-image 都
+# needs 它，publish-image 還要它 success（publish-image 有 `!cancelled()`，
+# 被跳過的 need 不會連帶跳過它），gate 也要 needs 它，PR 上失敗才會紅。
+# 這些接線少了任何一條，其他檢查照樣是綠的，所以每一條都有一個拿掉它的
+# mutation。
+
+# why: `[publish-image-needs-runtime-boot]` -- 沒有照部署方式啟動過的 runtime
+# image 不能推上 GHCR
+@test "gates: dropping runtime-boot from publish-image's needs is caught" {
+  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence]/'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[publish-image-needs-runtime-boot]"
+}
+
+# why: `[publish-image-requires-runtime-boot-success]` -- publish-image 的
+# `!cancelled()` 讓被跳過的 runtime-boot 不再擋住它，只剩這一條
+@test "gates: dropping publish-image's runtime-boot success requirement is caught" {
+  _mutate "/^      && needs.runtime-boot.result == 'success'\$/d"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[publish-image-requires-runtime-boot-success]"
+}
+
+# why: 要求還在、但變成 `||` 的一個選項，等於沒有要求
+@test "gates: the runtime-boot success requirement demoted to an alternative is caught" {
+  _mutate "s#^      && needs.runtime-boot.result == 'success'\$#      \&\& (needs.runtime-boot.result == 'success' || inputs.publish_image_tag != '')#"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[publish-image-requires-runtime-boot-success]"
+}
+
+# why: 運算元前後對調是同一個判斷，要接受
+@test "gates: the runtime-boot success requirement with its operands reversed is accepted" {
+  _mutate "s#^      && needs.runtime-boot.result == 'success'\$#      \&\& 'success' == needs.runtime-boot.result#"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_success
+  assert_output --partial "holds the release invariant"
+}
+
+# why: `[call-release-needs-runtime-boot]` -- 沒有照部署方式啟動過的版本不能
+# 切 Release
+@test "gates: dropping runtime-boot from call-release's needs is caught" {
+  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence]/'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[call-release-needs-runtime-boot]"
+}
+
+# why: `[gate-needs-runtime-boot]` -- gate 不 needs 它，PR 與 merge queue 上
+# 它失敗也不會紅
+@test "gates: dropping runtime-boot from gate's needs is caught" {
+  _mutate 's/needs: \[changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e\]/needs: [changes, commit-attribution, call-docker-build, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]/'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[gate-needs-runtime-boot]"
+}
+
+# why: `[runtime-boot-runs-when-the-build-does]` -- 條件改成 `false` 時，
+# gate 把被跳過算成通過，PR 上就再也不跑
+@test "gates: runtime-boot no longer running when the build does is caught" {
+  _mutate '/^  runtime-boot:$/,/^    if:/s/^    if: .*$/    if: false/'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[runtime-boot-runs-when-the-build-does]"
+}
+
+# why: 寫法不同但意思相同的條件（運算元對調、包在 `${{ }}` 裡）要接受
+@test "gates: runtime-boot's condition written another way is accepted" {
+  _mutate '/^  runtime-boot:$/,/^    if:/s/^    if: .*$/    if: ${{ '"'true'"' == needs.changes.outputs.viewer }}/'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_success
+  assert_output --partial "holds the release invariant"
+}
+
+# why: `[no-job-needs-a-status-gated-job]` -- runtime-boot 帶 `always()` 時，
+# 它在 changes 失敗時也會跑，發版端等它等於繞過預設的 skip 傳遞
+@test "gates: a status function on runtime-boot is caught" {
+  _mutate '/^  runtime-boot:$/,/^    if:/s/^    if: \(.*\)$/    if: always() \&\& \1/'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[no-job-needs-a-status-gated-job]"
+}
+
+# why: `[gate-job-has-no-continue-on-error]` -- runtime-boot 是發版前提之一
+@test "gates: continue-on-error on runtime-boot is caught" {
+  _mutate '/^  runtime-boot:$/a\    continue-on-error: true'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[gate-job-has-no-continue-on-error]"
+}
+
+# why: `[gate-job-runs-its-driver-verbatim]` -- `|| true` 讓 job 在什麼都沒
+# 驗的情況下 success
+@test "gates: runtime-boot's driver suffixed with || true is caught" {
+  _mutate 's|^        run: bash script/ci/runtime_boot_smoke.sh$|        run: bash script/ci/runtime_boot_smoke.sh \|\| true|'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[gate-job-runs-its-driver-verbatim]"
+}
+
+# why: `[gate-driver-runs-unmodified]` -- step 上的 `env:` 決定腳本量的是什
+# 麼（例如把等待時間設成 0）
+@test "gates: an env: on runtime-boot's driver step is caught" {
+  _mutate 's|^        run: bash script/ci/runtime_boot_smoke.sh$|        run: bash script/ci/runtime_boot_smoke.sh\n        env:\n          RUNTIME_BOOT_SETTLE: "0"|'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[gate-driver-runs-unmodified]"
+}
+
+# why: `[gate-job-runs-only-declared-steps]` -- 在 driver 之前多一步，就能
+# 改掉 driver 本身
+@test "gates: an undeclared step in runtime-boot is caught" {
+  _mutate 's|^        run: bash script/ci/runtime_boot_smoke.sh$|        run: bash script/ci/runtime_boot_smoke.sh\n\n      - name: Extra\n        run: echo extra|'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[gate-job-runs-only-declared-steps]"
