@@ -89,8 +89,9 @@ RUN apt-get update && \
 # no App.tsx fork. Only overlay/stream.config.json is layered (a supported
 # config override, not a code patch) carrying the server/port sentinels the
 # entrypoint renders at boot. The resulting dist is staged at
-# /app/usd-viewer/dist so the lean runtime COPYs it to the same path the
-# uniform entrypoint serves (/app/stream-only/dist). No __OWV_MEDIA_PORT__
+# /app/usd-viewer/dist and COPYed there into the runtime image; it is kept in
+# the image but is NOT served by the entrypoint (which serves only
+# /app/stream-only/dist, owv#154). No __OWV_MEDIA_PORT__
 # sentinel here -- usd-viewer keeps upstream's native SDP media negotiation
 # (D1 back-compat default).
 FROM devel-base AS usd-viewer-build
@@ -229,7 +230,7 @@ COPY --chmod=0755 "./${ENTRYPOINT_FILE}" "/entrypoint.sh"
 # a file list, so a subtree pull brings whatever base ships here.
 COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
 
-# Both app dists at the path the entrypoint serves: /app/<mode>/dist.
+# Both app dists; the entrypoint serves only /app/stream-only/dist (owv#154).
 COPY --from=usd-viewer-build --chown="${USER}":"${GROUP}" /app/usd-viewer/dist /app/usd-viewer/dist
 COPY --from=stream-only-build --chown="${USER}":"${GROUP}" /app/stream-only/dist /app/stream-only/dist
 
@@ -259,8 +260,8 @@ CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
 
 ############################## devel ##############################
 # Interactive dev image: full toolchain + sources for building in place, PLUS
-# both built dists COPY'd from the build stages so the uniform entrypoint
-# (which targets /app/<mode>/dist) works here too. devel-test (FROM devel) thus
+# both built dists COPY'd from the build stages so the entrypoint (which
+# serves /app/stream-only/dist) works here too. devel-test (FROM devel) thus
 # has /app/usd-viewer/dist + /app/stream-only/dist present for the bats to
 # exercise the render path.
 FROM devel-base AS devel
@@ -310,7 +311,7 @@ RUN npm install
 COPY --chown="${USER}":"${GROUP}" src/ /app/
 COPY --chown="${USER}":"${GROUP}" overlay/stream.config.json /app/stream.config.json
 
-# Both built dists present so the uniform entrypoint (/app/<mode>/dist) works
+# Both built dists present so the entrypoint (/app/stream-only/dist) works
 # in devel and devel-test exactly as it does in runtime.
 COPY --from=usd-viewer-build --chown="${USER}":"${GROUP}" /app/usd-viewer/dist /app/usd-viewer/dist
 COPY --from=stream-only-build --chown="${USER}":"${GROUP}" /app/stream-only/dist /app/stream-only/dist
@@ -320,8 +321,6 @@ WORKDIR "${HOME}/work"
 ENV SIGNALING_SERVER="127.0.0.1"
 ENV SIGNALING_PORT="49100"
 ENV SERVE_PORT="5173"
-# Matches runtime's default (#97). devel-test is FROM devel, so this is the
-# value the bats smoke suite observes as "the shipped default".
 
 ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
@@ -332,8 +331,8 @@ CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
 # after `target: runtime` (gated by build_runtime: true); build failure
 # surfaces a smoke failure in the GHA log.
 #
-# Strong baked default: prove the production image actually serves BOTH app
-# modes. Background `serve` on each dist on a spare port, curl both for HTTP
+# Strong baked default: prove the production image actually serves BOTH built
+# dists. Background `serve` on each dist on a spare port, curl both for HTTP
 # 200, exit 0/1. Override per repo via build_args: RUNTIME_SMOKE_CMD=<command>.
 #
 # `bash -c` wrapper required: `RUN ${ARG}` word-splits the value and treats
@@ -375,7 +374,7 @@ RUN present=""; \
 # Embeddable stream demo site (examples/embedded-site-demo). Vanilla
 # TS + Vite, served on EXAMPLE_PORT (8080) -- independent of the main
 # viewer so both can run at once. Reuses the same entrypoint, serving the
-# example bundle under the default mode dir. Closes #15.
+# example bundle at /app/stream-only/dist. Closes #15.
 FROM devel-base AS example
 
 ARG USER_NAME="user"
@@ -396,8 +395,8 @@ WORKDIR /app
 # Workspace-aware build: the example imports its sibling `stream-core`, so the
 # whole npm workspace must be present and installed at the root (an isolated
 # install of only the example can no longer resolve stream-core). The built
-# example dist is served via the default mode dir (path alias, owv#152) so the
-# generic entrypoint renders it (fixed /app/stream-only/dist, owv#154).
+# example dist is placed at /app/stream-only/dist (owv#154) so the
+# entrypoint renders it.
 COPY --chown="${USER}":"${GROUP}" package.json package-lock.json .npmrc /app/
 COPY --chown="${USER}":"${GROUP}" packages/stream-core /app/packages/stream-core
 COPY --chown="${USER}":"${GROUP}" examples/embedded-site-demo /app/examples/embedded-site-demo
@@ -431,9 +430,8 @@ WORKDIR "${HOME}/work"
 ENV SIGNALING_SERVER="127.0.0.1"
 ENV SIGNALING_PORT="49100"
 ENV EXAMPLE_PORT="8080"
-# Path alias (owv#152), not a mode choice: the entrypoint accepts only two
-# fixed mode names, so this stage borrows the default mode's dist path. It
-# builds no stream-only app, so the directory does not collide.
+# This stage builds no stream-only app, so /app/stream-only/dist (the fixed
+# path the entrypoint renders, owv#154) holds the example bundle here.
 
 ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${EXAMPLE_PORT}"]
@@ -674,7 +672,7 @@ RUN mkdir -p /tmp/owv-pycov && \
 
 ############################## e2e-test ##############################
 # Tier-1 browser config-dial e2e (#47). FROM runtime so it drives the REAL
-# served dists at /app/<mode>/dist through the production entrypoint -- the one
+# served dist at /app/stream-only/dist through the production entrypoint -- the one
 # layer the curl-200 runtime smoke never reaches (does the booted bundle feed
 # the injected SIGNALING_SERVER:PORT, and the media port, into the stream
 # client?). No GPU / Isaac / Kit: the app dials a dead test host and we record
@@ -726,8 +724,8 @@ RUN npm ci --no-audit --no-fund && \
     chmod -R a+rx "${PLAYWRIGHT_BROWSERS_PATH}" && \
     chown -R "${USER}":"${GROUP}" /e2e
 
-# Drop privilege: Chromium must not run as root. The gate renders+serves each
-# mode via the entrypoint with distinctive test values, runs Playwright against
+# Drop privilege: Chromium must not run as root. The gate renders+serves the
+# stream-only dist via the entrypoint with distinctive test values, runs Playwright against
 # the live server, and fails the build on any non-zero Playwright exit.
 # Orchestration lives in run-in-image.sh (shellcheck-clean) so this RUN stays a
 # single call rather than a giant inline script.
