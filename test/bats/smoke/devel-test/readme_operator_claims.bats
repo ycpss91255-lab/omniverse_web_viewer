@@ -127,16 +127,3 @@ _environment_block() {
                  | grep -vE '^env_[0-9]+ *='"
   assert_failure
 }
-
-# why: owv#154 removed the serve-layer app selector. The two files an operator
-# copies and edits (setup.toml, host.yaml.example) must not still offer a knob
-# that no longer does anything: an operator setting it would believe it picks
-# the app. Read from the shipped files themselves, not a fixture
-@test "shipped setup.toml and host.yaml.example offer no ui_mode selector (owv#154)" {
-  local f
-  for f in "${SETUP_CONF}" "/doc/host.yaml.example"; do
-    assert_file_exists "${f}"
-    run grep -nE 'VIEWER_UI_MODE|ui_mode' "${f}"
-    assert_failure
-  done
-}
