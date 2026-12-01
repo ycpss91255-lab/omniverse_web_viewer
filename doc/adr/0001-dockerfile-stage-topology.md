@@ -1,10 +1,12 @@
 # Dockerfile Stage Topology: Dedicated Build Stages + Lean Runtime From `devel-base`
 
-The Dockerfile is a diamond, not a linear chain. Two dedicated per-app build
-stages (`usd-viewer-build`, `stream-only-build`) produce the static dists; the
-shippable `runtime` stage and the interactive `devel` stage are SIBLINGS, both
-`FROM devel-base`, and each `COPY --from` the prebuilt dists. `runtime` is
-deliberately NOT `FROM devel` and is NOT downstream of `devel`.
+The Dockerfile is a fork, not a linear chain. A dedicated build stage
+(`stream-only-build`) produces the static dist; the shippable `runtime` stage
+and the interactive `devel` stage are SIBLINGS, both `FROM devel-base`, and
+each `COPY --from` the prebuilt dist. `runtime` is deliberately NOT `FROM devel`
+and is NOT downstream of `devel`. (Originally there were two build stages,
+`usd-viewer-build` and `stream-only-build`; `usd-viewer-build` was removed in
+owv#155 under #37, see the Status section.)
 
 ## Context
 
@@ -22,7 +24,7 @@ valid pattern in general, but it conflicts with two properties this image must
 hold:
 
 - **Lean runtime (PRD D4 / S5).** The deployable image must carry only
-  `node` + `serve` (from `devel-base`) plus the two built dists -- no npm,
+  `node` + `serve` (from `devel-base`) plus the built dist -- no npm,
   no source tree, no app `node_modules`, no dev toolchain.
 
   Being `FROM devel-base` does not deliver that on its own, and for a long
@@ -59,29 +61,28 @@ Use the multi-stage builder pattern with DEDICATED build stages:
 ```
   sys -> devel-base
             |
-            +- usd-viewer-build  --+
-            |                      +-(COPY dist)-> runtime  (ship, lean)
-            +- stream-only-build --+                  |
-            |                                         +- runtime-test
-            |                                         +- e2e-test
-            |
-            +- example        (demo site on EXAMPLE_PORT; never shipped)
-            |
-            +---------------------(COPY dist)-> devel
-                                                  |
-                                                  +- devel-test
-                                                     ^
-                                                     | COPY bats / shellcheck /
-                                                     | hadolint
-                                                     |
-                                            test-tools-stage
-                                            (FROM ${TEST_TOOLS_IMAGE};
-                                             a pull-only source stage)
+            +- stream-only-build --(COPY dist)-> runtime  (ship, lean)
+            |        |                              |
+            |        |                              +- runtime-test
+            |        |                              +- e2e-test
+            |        |
+            |        +-----------(COPY dist)-> devel
+            |                                    |
+            |                                    +- devel-test
+            |                                       ^
+            +- example  (demo site on EXAMPLE_PORT; | COPY bats / shellcheck /
+            |            never shipped)             | hadolint / kcov / listing
+            |                                       |
+            |        test-tools-stage  (FROM ${TEST_TOOLS_IMAGE}; pull-only)
+            |        kcov-builder      (FROM ${BASE_IMAGE}; builds glibc kcov)
+            |        ctx-listing       (FROM busybox; build-context listing)
 ```
 
-All ELEVEN stages in the Dockerfile appear above. The diagram is the map
-someone reads before touching the file, so a stage missing from it is a stage
-they do not know exists.
+All TWELVE stages in the Dockerfile appear above (`sys`, `devel-base`,
+`stream-only-build`, `runtime`, `devel`, `runtime-test`, `e2e-test`, `example`,
+`test-tools-stage`, `kcov-builder`, `ctx-listing`, `devel-test`). The diagram
+is the map someone reads before touching the file, so a stage missing from it
+is a stage they do not know exists.
 
 - `sys -> devel-base` is the shared foundation (`devel-base` installs `node` +
   `serve`).
@@ -94,12 +95,15 @@ they do not know exists.
   `COPY --from` the stream-only dist so the entrypoint
   behaves identically to `runtime` for `devel-test`.
 - `runtime-test` / `e2e-test` are `FROM runtime`; `devel-test` is `FROM devel`.
-- `example` is a fourth `FROM devel-base` sibling: it builds and serves
+- `example` is a further `FROM devel-base` sibling: it builds and serves
   `examples/embedded-site-demo` on `EXAMPLE_PORT`, independent of the viewer so
   both can run at once. It ships nothing and is never pushed.
 - `test-tools-stage` is `FROM ${TEST_TOOLS_IMAGE}` and builds nothing: it exists
   only so `devel-test` can `COPY --from` bats / shellcheck / hadolint out of a
   pinned image instead of installing them.
+- `kcov-builder` is `FROM ${BASE_IMAGE}` and builds a glibc `kcov` that
+  `devel-test` copies in; `ctx-listing` is `FROM busybox` and records the
+  top-level build-context entries for `devel-test` assertions. Neither ships.
 
 ## Consequences
 
@@ -107,10 +111,13 @@ Benefits (why dedicated builders beat devel-as-builder):
 
 - **Lean runtime preserved.** `runtime FROM devel-base` carries no source /
   `node_modules` / toolchain. `runtime FROM devel` would inherit all of it.
-- **The two different builds stay separated** in their own stages instead of
-  being crammed into one.
-- **Parallel builds.** BuildKit builds the two `*-build` stages concurrently;
-  a single in-`devel` build would be sequential.
+- **Build procedures stay separated** from the dev image in their own stage
+  instead of being crammed into `devel`. (Historically this separated the two
+  different app builds.)
+- **Parallel builds.** BuildKit builds `stream-only-build` concurrently with
+  the other independent stages (`example`, `kcov-builder`, `ctx-listing`); a
+  single in-`devel` build would serialize them. (Historically it also ran
+  concurrently with `usd-viewer-build`.)
 - **Cache isolation.** A dev-only change (bashrc, entrypoint, shell setup)
   invalidates `devel` but NOT the build stages, so the shipped dist stays
   cached. With devel-as-builder, dev churn would invalidate the artifact.
@@ -120,7 +127,7 @@ Benefits (why dedicated builders beat devel-as-builder):
 
 Costs (accepted):
 
-- `devel` and the `*-build` stages each run an install (NOT each run a build).
+- `devel` and `stream-only-build` each run an install (NOT each run a build).
   Which install differs, and the difference is deliberate: `stream-only-build`
   (and the `example` stage) run `npm ci` from the committed workspace lockfile,
   because the bundle they emit is what ships; `usd-viewer-build` and `devel`
@@ -144,3 +151,13 @@ Costs (accepted):
 ## Status
 
 Accepted.
+
+### Update (owv#155, owv#156, under #37)
+
+Upstream `web-viewer-sample` was archived, so the `usd-viewer` mode was removed
+(#37). `usd-viewer-build` was deleted in owv#155 and the upstream submodule,
+`overlay/` and `devel`'s upstream install were deleted in owv#156 (2026-11-30).
+The decision itself (dedicated build stages; `runtime` and `devel` as siblings
+`FROM devel-base`) is unchanged; only the number of build stages dropped from
+two to one. The diagram and stage list above describe the current Dockerfile.
+Passages marked "historical" describe the topology before that removal.
