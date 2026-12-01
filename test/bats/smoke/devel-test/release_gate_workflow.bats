@@ -3251,6 +3251,8 @@ if isinstance(runs_on, str) and "${{" in runs_on:
     sys.exit("runs-on is an expression (%r); cannot resolve vram-gb-N statically, write a literal label list" % runs_on)
 if isinstance(runs_on, str):
     sys.exit("runs-on is a string (%r); write a sequence of labels that includes one vram-gb-N" % runs_on)
+if not isinstance(runs_on, list):
+    sys.exit("runs-on is %s, expected a sequence, string or mapping with labels" % type(runs_on).__name__)
 vram = [m.group(1) for m in (re.fullmatch(r"vram-gb-(\d+)", str(l)) for l in runs_on) if m]
 if len(vram) != 1:
     sys.exit("expected exactly one vram-gb-N label in runs-on, got %r (runs-on=%r)" % (vram, runs_on))
@@ -3314,5 +3316,17 @@ PY
   assert_failure
   assert_output --partial "mapping"
   assert_output --partial "labels"
+  refute_output --partial "Traceback"
+}
+
+# why: owv#182 -- runs-on 留空（YAML null）時不是 sequence / string / mapping；
+# 要以具名訊息失敗（點出 NoneType），不能是 `for l in None` 的 TypeError traceback。
+@test "gates: tier-b VRAM check rejects a null runs-on with a readable message" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on:|"
+  run grep -c '^    runs-on:$' "${MUTATED}"
+  assert_output "1"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_failure
+  assert_output --partial "NoneType"
   refute_output --partial "Traceback"
 }
