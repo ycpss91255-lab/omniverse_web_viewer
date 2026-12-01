@@ -121,7 +121,6 @@ run_mode() {
     (
       cd "${E2E_DIR}"
       OWV_BASE_URL="${base_url}" \
-      OWV_MODE="${mode}" \
       OWV_EXPECT_SERVER="${TEST_SERVER}" \
       OWV_EXPECT_PORT="${TEST_SIGNALING_PORT}" \
       OWV_EXPECT_MEDIA="${media_port}" \

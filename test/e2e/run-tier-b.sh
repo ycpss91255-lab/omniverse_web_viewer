@@ -87,7 +87,6 @@ rc=0
 (
   cd "${E2E_DIR}"
   OWV_BASE_URL="${BASE_URL}" \
-  OWV_MODE="${MODE}" \
   OWV_ARTIFACT_DIR="${OWV_ARTIFACT_DIR:-}" \
     npx playwright test --project=chromium-tier-b
 ) || rc=$?

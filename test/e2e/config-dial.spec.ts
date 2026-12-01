@@ -38,7 +38,6 @@ declare global {
 }
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
-const MODE = process.env.OWV_MODE || 'stream-only';
 const EXPECT_SERVER = process.env.OWV_EXPECT_SERVER || '';
 const EXPECT_PORT = process.env.OWV_EXPECT_PORT || '';
 const EXPECT_MEDIA = process.env.OWV_EXPECT_MEDIA; // optional
@@ -116,8 +115,6 @@ test.beforeEach(() => {
 });
 
 test('stream-only dials the injected target', async ({ page }) => {
-  test.skip(MODE !== 'stream-only', 'OWV_MODE is not stream-only');
-
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(String(err)));
 

@@ -155,7 +155,7 @@ owv#154 移除 serve 層 app 選擇器後，殘留的 `VIEWER_UI_MODE` 與 host.
 |------|-------------|
 | `legacy VIEWER_UI_MODE and host.yaml viewer.ui_mode are ignored (owv#154)` | 真的 entrypoint 在 env 帶 `stream-only` / `usd-viewer` / 亂值 / 空值，以及 host.yaml 的 `viewer.ui_mode` 寫成引號值、裸值加行尾註解、亂值時，都以 exit 0 結束，且 stream-only dist 的 `*.js` 仍被 render 成測試給的 `SIGNALING_SERVER`；以前 `usd-viewer` 與亂值會 exit 1 |
 
-## test/bats/smoke/devel-test/no_usd_viewer_dist.bats (3)
+## test/bats/smoke/devel-test/no_usd_viewer_dist.bats (4)
 
 owv#155：image 不再 build 或出貨 usd-viewer dist（owv#153 / owv#154 之後 entrypoint 只 serve stream-only）。
 
@@ -164,6 +164,7 @@ owv#155：image 不再 build 或出貨 usd-viewer dist（owv#153 / owv#154 之�
 | `both RUNTIME_SMOKE_CMD copies decode to one stream-only-only serve+curl (#155)` | Dockerfile ARG 預設值（shell 解碼）與 workflow `build_args`（YAML 解碼）兩份 smoke 命令解碼後逐位元相同；每份只 serve `entrypoint.sh` 的 `assets_dir` 推出的 dist、curl 同一個 port、不含 `usd-viewer`。以前兩份都 serve `/app/usd-viewer/dist` 與 `/app/stream-only/dist` |
 | `image ships no usd-viewer dist and keeps the stream-only dist (owv#155)` | Dockerfile 不含 `usd-viewer-build`；devel-test image 沒有 `/app/usd-viewer`，`entrypoint.sh` serve 的 stream-only dist 仍有 `index.html` |
 | `test tree has no path reference to the removed app outside the absence assertion (owv#188)` | 掃描 devel-test image 帶的測試樹（`/smoke_test`、`/tierb`、`/e2e-producer`、`/ci`），任何以 `/` 開頭的已移除 app 拼法都不得出現；唯一允許的命中檔是本檔的不存在斷言。這是文字層的次要守衛，fixture 目錄集合由 `runtime_boot_smoke.bats` 把關 |
+| `test tree has no e2e mode env var plumbing (owv#194)` | 掃描 devel-test image 的測試樹與 `/e2e-scan`（Dockerfile COPY 進來的 `config-dial.spec.ts`、`run-in-image.sh`、`run-tier-b.sh`），整字 `OWV_MODE` 不得出現；grep 必須回 1（回 2 代表 `/e2e-scan` 不存在、守衛空轉）。pattern 以字串拼接避免命中自己。文字層的次要守衛 |
 
 ## test/bats/smoke/devel-test/no_upstream_submodule.bats (2)
 
