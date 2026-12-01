@@ -29,12 +29,15 @@ _logical_lines() {
 # Reads a Dockerfile path in $1.
 _forbidden_copy_sources() {
   _logical_lines "$1" | awk '
-    $1 == "COPY" {
+    toupper($1) == "COPY" || toupper($1) == "ADD" {
       if ($0 ~ /--from=/) next
       n = 0
       for (i = 2; i <= NF; i++) if ($i !~ /^--/) a[++n] = $i
-      for (i = 1; i < n; i++)
-        if (a[i] == "src" || a[i] ~ /^src\// || a[i] ~ /^overlay\//) print a[i]
+      for (i = 1; i < n; i++) {
+        source = a[i]
+        sub(/^(\.\/)+/, "", source)
+        if (source == "src" || source ~ /^src\// || source ~ /^overlay\//) print a[i]
+      }
     }'
 }
 
@@ -57,6 +60,15 @@ _unpinned_npm_install() {
   [ -z "$(_forbidden_copy_sources "${WORK_DIR}/good.Dockerfile")" ]
   [ "$(_unpinned_npm_install "${WORK_DIR}/bad.Dockerfile" | wc -l)" -eq 1 ]
   [ -z "$(_unpinned_npm_install "${WORK_DIR}/good.Dockerfile")" ]
+
+  # owv#191: ADD and a leading `./` are equivalent spellings; one match each
+  # (hand-counted literals, one per fixture line).
+  printf '%s\n' 'ADD src/a /app/' > "${WORK_DIR}/add_src.Dockerfile"
+  printf '%s\n' 'ADD overlay/a /app/' > "${WORK_DIR}/add_overlay.Dockerfile"
+  printf '%s\n' 'COPY ./src/a /app/' > "${WORK_DIR}/dot_src.Dockerfile"
+  [ "$(_forbidden_copy_sources "${WORK_DIR}/add_src.Dockerfile" | wc -l)" -eq 1 ]
+  [ "$(_forbidden_copy_sources "${WORK_DIR}/add_overlay.Dockerfile" | wc -l)" -eq 1 ]
+  [ "$(_forbidden_copy_sources "${WORK_DIR}/dot_src.Dockerfile" | wc -l)" -eq 1 ]
 
   run _forbidden_copy_sources "${DOCKERFILE}"
   [ -z "${output}" ] || { echo "forbidden COPY sources: ${output}" >&2; false; }
