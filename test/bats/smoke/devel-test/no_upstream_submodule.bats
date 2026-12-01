@@ -89,6 +89,18 @@ _unpinned_npm_install() {
   [ "$(_forbidden_copy_sources "${WORK_DIR}/add_overlay.Dockerfile" | wc -l)" -eq 1 ]
   [ "$(_forbidden_copy_sources "${WORK_DIR}/dot_src.Dockerfile" | wc -l)" -eq 1 ]
 
+  # owv#191: instruction keywords are case-insensitive in Docker; lowercase
+  # `copy`/`add` and a lowercase `from ... as ctx-listing` must behave the same.
+  printf '%s\n' 'copy ./src/a /app/' > "${WORK_DIR}/lower_copy.Dockerfile"
+  printf '%s\n' 'add overlay/a /app/' > "${WORK_DIR}/lower_add.Dockerfile"
+  printf '%s\n' 'from busybox as ctx-listing' 'copy . /ctx' \
+    > "${WORK_DIR}/lower_stage.Dockerfile"
+  printf '%s\n' 'from x as b' 'copy . /z' > "${WORK_DIR}/lower_normal.Dockerfile"
+  [ "$(_forbidden_copy_sources "${WORK_DIR}/lower_copy.Dockerfile" | wc -l)" -eq 1 ]
+  [ "$(_forbidden_copy_sources "${WORK_DIR}/lower_add.Dockerfile" | wc -l)" -eq 1 ]
+  [ -z "$(_forbidden_copy_sources "${WORK_DIR}/lower_stage.Dockerfile")" ]
+  [ "$(_forbidden_copy_sources "${WORK_DIR}/lower_normal.Dockerfile" | wc -l)" -eq 1 ]
+
   # owv#191: JSON-array form is an equivalent spelling; legal array form passes.
   printf '%s\n' 'COPY ["src/", "/app/"]' > "${WORK_DIR}/json_src.Dockerfile"
   printf '%s\n' 'COPY ["package.json", "/app/"]' > "${WORK_DIR}/json_ok.Dockerfile"
