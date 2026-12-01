@@ -16,6 +16,7 @@
 - build：移除 `src` submodule（NVIDIA `web-viewer-sample` 1.5.2）、`.gitmodules`、`overlay/stream.config.json` 與 Dockerfile devel 階段的 upstream 安裝（`COPY src/`、無 lockfile 的 `npm install`）（owv#156，Refs #37）。Dockerfile 現在只剩 `npm ci` 與鎖定版本的 `npm install -g`，新增 `no_upstream_submodule.bats` 釘住（Dockerfile 文字，以及由新的 `ctx-listing` stage 列出的 build context 頂層不得有 `src` / `overlay` / `.gitmodules`）。`package.json` description 與相關註解、ADR 0001 一併對齊。
 
 ### Changed
+- test：移除 owv#155 之後 `runtime_boot_smoke.bats` 殘留的 usd-viewer stub 目錄與過時註解，改用中性的 decoy app 當「錯的頁面」；新增檢查假容器 app 目錄集合的案例（owv#188，Refs #188；同層 #199、#200）。
 - build：移除 `usd-viewer-build` 階段與 runtime / devel 的 usd-viewer dist COPY，image 不再含 `/app/usd-viewer`（owv#155，Refs #37）。Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 `main.yaml` 的 `build_args` 都只 serve `/app/stream-only/dist`，與 entrypoint 一致。新增 `no_usd_viewer_dist.bats` 鎖住兩份命令解碼後相同且不含 `usd-viewer`。
 - CI：`runtime_boot_smoke.sh` 不再把 `VIEWER_UI_MODE` 覆寫成已被 entrypoint 拒絕的 `usd-viewer`（owv#153）。`ui_mode` 只剩 `stream-only`，沒有可覆寫的另一個合法值，所以保持出貨值、不參與「覆寫值等於 image 預設值」的比對；served-page 檢查只認 `stream-only`，以 usd-viewer 的 dist 當錯誤頁面的對照。
 - CI：Tier B 的 `runs-on` 宣告實測 VRAM label `vram-gb-2`（峰值 1593 MiB，run 46357920047，RTX 2000 Ada 16 GB），讓 Tier B 可與其他 GPU job 共用同一張卡（owv#174）。`check_release_gates.py` 仍只要求 `self-hosted` 與 `gpu`，不需改動；`release_gate_workflow.bats` 新增用 YAML parser 驗證 label 與容量的測試，並把 13 個 `_mutate` 的 sed 錨點改成共用變數。scale set 必須註冊 `vram-gb-2`，否則 Tier B 會一直排隊。
