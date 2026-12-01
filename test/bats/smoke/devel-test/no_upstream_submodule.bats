@@ -29,6 +29,11 @@ _logical_lines() {
 # Reads a Dockerfile path in $1.
 _forbidden_copy_sources() {
   _logical_lines "$1" | awk '
+    toupper($1) == "FROM" {
+      stage = ""
+      for (i = 2; i < NF; i++) if (toupper($i) == "AS") stage = $(i + 1)
+      next
+    }
     toupper($1) == "COPY" || toupper($1) == "ADD" {
       if ($0 ~ /--from=/) next
       # owv#191: JSON-array form; POSIX class so mawk works too.
@@ -41,6 +46,10 @@ _forbidden_copy_sources() {
         source = a[i]
         sub(/^(\.\/)+/, "", source)
         if (source == "src" || source ~ /^src\// || source ~ /^overlay\//) print a[i]
+        # owv#191: whole-context sources contain src/ and overlay/; only the
+        # non-shipping ctx-listing stage may copy them.
+        else if ((source == "" || source == "." || source == "*") \
+                 && stage != "ctx-listing") print a[i]
       }
     }'
 }
@@ -79,6 +88,19 @@ _unpinned_npm_install() {
   printf '%s\n' 'COPY ["package.json", "/app/"]' > "${WORK_DIR}/json_ok.Dockerfile"
   [ "$(_forbidden_copy_sources "${WORK_DIR}/json_src.Dockerfile" | wc -l)" -eq 1 ]
   [ -z "$(_forbidden_copy_sources "${WORK_DIR}/json_ok.Dockerfile")" ]
+
+  # owv#191: whole-context `COPY . /app` contains src/ and overlay/; the only
+  # exemption is the documented non-shipping `ctx-listing` stage, keyed by
+  # stage name. `--from=` copies are never flagged.
+  printf '%s\n' 'COPY . /app' > "${WORK_DIR}/ctx_all.Dockerfile"
+  printf '%s\n' 'FROM x AS b' 'COPY --from=b . /x' > "${WORK_DIR}/ctx_from.Dockerfile"
+  printf '%s\n' 'FROM busybox AS ctx-listing' 'COPY . /ctx' \
+    > "${WORK_DIR}/ctx_listing.Dockerfile"
+  printf '%s\n' 'FROM x AS b' 'COPY . /z' > "${WORK_DIR}/ctx_normal.Dockerfile"
+  [ "$(_forbidden_copy_sources "${WORK_DIR}/ctx_all.Dockerfile" | wc -l)" -eq 1 ]
+  [ -z "$(_forbidden_copy_sources "${WORK_DIR}/ctx_from.Dockerfile")" ]
+  [ -z "$(_forbidden_copy_sources "${WORK_DIR}/ctx_listing.Dockerfile")" ]
+  [ "$(_forbidden_copy_sources "${WORK_DIR}/ctx_normal.Dockerfile" | wc -l)" -eq 1 ]
 
   run _forbidden_copy_sources "${DOCKERFILE}"
   [ -z "${output}" ] || { echo "forbidden COPY sources: ${output}" >&2; false; }
