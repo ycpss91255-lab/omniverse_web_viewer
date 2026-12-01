@@ -840,6 +840,15 @@ _network_args() {
     *" SIGNALING_PORT=49399 "*) ;;
     *) printf 'signaling port shifted: %s\n' "${viewer}" >&2; return 1 ;;
   esac
+
+  # owv#171: the ports above are the driver's fixed defaults whatever the
+  # network mode is, so they cannot show the isolation. The viewer must be in
+  # the producer's private namespace; --network=host would also keep them.
+  run _network_args "${viewer}"
+  case "${output}" in
+    "container:${STUB_PRODUCER}") ;;
+    *) printf 'viewer is not in the producer namespace: %s\n' "${output}" >&2; return 1 ;;
+  esac
 }
 
 # why: owv#167 -- the private namespace is the producer's own, so the driver
