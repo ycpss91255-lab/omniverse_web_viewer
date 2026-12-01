@@ -54,10 +54,13 @@ _forbidden_copy_sources() {
     }'
 }
 
-# Print every `npm install` command that is NOT `-g|--global <name>@<x.y.z>`.
+# Print every `npm install|i|add` command that is NOT `-g|--global <name>@<x.y.z>`.
 _unpinned_npm_install() {
-  _logical_lines "$1" | grep -oE 'npm install[^&;|]*' \
-    | grep -vE '^npm install +(-g|--global) +[^ ]+@[0-9]+\.[0-9]+\.[0-9]+ *$' || true
+  # owv#191: collapse blank runs and trail a space so `npm i` at end of line
+  # matches while `npm init` does not; `i`/`add` are aliases of `install`.
+  _logical_lines "$1" | tr -s ' \t' '  ' | sed -E 's/$/ /' \
+    | grep -oE 'npm (install|i|add) [^&;|]*' \
+    | grep -vE '^npm (install|i|add) +(-g|--global) +[^ ]+@[0-9]+\.[0-9]+\.[0-9]+ *$' || true
 }
 
 @test "Dockerfile has no COPY from src/ or overlay/ and no unpinned npm install" {
@@ -101,6 +104,18 @@ _unpinned_npm_install() {
   [ -z "$(_forbidden_copy_sources "${WORK_DIR}/ctx_from.Dockerfile")" ]
   [ -z "$(_forbidden_copy_sources "${WORK_DIR}/ctx_listing.Dockerfile")" ]
   [ "$(_forbidden_copy_sources "${WORK_DIR}/ctx_normal.Dockerfile" | wc -l)" -eq 1 ]
+
+  # owv#191: npm verb aliases (`i`, `add`) and blank runs are equivalent
+  # spellings of an unpinned install; one match per line (hand-counted).
+  printf '%s\n' 'RUN npm i' > "${WORK_DIR}/npm_i.Dockerfile"
+  printf '%s\n' 'RUN npm  install' > "${WORK_DIR}/npm_sp.Dockerfile"
+  printf '%s\n' 'RUN npm add x' > "${WORK_DIR}/npm_add.Dockerfile"
+  printf '%s\n' 'RUN npm ci' 'RUN npm install --global foo@1.2.3' \
+    > "${WORK_DIR}/npm_ok.Dockerfile"
+  [ "$(_unpinned_npm_install "${WORK_DIR}/npm_i.Dockerfile" | wc -l)" -eq 1 ]
+  [ "$(_unpinned_npm_install "${WORK_DIR}/npm_sp.Dockerfile" | wc -l)" -eq 1 ]
+  [ "$(_unpinned_npm_install "${WORK_DIR}/npm_add.Dockerfile" | wc -l)" -eq 1 ]
+  [ -z "$(_unpinned_npm_install "${WORK_DIR}/npm_ok.Dockerfile")" ]
 
   run _forbidden_copy_sources "${DOCKERFILE}"
   [ -z "${output}" ] || { echo "forbidden COPY sources: ${output}" >&2; false; }
