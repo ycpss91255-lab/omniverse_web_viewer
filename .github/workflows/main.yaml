@@ -179,7 +179,6 @@ jobs:
       # merge_group payload 沒有 head repo 資訊；merge queue 只有 maintainer 能排入，
       # 視為同 repo 可信來源，build job 才不會被 fork guard 略過（base#1587）。
       merge_group_same_repo: 'true'
-      submodules: recursive
       build_runtime: true
       # Tier-1 browser config-dial e2e (#47): an extra Dockerfile stage
       # (FROM runtime) that boots the stream-only dist in headless Chromium and
@@ -226,8 +225,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          submodules: recursive
 
       # 工作內容就是這一行，check_release_gates.py 把它釘住（GATE_WORK_DRIVERS）：
       # 不能加參數、`env:`、`shell:`、`|| true`。
@@ -461,8 +458,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          submodules: recursive
 
       # `GITHUB_REPOSITORY` is ycpss91255-lab/omniverse_web_viewer, i.e. the
       # ghcr.io/ycpss91255-lab/omniverse_web_viewer the READMEs document; it
@@ -729,8 +724,6 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          submodules: recursive
 
       # base detect_ws_path mis-detects the self-CI _work/<repo>/<repo> layout;
       # pin WS_PATH to the checkout root in the derived cache so the compose
