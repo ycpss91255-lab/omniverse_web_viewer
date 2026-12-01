@@ -106,3 +106,14 @@ PY
   [ ! -e /app/usd-viewer ]
   [ -f "$(_entrypoint_dist)/index.html" ]
 }
+
+# why: owv#188. owv#155 removed the app but left a stub tree and stale
+# comments in sibling specs. Scan the test trees the devel-test image carries
+# for any `/`-prefixed spelling of the removed app (path, comment, variable
+# join). The absence assertion in this file is the only allowed match. The
+# pattern is split so this file does not match itself. This is the secondary
+# text guard; the fixture directory set is guarded by runtime_boot_smoke.bats.
+@test "test tree has no path reference to the removed app outside the absence assertion (owv#188)" {
+  run grep -rlE -e '/+usd''-viewer' /smoke_test /tierb /e2e-producer /ci
+  [ "${output}" = "/smoke_test/no_usd_viewer_dist.bats" ]
+}

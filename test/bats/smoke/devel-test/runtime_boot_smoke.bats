@@ -32,13 +32,13 @@ setup() {
   STUB_ENV_FILE="${TMP}/container.env"
   mkdir -p "${STUB_BIN}" "${STUB_STATE}" "${FAKE_ROOT}/script" \
     "${STUB_APP_ROOT}/app/stream-only/dist" \
-    "${STUB_APP_ROOT}/app/usd-viewer/dist"
+    "${STUB_APP_ROOT}/app/other-app/dist"
 
-  # 容器裡兩個 app 的 index.html。內容不同，才分得出 serve 的是哪一個。
+  # stream-only 的頁面，加一個腳本必須拒絕的 decoy 頁面。內容不同，才分得出 serve 的是哪一個。
   printf '<!doctype html><title>stream-only</title>\n' \
     > "${STUB_APP_ROOT}/app/stream-only/dist/index.html"
-  printf '<!doctype html><title>usd-viewer</title>\n' \
-    > "${STUB_APP_ROOT}/app/usd-viewer/dist/index.html"
+  printf '<!doctype html><title>other-app</title>\n' \
+    > "${STUB_APP_ROOT}/app/other-app/dist/index.html"
 
   cp "${SHIPPED_SETUP_TOML}" "${FAKE_ROOT}/setup.toml"
   _container_env \
@@ -318,7 +318,7 @@ _assert_torn_down() {
 
 # why: SERVE_PORT 回的是另一個 app 的 index.html 要失敗
 @test "runtime-boot: serving the other app's page fails" {
-  _smoke STUB_SERVED_APP=usd-viewer
+  _smoke STUB_SERVED_APP=other-app
   assert_failure 1
   assert_output --partial "not /app/stream-only/dist/index.html"
   _assert_torn_down
@@ -459,4 +459,14 @@ _assert_torn_down() {
   assert_line --regexp '^SIGNALING_SERVER='
   assert_line --regexp '^SIGNALING_PORT='
   assert_line --regexp '^SERVE_PORT='
+}
+
+# why: owv#155 移除 usd-viewer dist、owv#153 讓 entrypoint 不再 serve 它，
+# 假容器裡不該再留它的目錄（owv#188）。用目錄集合斷言，不管殘留的 stub 用
+# 什麼名字或拼法建出來都會失敗；期望值是寫死的兩個名字，不從 setup() 推導。
+@test "runtime-boot: the fixture holds exactly the stream-only and decoy app dirs (owv#188)" {
+  run find "${STUB_APP_ROOT}/app" -mindepth 1 -maxdepth 1 -printf '%f\n'
+  assert_success
+  [ "$(printf '%s\n' "${output}" | sort)" = "$(printf 'other-app\nstream-only\n')" ]
+  [ -f "${STUB_APP_ROOT}/app/stream-only/dist/index.html" ]
 }

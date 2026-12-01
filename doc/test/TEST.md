@@ -155,7 +155,7 @@ owv#154 移除 serve 層 app 選擇器後，殘留的 `VIEWER_UI_MODE` 與 host.
 |------|-------------|
 | `legacy VIEWER_UI_MODE and host.yaml viewer.ui_mode are ignored (owv#154)` | 真的 entrypoint 在 env 帶 `stream-only` / `usd-viewer` / 亂值 / 空值，以及 host.yaml 的 `viewer.ui_mode` 寫成引號值、裸值加行尾註解、亂值時，都以 exit 0 結束，且 stream-only dist 的 `*.js` 仍被 render 成測試給的 `SIGNALING_SERVER`；以前 `usd-viewer` 與亂值會 exit 1 |
 
-## test/bats/smoke/devel-test/no_usd_viewer_dist.bats (2)
+## test/bats/smoke/devel-test/no_usd_viewer_dist.bats (3)
 
 owv#155：image 不再 build 或出貨 usd-viewer dist（owv#153 / owv#154 之後 entrypoint 只 serve stream-only）。
 
@@ -163,6 +163,7 @@ owv#155：image 不再 build 或出貨 usd-viewer dist（owv#153 / owv#154 之�
 |------|-------------|
 | `both RUNTIME_SMOKE_CMD copies decode to one stream-only-only serve+curl (#155)` | Dockerfile ARG 預設值（shell 解碼）與 workflow `build_args`（YAML 解碼）兩份 smoke 命令解碼後逐位元相同；每份只 serve `entrypoint.sh` 的 `assets_dir` 推出的 dist、curl 同一個 port、不含 `usd-viewer`。以前兩份都 serve `/app/usd-viewer/dist` 與 `/app/stream-only/dist` |
 | `image ships no usd-viewer dist and keeps the stream-only dist (owv#155)` | Dockerfile 不含 `usd-viewer-build`；devel-test image 沒有 `/app/usd-viewer`，`entrypoint.sh` serve 的 stream-only dist 仍有 `index.html` |
+| `test tree has no path reference to the removed app outside the absence assertion (owv#188)` | 掃描 devel-test image 帶的測試樹（`/smoke_test`、`/tierb`、`/e2e-producer`、`/ci`），任何以 `/` 開頭的已移除 app 拼法都不得出現；唯一允許的命中檔是本檔的不存在斷言。這是文字層的次要守衛，fixture 目錄集合由 `runtime_boot_smoke.bats` 把關 |
 
 ## test/bats/smoke/devel-test/no_upstream_submodule.bats (2)
 
@@ -670,7 +671,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 - 基底啟動腳本有 exec，serve 的父行程就是 init。
 - 基底啟動腳本的複本只移除縮排兩格的 `exec "${@}"` 中的 `exec`，仍以傳入的參數呼叫 main 並載入原有腳本。探針會失敗並指出中間的 bash 父行程（PPid 與 parent comm）。
 
-## test/bats/smoke/devel-test/runtime_boot_smoke.bats (23)
+## test/bats/smoke/devel-test/runtime_boot_smoke.bats (24)
 
 `script/ci/runtime_boot_smoke.sh` 的判斷（#136，ycpss91255-lab/.github#56 第 3 層「系統測試」，做法對齊 isaac#461）。那支腳本照部署方式啟動 runtime：將出貨的 `setup.toml` 的 `[environment]` 暫時換成非 image 預設值 -> `setup.sh apply` -> `build.sh -t runtime` -> `run.sh -t runtime -d`（compose 的 `runtime` service，帶 `env_file`、`init`、`network_mode`、`restart: unless-stopped`），用這次專屬的 compose project 與 image 名稱，然後要求容器在等待期間每次都是 `running` 且 `RestartCount == 0`、`SERVE_PORT` 回 `/app/stream-only/dist/index.html` 的內容、容器內每個鍵的值等於 `setup.toml` 的 `[environment]`、`SIGTERM` 後在時限內結束，最後一律收掉並還原 `setup.toml` 與 `.env.generated`。真的跑一次在 CI 的 `runtime-boot` job；這裡用假的 `docker` / `curl` 與假的 base wrapper 只測判斷。假的 docker 不讀 `setup.toml`，容器的值與 serve 的頁面由各個 case 另外指定，腳本要自己讀出預期值再比。
 
@@ -699,6 +700,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `a setup.toml with no env_N entries is refused` | 沒有東西可比，不能當成一致 |
 | `an invalid project name is refused` | 不合法的 compose project 名稱不帶去 `down` |
 | `--print-expected-env reads the shipped setup.toml` | 從出貨的 `setup.toml` 讀出 README 寫的四個鍵 |
+| `the fixture holds exactly the stream-only and decoy app dirs (owv#188)` | 假容器的 `app/` 只有 `stream-only` 與 decoy `other-app` 兩個目錄，不留 owv#155 已移除的 usd-viewer stub |
 
 <!-- generated: catalogue sections -->
 
