@@ -3082,11 +3082,29 @@ YAML
   assert_output --partial "[gate-job-runs-only-declared-steps]"
 }
 
-@test "gates: dropping a declared checkout's with: is caught" {
-  _mutate 's|^          submodules: recursive$|          submodules: false|'
+# owv#192: the checkouts no longer carry `with:` (submodules was removed), so
+# the old mutation (rewrite `submodules: recursive`) has nothing to match. The
+# intent stays: a declared checkout whose `with:` differs from the declared
+# signature is caught. Now the declared signature is "no with:", so adding one
+# (here `ref:`, the swapped-tree hole) to runtime-boot's bare checkout must
+# fail the gate.
+@test "gates: adding a with: input to a declared checkout is caught (owv#192)" {
+  _mutate '/^  runtime-boot:$/,/^  [a-z-]*:$/{/^        uses: actions\/checkout@/a\        with:\n          ref: refs/heads/not-the-tagged-commit
+}'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[gate-job-runs-only-declared-steps]"
+}
+
+# owv#192: owv#156 removed the gitlink and .gitmodules, so no checkout (and no
+# build-worker input) has anything to fetch recursively. The shipped workflow
+# must not carry a `submodules:` setting, and the checker must accept it.
+@test "gates: the shipped workflow sets no submodules input (owv#192)" {
+  run grep -n 'submodules:' "${WORKFLOW}"
+  [ -z "${output}" ] || { echo "leftover submodules settings: ${output}" >&2; false; }
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  assert_output --partial "holds the release invariant"
 }
 
 # ==========================================================================

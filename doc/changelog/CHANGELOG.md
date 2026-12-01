@@ -14,6 +14,7 @@
 
 ### Removed
 
+- CI：移除 `main.yaml` 殘留的 `submodules: recursive`（build-worker input 與三個 checkout 的 `with:`）及 `check_release_gates.py` 對應的 ` with:submodules=recursive` 簽章；`release_gate_workflow.bats` 中前提消失的「改 `submodules` 值」案例改為「對 bare checkout 加 `with:`」；`TEST.md` 的 `no_upstream_submodule.bats` 列計數 1 改為 2（owv#192，Refs #37，Follow-up of #156）
 - build：移除 `src` submodule（NVIDIA `web-viewer-sample` 1.5.2）、`.gitmodules`、`overlay/stream.config.json` 與 Dockerfile devel 階段的 upstream 安裝（`COPY src/`、無 lockfile 的 `npm install`）（owv#156，Refs #37）。Dockerfile 現在只剩 `npm ci` 與鎖定版本的 `npm install -g`，新增 `no_upstream_submodule.bats` 釘住（Dockerfile 文字，以及由新的 `ctx-listing` stage 列出的 build context 頂層不得有 `src` / `overlay` / `.gitmodules`）。`package.json` description 與相關註解、ADR 0001 一併對齊。
 
 ### Changed
