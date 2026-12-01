@@ -707,23 +707,23 @@ _producer_argv() {
   # Both the producer and the viewer must have been started.
   [ "$(wc -l <"${ARGV_LOG}")" -ge 2 ]
 
-  local line arg
+  run _assert_argv_log_clean "${ARGV_LOG}"
+  [ "${status}" -eq 0 ]
+}
+
+# _assert_argv_log_clean LOG -- apply _forbidden_run_args to every logged
+# `docker run` line; print each offence with its line and return 1 when any
+# line is not clean. owv#168.
+_assert_argv_log_clean() {
+  local line offences rc=0
   while IFS= read -r line; do
-    for arg in ${line}; do
-      case "${arg}" in
-        --network=host | --net=host | -p | --publish | --publish=* | -P | --publish-all)
-          printf 'forbidden arg "%s" in: %s\n' "${arg}" "${line}" >&2
-          return 1
-          ;;
-      esac
-    done
-    case "${line}" in
-      *"--network host"* | *"--net host"*)
-        printf 'host network in: %s\n' "${line}" >&2
-        return 1
-        ;;
-    esac
-  done <"${ARGV_LOG}"
+    offences="$(_forbidden_run_args "${line}")"
+    if [[ -n "${offences}" ]]; then
+      printf '%s\n  in: %s\n' "${offences}" "${line}"
+      rc=1
+    fi
+  done <"$1"
+  return "${rc}"
 }
 
 # _network_args LINE -- print the network selection of one `docker run` argv
@@ -881,6 +881,22 @@ _cluster_forbidden() {
     [ "${status}" -eq 0 ]
     [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
   done
+}
+
+# why: owv#168 -- the spelling-independent rules only protect the driver if the
+# scan of the stub's argv log actually applies them to every logged line. Rows
+# are hand-written logs: one with an attached `-p8080:80` on its second line
+# (the spelling the old whole-token check let through) must fail and name the
+# offending line; a log of ordinary value-carrying flags must pass
+@test "tier_b: scanning an argv log fails on a line that publishes a port" {
+  printf '%s\n' "run --rm --name a img" "run -d -p8080:80 img" >"${ARGV_LOG}"
+  run _assert_argv_log_clean "${ARGV_LOG}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"-p8080:80"* ]]
+
+  printf '%s\n' "run --rm --name a img" "run -e PORT=8080 --network container:a img" >"${ARGV_LOG}"
+  run _assert_argv_log_clean "${ARGV_LOG}"
+  [ "${status}" -eq 0 ]
 }
 
 # why: owv#167 -- the wiring that makes the isolation usable. The producer
