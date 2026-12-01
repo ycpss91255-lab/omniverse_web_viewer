@@ -2786,8 +2786,7 @@ def check_picture_leaves_evidence(wf):
 # which is the supply-chain half of the same hole.
 GATE_JOB_ALLOWED_STEPS = {
     "tier-b-visual-e2e": (
-        "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803"
-        " with:submodules=recursive",
+        "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
         "uses:actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
         " with:if-no-files-found=warn,name=tier-b-visual-e2e-evidence,"
         "path=.tier-b-artifacts",
@@ -2809,8 +2808,7 @@ GATE_JOB_ALLOWED_STEPS = {
         "run:bash script/ci/require_attestation.sh",
     ),
     RUNTIME_BOOT: (
-        "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803"
-        " with:submodules=recursive",
+        "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
         "run:bash script/ci/runtime_boot_smoke.sh",
     ),
 }
