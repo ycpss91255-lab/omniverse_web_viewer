@@ -127,23 +127,18 @@ Benefits (why dedicated builders beat devel-as-builder):
 
 Costs (accepted):
 
-- `devel` and `stream-only-build` each run an install (NOT each run a build).
-  Which install differs, and the difference is deliberate: `stream-only-build`
-  (and the `example` stage) run `npm ci` from the committed workspace lockfile,
-  because the bundle they emit is what ships; `usd-viewer-build` and `devel`
-  used to run `npm install`, because that tree was the upstream
-  `web-viewer-sample` submodule, which ships no lockfile and which D2 says is
-  built UNMODIFIED. (owv#156, 2026-11-30: the `src` submodule, `.gitmodules`,
-  `overlay/` and devel's upstream install are gone; only `npm ci` remains.)
-  This duplicate install is the unavoidable price of keeping a separate
-  interactive dev image AND dedicated builders; it buys all the benefits above.
+- `stream-only-build` and `example` run `npm ci` from the committed workspace
+  lockfile. `devel` no longer runs an npm install. Historically,
+  `usd-viewer-build` and `devel` ran `npm install` for the upstream
+  `web-viewer-sample` submodule, which had no lockfile and was built unmodified
+  under D2. Those installs were removed in owv#155 and owv#156, respectively.
 
 ## Alternatives considered
 
 - **Linear `devel` as the builder** (`runtime COPY --from=devel`). Rejected:
-  puts the fat dev image on the production build path, serializes the two app
-  builds, couples artifact cache to dev churn, and forces both build procedures
-  into one stage.
+  puts the fat dev image on the production build path and couples artifact
+  cache to dev churn. Before the `usd-viewer` removal, it would also have
+  serialized the two app builds and forced both build procedures into one stage.
 - **Build inside `runtime`** (no separate builders). Rejected: bloats the
   shippable image with npm + source + `node_modules`, the exact anti-pattern
   S5 removed.
