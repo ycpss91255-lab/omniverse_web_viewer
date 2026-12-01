@@ -757,8 +757,25 @@ _forbidden_run_args() {
       --network=host | --net=host) printf 'network host: %s\n' "${arg}" ;;
       -p | --publish | --publish=* | -p?*) printf 'publish: %s\n' "${arg}" ;;
       -P | --publish-all) printf 'publish-all: %s\n' "${arg}" ;;
+      -[A-Za-z][A-Za-z]*) _cluster_forbidden "${arg}" ;;
     esac
     prev="${arg}"
+  done
+}
+
+# _cluster_forbidden ARG -- clustered short flags (`-dp`, `-itp8080:80`): walk
+# the letters left to right; a letter that takes a value (-a -c -e -h -l -m -u
+# -v -w) ends the cluster because the rest is that value, `p` publishes and `P`
+# publishes all.
+_cluster_forbidden() {
+  local arg="$1" i ch
+  for ((i = 1; i < ${#arg}; i++)); do
+    ch="${arg:i:1}"
+    case "${ch}" in
+      p) printf 'publish: %s\n' "${arg}"; return 0 ;;
+      P) printf 'publish-all: %s\n' "${arg}"; return 0 ;;
+      a | c | e | h | l | m | u | v | w) return 0 ;;
+    esac
   done
 }
 
@@ -835,6 +852,31 @@ _forbidden_run_args() {
     "run --network=bridge img" \
     "run --net container:x img" \
     "run --net=none img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
+  done
+}
+
+# why: owv#168 -- docker accepts clustered short flags (`-dp 8080:80`,
+# `-itp8080:80`): boolean letters, then `p`, which publishes. A whole-token
+# check never sees the `p`. Accept rows keep the cluster rule from over-reaching:
+# `-it` has no `p`, and in `-dv /a:/b` / `-dvp:/x` the `v` takes a value, so the
+# `p` after it is part of that value, not a publish flag
+@test "tier_b: the argv check rejects publish inside a clustered short flag" {
+  local line
+  for line in \
+    "run -dp 8080:80 img" \
+    "run -itp8080:80 img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -n "${output}" ] || { printf 'not rejected: %s\n' "${line}" >&2; return 1; }
+  done
+
+  for line in \
+    "run -it img" \
+    "run -dv /a:/b img" \
+    "run -dvp:/x img"; do
     run _forbidden_run_args "${line}"
     [ "${status}" -eq 0 ]
     [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
