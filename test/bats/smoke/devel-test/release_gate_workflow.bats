@@ -3243,6 +3243,8 @@ ALLOWED = {1, 2, 4, 8, 16, 32}
 with open(sys.argv[1]) as f:
     wf = yaml.safe_load(f)
 runs_on = wf["jobs"]["tier-b-visual-e2e"]["runs-on"]
+if isinstance(runs_on, dict):
+    runs_on = runs_on.get("labels")
 if isinstance(runs_on, str) and "${{" in runs_on:
     sys.exit("runs-on is an expression (%r); cannot resolve vram-gb-N statically, write a literal label list" % runs_on)
 if isinstance(runs_on, str):
@@ -3288,4 +3290,14 @@ PY
   assert_output --partial "expression"
   assert_output --partial "cannot resolve"
   refute_output --partial "Traceback"
+}
+
+# why: owv#182 -- GitHub 允許 runs-on 寫成 mapping（labels: [...]）。合法的
+# mapping 寫法要被接受，不能把 mapping 的 key（labels）當成 label 而誤判失敗。
+@test "gates: tier-b VRAM check accepts a mapping runs-on whose labels carry vram-gb-2" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on:\n      labels: [self-hosted, gpu, vram-gb-2]|"
+  run grep -c '^      labels: \[self-hosted, gpu, vram-gb-2\]$' "${MUTATED}"
+  assert_output "1"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_success
 }
