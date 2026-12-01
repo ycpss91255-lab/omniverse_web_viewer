@@ -11,6 +11,10 @@
 - CI：Tier B 量測並回報 VRAM 峰值（owv#175）。新增 `script/ci/tier_b_vram.sh`，把 `nvidia-smi --query-gpu=memory.used` 的取樣換算成「最高取樣減去 producer 啟動前的 baseline」（MiB），輸出一行含 baseline、最大值、GPU 型號與總容量的報告，並附加到 `$GITHUB_STEP_SUMMARY`，讓兩台 self-hosted runner 能做容量規劃。`tier_b_visual_e2e.sh` 在啟動 producer 前取 baseline 並開始取樣，teardown 之後補最後一筆、結束取樣並輸出報告；量測失敗只警告，不改變 Tier B 的結束狀態。
 - CI：PR / merge queue 接上 base subtree 的 `check_commit_attribution.sh`，範圍內任一 commit 帶 AI 署名即失敗（owv#162）。`main.yaml` 新增 `commit-attribution` job（`fetch-depth: 0`，EVENT_NAME / BASE_SHA / HEAD_SHA 與 `changes` 相同）並列入 `gate.needs`，失敗會讓 `gate` 失敗。devel-test stage 取得該腳本（複製到 `/base-ci/`），並新增 `ci_commit_attribution.bats`：用真實暫存 git repo 驗證無 AI 署名的範圍（含人工簽署 trailer）會通過、push 事件會通過並輸出通知，以及範圍內即使只有中間的 commit 帶 AI 署名也會失敗並指名該 sha，並確認 `main.yaml` 確實接線。
 
+### Removed
+
+- build：移除 `src` submodule（NVIDIA `web-viewer-sample` 1.5.2）、`.gitmodules`、`overlay/stream.config.json` 與 Dockerfile devel 階段的 upstream 安裝（`COPY src/`、無 lockfile 的 `npm install`）（owv#156，Refs #37）。Dockerfile 現在只剩 `npm ci` 與鎖定版本的 `npm install -g`，新增 `no_upstream_submodule.bats` 釘住（Dockerfile 文字，以及由新的 `ctx-listing` stage 列出的 build context 頂層不得有 `src` / `overlay` / `.gitmodules`）。`package.json` description 與相關註解、ADR 0001 一併對齊。
+
 ### Changed
 - build：移除 `usd-viewer-build` 階段、runtime / devel 的 usd-viewer dist COPY，`RUNTIME_SMOKE_CMD`（Dockerfile 與 workflow）改為只 serve stream-only dist（owv#155）。image 不再含 `/app/usd-viewer`。
 - runtime-test 的 serve smoke 只驗 `/app/stream-only/dist`（owv#155，Refs #37）：Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 `main.yaml` 的 `build_args` 不再 serve `/app/usd-viewer/dist`，與 entrypoint 實際 serve 的 dist 一致。新增 `no_usd_viewer_dist.bats` 鎖住兩份命令解碼後相同且不含 `usd-viewer`。

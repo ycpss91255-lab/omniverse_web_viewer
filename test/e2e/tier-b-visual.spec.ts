@@ -29,11 +29,11 @@
 // comment above the test for what happened when they were five.
 //
 // SCOPE: `stream-only` ONLY, deliberately. Issue #48's acceptance criteria ask
-// for both viewer modes, which is wrong against an Isaac-family producer: #18
-// established that the `usd-viewer` app (the upstream web-viewer-sample, built
-// UNMODIFIED per D2) only works with the kit-app-template USD Viewer and blanks
-// against Isaac Sim / other Kit apps BY DESIGN. Asserting a picture there would
-// fail forever, so `usd-viewer` keeps its existing config-dial level of cover.
+// for both viewer modes; the second mode (`usd-viewer`, the upstream
+// web-viewer-sample) only worked with the kit-app-template USD Viewer and blanked
+// against Isaac Sim / other Kit apps BY DESIGN (#18). It no longer exists
+// (removed in owv#153..#156, upstream archived, see #37), so `stream-only` is
+// the only app and the only one this spec covers.
 //
 // WHERE IT RUNS: never per-PR and never on a hosted runner. `run-tier-b.sh`
 // drives it inside the `e2e-test` image against a producer container on a GPU

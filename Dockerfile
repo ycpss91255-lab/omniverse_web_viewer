@@ -146,7 +146,7 @@ RUN npm ci && \
 #     stages use -- runtime-test's RUNTIME_SMOKE_CMD and test/e2e/run-in-image.sh
 #     -- and removing it while `node` (which has global fetch) remains would buy
 #     no real containment, only a rewrite of that contract.
-# Also: NO src/ submodule, NO app node_modules, NO source tree.
+# Also: NO app node_modules, NO source tree.
 #
 # Removed HERE rather than never-installed because devel-base must have curl to
 # fetch nodesource, and stream-only-build and devel need the toolchain.
@@ -245,15 +245,6 @@ RUN cat "${CONFIG_DIR}"/shell/bashrc >> "${HOME}/.bashrc" && \
     cp -n "${CONFIG_DIR}"/shell/bashrc.d/*.sh "${HOME}/.bashrc.d/" 2>/dev/null || true && \
     chown -R "${USER}":"${GROUP}" "${HOME}/.bashrc.d" && \
     sudo rm -rf "${CONFIG_DIR}"
-
-# Full workspace + upstream submodule for in-place dev builds.
-COPY --chown="${USER}":"${GROUP}" src/package.json src/.npmrc /app/
-WORKDIR /app
-# The upstream submodule has no lockfile, so use `npm install`.
-RUN npm install
-
-COPY --chown="${USER}":"${GROUP}" src/ /app/
-COPY --chown="${USER}":"${GROUP}" overlay/stream.config.json /app/stream.config.json
 
 # The entrypoint serves the same dist in devel and runtime.
 COPY --from=stream-only-build --chown="${USER}":"${GROUP}" /app/stream-only/dist /app/stream-only/dist
@@ -378,6 +369,14 @@ ENV EXAMPLE_PORT="8080"
 ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${EXAMPLE_PORT}"]
 
+############################## ctx-listing ##############################
+# owv#156: records the TOP-LEVEL entries of the build context so devel-test can
+# assert file-level facts (no `src` gitlink checkout, no `overlay/`, no
+# `.gitmodules`) that bats cannot otherwise see. Nothing from this stage ships.
+FROM busybox:1.36.1 AS ctx-listing
+COPY . /ctx
+RUN ls -A /ctx > /ctx-top-level.txt
+
 ############################## devel-test ##############################
 # Resolves to test-tools:local (local build.sh) or ghcr.io/.../test-tools:vX.Y.Z (CI).
 # hadolint ignore=DL3006
@@ -457,6 +456,7 @@ COPY --from=kcov-builder /usr/local/bin/kcov /usr/local/bin/kcov
 
 COPY .hadolint.yaml /lint/.hadolint.yaml
 COPY Dockerfile /lint/Dockerfile
+COPY --from=ctx-listing /ctx-top-level.txt /lint/ctx-top-level.txt
 # script/*.sh = repo entrypoint.sh + the wrapper symlinks (BuildKit
 # dereferences them; the targets live inside the build context).
 COPY script/*.sh /lint/
