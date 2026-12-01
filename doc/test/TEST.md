@@ -501,7 +501,7 @@ PR / merge queue 的 commit 署名檢查（#162）。直接執行 base subtree �
 | `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
 | `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
 
-## test/bats/smoke/devel-test/release_gate_workflow.bats (211)
+## test/bats/smoke/devel-test/release_gate_workflow.bats (212)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
 
@@ -671,6 +671,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `an undeclared step in runtime-boot is caught` | `[gate-job-runs-only-declared-steps]` -- 在 driver 之前多一步就能改掉 driver |
 | `gates: tier-b-visual-e2e runs-on declares a vram-gb-N label covering the measured 1593 MiB peak` | owv#174 -- 用 YAML parser 載入 workflow，`jobs.tier-b-visual-e2e.runs-on` 必須恰有一個 `vram-gb-N`，N 屬於 {1,2,4,8,16,32}，且 N*1024 MiB 不小於實測峰值 1593 MiB（run 46357920047，字面值，不從 workflow 算）。拿掉 label、`vram-gb-1`、`vram-gb-all`、`vram-gb-3` 都會失敗 |
 | `gates: tier-b VRAM check rejects a string runs-on with a readable message` | owv#182 -- 把 `runs-on` 改成單一字串 `ubuntu-latest` 的 workflow 變體，VRAM 檢查必須失敗，訊息要明說 `runs-on is a string`，且不得出現 Python Traceback |
+| `gates: tier-b VRAM check rejects an expression runs-on with a readable message` | owv#182 -- 把 `runs-on` 改成 expression `${{ matrix.runner }}` 的 workflow 變體（先斷言變體真的含該字串，確認 mutation 不是 no-op），VRAM 檢查必須失敗，訊息要明說 `expression` 與 `cannot resolve`，且不得出現 Python Traceback |
 
 `script/ci/check_release_gates.sh` and `script/ci/check_release_gates.py` are the checker, not counted specs.
 
