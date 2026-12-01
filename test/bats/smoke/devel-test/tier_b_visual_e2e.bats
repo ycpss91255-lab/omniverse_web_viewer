@@ -707,23 +707,23 @@ _producer_argv() {
   # Both the producer and the viewer must have been started.
   [ "$(wc -l <"${ARGV_LOG}")" -ge 2 ]
 
-  local line arg
+  run _assert_argv_log_clean "${ARGV_LOG}"
+  [ "${status}" -eq 0 ]
+}
+
+# _assert_argv_log_clean LOG -- apply _forbidden_run_args to every logged
+# `docker run` line; print each offence with its line and return 1 when any
+# line is not clean. owv#168.
+_assert_argv_log_clean() {
+  local line offences rc=0
   while IFS= read -r line; do
-    for arg in ${line}; do
-      case "${arg}" in
-        --network=host | --net=host | -p | --publish | --publish=* | -P | --publish-all)
-          printf 'forbidden arg "%s" in: %s\n' "${arg}" "${line}" >&2
-          return 1
-          ;;
-      esac
-    done
-    case "${line}" in
-      *"--network host"* | *"--net host"*)
-        printf 'host network in: %s\n' "${line}" >&2
-        return 1
-        ;;
-    esac
-  done <"${ARGV_LOG}"
+    offences="$(_forbidden_run_args "${line}")"
+    if [[ -n "${offences}" ]]; then
+      printf '%s\n  in: %s\n' "${offences}" "${line}"
+      rc=1
+    fi
+  done <"$1"
+  return "${rc}"
 }
 
 # _network_args LINE -- print the network selection of one `docker run` argv
@@ -741,6 +741,189 @@ _network_args() {
     esac
     prev="${arg}"
   done
+}
+
+# _forbidden_run_args LINE -- token walk over one `docker run` argv line; print
+# one offence per line, nothing when the line is clean. owv#168: decides per
+# token (and the previous token), so it does not depend on how the flag is
+# spelled: `-p 8080:80`, attached `-p8080:80`, `--publish`, `--publish=...`.
+_forbidden_run_args() {
+  local prev="" arg
+  for arg in $1; do
+    case "${prev}:${arg}" in
+      --network:host | --net:host) printf 'network host: %s %s\n' "${prev}" "${arg}" ;;
+    esac
+    case "${arg}" in
+      --network=host | --net=host) printf 'network host: %s\n' "${arg}" ;;
+      -p | --publish | --publish=* | -p?*) printf 'publish: %s\n' "${arg}" ;;
+      -P | --publish-all) printf 'publish-all: %s\n' "${arg}" ;;
+      -[A-Za-z][A-Za-z]*) _cluster_forbidden "${arg}" ;;
+    esac
+    prev="${arg}"
+  done
+}
+
+# _cluster_forbidden ARG -- clustered short flags (`-dp`, `-itp8080:80`): walk
+# the letters left to right; a letter that takes a value (-a -c -e -h -l -m -u
+# -v -w) ends the cluster because the rest is that value, `p` publishes and `P`
+# publishes all.
+_cluster_forbidden() {
+  local arg="$1" i ch
+  for ((i = 1; i < ${#arg}; i++)); do
+    ch="${arg:i:1}"
+    case "${ch}" in
+      p) printf 'publish: %s\n' "${arg}"; return 0 ;;
+      P) printf 'publish-all: %s\n' "${arg}"; return 0 ;;
+      a | c | e | h | l | m | u | v | w) return 0 ;;
+    esac
+  done
+}
+
+# why: owv#168 -- the argv guard above must not depend on how a human spells a
+# flag. `docker run --help` documents `-p, --publish`; the short form accepts a
+# detached value (`-p 8080:80`) and an attached one (`-p8080:80`). Each row is
+# a literal argv line as the stub logs it (`"$*"`), written by hand, not built
+# from the helper's own rules. Reject rows must print an offence; accept rows
+# must print nothing (a flag that merely carries a port-looking value is legal)
+@test "tier_b: the argv check rejects every spelling of host network and publish" {
+  local line
+  for line in \
+    "run -p8080:80 img" \
+    "run -p 8080:80 img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -n "${output}" ] || { printf 'not rejected: %s\n' "${line}" >&2; return 1; }
+  done
+
+  for line in \
+    "run -e PORT=8080 img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
+  done
+}
+
+# why: owv#168 -- `-P` / `--publish-all` publishes every EXPOSEd port to a
+# random host port, the same leak as `-p`. `docker run --help` documents
+# `-P, --publish-all`. Reject rows are literal argv lines; accept rows carry a
+# value that merely looks like the flag (`MODE=P`) or an `--expose`, which only
+# declares a port and publishes nothing, so a bare substring match on `P` or
+# `publish` would wrongly reject them
+@test "tier_b: the argv check rejects publish-all in both spellings" {
+  local line
+  for line in \
+    "run -P img" \
+    "run --publish-all img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -n "${output}" ] || { printf 'not rejected: %s\n' "${line}" >&2; return 1; }
+  done
+
+  for line in \
+    "run -e MODE=P img" \
+    "run --expose 8080 img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
+  done
+}
+
+# why: owv#168 -- `--network` has the alias `--net` (`docker run --help`), and
+# each accepts a detached value (`--network host`) or an `=`-joined one
+# (`--network=host`). All four spellings put the container on the host network
+# and must be rejected. Accept rows join another container's namespace or pick
+# a private/none network: only the value `host` is forbidden, so matching any
+# `--network` flag (or relying on which spelling comes last) would wrongly
+# reject them
+@test "tier_b: the argv check rejects the host network in every spelling" {
+  local line
+  for line in \
+    "run --network=host img" \
+    "run --network host img" \
+    "run --net=host img" \
+    "run --net host img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -n "${output}" ] || { printf 'not rejected: %s\n' "${line}" >&2; return 1; }
+  done
+
+  for line in \
+    "run --network container:owv-tierb-x-producer img" \
+    "run --network=bridge img" \
+    "run --net container:x img" \
+    "run --net=none img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
+  done
+}
+
+# why: owv#168 -- docker accepts clustered short flags (`-dp 8080:80`,
+# `-itp8080:80`): boolean letters, then `p`, which publishes. A whole-token
+# check never sees the `p`. Accept rows keep the cluster rule from over-reaching:
+# `-it` has no `p`, and in `-dv /a:/b` / `-dvp:/x` the `v` takes a value, so the
+# `p` after it is part of that value, not a publish flag
+@test "tier_b: the argv check rejects publish inside a clustered short flag" {
+  local line
+  for line in \
+    "run -dp 8080:80 img" \
+    "run -itp8080:80 img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -n "${output}" ] || { printf 'not rejected: %s\n' "${line}" >&2; return 1; }
+  done
+
+  for line in \
+    "run -it img" \
+    "run -dv /a:/b img" \
+    "run -dvp:/x img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
+  done
+}
+
+# why: owv#168 review round 1 -- `--publish` (detached value) and `--publish=`
+# (joined value) are the long spellings of `-p`; no other row exercised them, so
+# dropping them from the helper went unnoticed. Reject rows are literal argv
+# lines. Accept rows carry text that merely resembles a publish flag: the value
+# `MODE=--publish`, and the look-alike long flags `--platform` / `--pull` /
+# `--pid` that start with `-p` letters but publish nothing
+@test "tier_b: the argv check rejects --publish and --publish= and accepts look-alikes" {
+  local line
+  for line in \
+    "run --publish 8080:80 img" \
+    "run --publish=8080:80 img" \
+    "run -d --publish=127.0.0.1:8080:80 img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -n "${output}" ] || { printf 'not rejected: %s\n' "${line}" >&2; return 1; }
+  done
+
+  for line in \
+    "run -e MODE=--publish img" \
+    "run --platform linux/amd64 img" \
+    "run --pull never --pid host img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
+  done
+}
+
+# why: owv#168 -- the spelling-independent rules only protect the driver if the
+# scan of the stub's argv log actually applies them to every logged line. Rows
+# are hand-written logs: one with an attached `-p8080:80` on its second line
+# (the spelling the old whole-token check let through) must fail and name the
+# offending line; a log of ordinary value-carrying flags must pass
+@test "tier_b: scanning an argv log fails on a line that publishes a port" {
+  printf '%s\n' "run --rm --name a img" "run -d -p8080:80 img" >"${ARGV_LOG}"
+  run _assert_argv_log_clean "${ARGV_LOG}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"-p8080:80"* ]]
+
+  printf '%s\n' "run --rm --name a img" "run -e PORT=8080 --network container:a img" >"${ARGV_LOG}"
+  run _assert_argv_log_clean "${ARGV_LOG}"
+  [ "${status}" -eq 0 ]
 }
 
 # why: owv#167 -- the wiring that makes the isolation usable. The producer
