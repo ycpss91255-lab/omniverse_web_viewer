@@ -748,12 +748,17 @@ _network_args() {
 # token (and the previous token), so it does not depend on how the flag is
 # spelled: `-p 8080:80`, attached `-p8080:80`, `--publish`, `--publish=...`.
 _forbidden_run_args() {
-  local arg
+  local prev="" arg
   for arg in $1; do
+    case "${prev}:${arg}" in
+      --network:host | --net:host) printf 'network host: %s %s\n' "${prev}" "${arg}" ;;
+    esac
     case "${arg}" in
+      --network=host | --net=host) printf 'network host: %s\n' "${arg}" ;;
       -p | --publish | --publish=* | -p?*) printf 'publish: %s\n' "${arg}" ;;
       -P | --publish-all) printf 'publish-all: %s\n' "${arg}" ;;
     esac
+    prev="${arg}"
   done
 }
 
@@ -800,6 +805,36 @@ _forbidden_run_args() {
   for line in \
     "run -e MODE=P img" \
     "run --expose 8080 img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
+  done
+}
+
+# why: owv#168 -- `--network` has the alias `--net` (`docker run --help`), and
+# each accepts a detached value (`--network host`) or an `=`-joined one
+# (`--network=host`). All four spellings put the container on the host network
+# and must be rejected. Accept rows join another container's namespace or pick
+# a private/none network: only the value `host` is forbidden, so matching any
+# `--network` flag (or relying on which spelling comes last) would wrongly
+# reject them
+@test "tier_b: the argv check rejects the host network in every spelling" {
+  local line
+  for line in \
+    "run --network=host img" \
+    "run --network host img" \
+    "run --net=host img" \
+    "run --net host img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -n "${output}" ] || { printf 'not rejected: %s\n' "${line}" >&2; return 1; }
+  done
+
+  for line in \
+    "run --network container:owv-tierb-x-producer img" \
+    "run --network=bridge img" \
+    "run --net container:x img" \
+    "run --net=none img"; do
     run _forbidden_run_args "${line}"
     [ "${status}" -eq 0 ]
     [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
