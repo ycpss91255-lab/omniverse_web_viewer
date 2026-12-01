@@ -31,8 +31,12 @@ _forbidden_copy_sources() {
   _logical_lines "$1" | awk '
     toupper($1) == "COPY" || toupper($1) == "ADD" {
       if ($0 ~ /--from=/) next
+      # owv#191: JSON-array form; POSIX class so mawk works too.
+      line = $0
+      gsub(/[][",]/, " ", line)
+      nf = split(line, t, " ")
       n = 0
-      for (i = 2; i <= NF; i++) if ($i !~ /^--/) a[++n] = $i
+      for (i = 2; i <= nf; i++) if (t[i] !~ /^--/) a[++n] = t[i]
       for (i = 1; i < n; i++) {
         source = a[i]
         sub(/^(\.\/)+/, "", source)
@@ -69,6 +73,12 @@ _unpinned_npm_install() {
   [ "$(_forbidden_copy_sources "${WORK_DIR}/add_src.Dockerfile" | wc -l)" -eq 1 ]
   [ "$(_forbidden_copy_sources "${WORK_DIR}/add_overlay.Dockerfile" | wc -l)" -eq 1 ]
   [ "$(_forbidden_copy_sources "${WORK_DIR}/dot_src.Dockerfile" | wc -l)" -eq 1 ]
+
+  # owv#191: JSON-array form is an equivalent spelling; legal array form passes.
+  printf '%s\n' 'COPY ["src/", "/app/"]' > "${WORK_DIR}/json_src.Dockerfile"
+  printf '%s\n' 'COPY ["package.json", "/app/"]' > "${WORK_DIR}/json_ok.Dockerfile"
+  [ "$(_forbidden_copy_sources "${WORK_DIR}/json_src.Dockerfile" | wc -l)" -eq 1 ]
+  [ -z "$(_forbidden_copy_sources "${WORK_DIR}/json_ok.Dockerfile")" ]
 
   run _forbidden_copy_sources "${DOCKERFILE}"
   [ -z "${output}" ] || { echo "forbidden COPY sources: ${output}" >&2; false; }
