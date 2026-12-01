@@ -25,8 +25,11 @@ _logical_lines() {
   sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}' "$1" | grep -vE '^[[:space:]]*#'
 }
 
-# Print each non-`--from` COPY source that is `src`, `src/...` or `overlay/...`.
-# Reads a Dockerfile path in $1.
+# Print each non-`--from` COPY/ADD source that is `src`, `src/...`,
+# `overlay/...` or a whole-context source (`.`, `./`, `*`; exempt only in the
+# `ctx-listing` stage). Quotes, JSON arrays, flags and a leading `./` are
+# normalized first; `${VAR}` sources cannot be resolved statically and are not
+# flagged. Reads a Dockerfile path in $1.
 _forbidden_copy_sources() {
   _logical_lines "$1" | awk '
     toupper($1) == "FROM" {
