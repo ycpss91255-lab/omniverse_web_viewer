@@ -117,3 +117,15 @@ PY
   run grep -rlE -e '/+usd''-viewer' /smoke_test /tierb /e2e-producer /ci
   [ "${output}" = "/smoke_test/no_usd_viewer_dist.bats" ]
 }
+
+# why: owv#194. owv#154/#155 left stream-only as the only app, but the e2e
+# spec and both drivers kept passing a mode env var nobody selects on. Scan
+# the e2e spec/drivers (copied to /e2e-scan) plus the existing test trees for
+# the whole-word variable name. status 1 (not 2) also proves /e2e-scan exists,
+# so the guard cannot go idle if the Dockerfile COPY is dropped. The pattern
+# is split so this file does not match itself.
+@test "test tree has no e2e mode env var plumbing (owv#194)" {
+  run grep -rnwE -e 'OWV''_MODE' /smoke_test /tierb /e2e-producer /ci /e2e-scan
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+}

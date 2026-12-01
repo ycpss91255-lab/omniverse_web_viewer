@@ -578,6 +578,10 @@ COPY test/bats/smoke/devel-test/ /smoke_test/
 COPY test/e2e/tier-b-warmup.mjs test/e2e/tier-b-warmup.test.mjs test/e2e/tier-b-visual.spec.ts /tierb/test/e2e/
 COPY script/ci/visual_thresholds.json /tierb/script/ci/visual_thresholds.json
 
+# owv#194: the e2e driver scripts and config-dial spec are scanned by
+# no_usd_viewer_dist.bats for leftover mode env plumbing.
+COPY test/e2e/config-dial.spec.ts test/e2e/run-in-image.sh test/e2e/run-tier-b.sh /e2e-scan/
+
 # Example source is checked by example_demo.bats (contract + node --test);
 # the full example build (lint / vite / serve smoke) runs in the `example`
 # stage above.
