@@ -163,3 +163,49 @@ FAKE
   run grep -c -x 5555 "${TMP}/samples.txt"
   assert_output "1"
 }
+
+# why: owv#176 item 1. tbv_stop_sampler appends the final one-shot sample to
+# the same file the background sampler streams into. If the sampler opened the
+# file with `>` (own offset, not O_APPEND), a later sampler write would land at
+# its stale offset and overwrite that final line; `>>` sends every write to
+# the then-current end of file. The fake sampler therefore writes once more
+# AFTER the final sample (in its TERM handler, which runs during
+# tbv_stop_sampler's kill + wait). Expected file, from the fake's script and
+# not from the library: 5555 (stream start), 2222 (final one-shot), 7777
+# (written while being stopped). A `>` open would leave `5555` then `7777`.
+@test "tier_b_vram: sampler writes after the final sample do not overwrite it (O_APPEND)" {
+  cat >"${TMP}/bin/nvidia-smi" <<FAKE
+#!/usr/bin/env bash
+case "\$*" in
+  *-l\ 1*)
+    echo "\$\$" >"${TMP}/sampler.pid"
+    echo 5555
+    trap 'echo 7777; exit 0' TERM
+    while true; do sleep 1 & wait \$!; done
+    ;;
+  *memory.used*)
+    n=\$(cat "${TMP}/oneshot.count" 2>/dev/null || echo 0)
+    n=\$((n + 1))
+    echo "\${n}" >"${TMP}/oneshot.count"
+    if [ "\${n}" -eq 1 ]; then echo 1111; else echo 2222; fi
+    ;;
+  *) exit 1 ;;
+esac
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+
+  tbv_start_sampler "${TMP}/samples.txt" >/dev/null 2>&1 </dev/null
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    [ -s "${TMP}/sampler.pid" ] && break
+    sleep 0.5
+  done
+  [ -s "${TMP}/sampler.pid" ]
+  # let the fake install its TERM trap after it wrote the pid file
+  sleep 0.5
+
+  tbv_stop_sampler >/dev/null 2>&1 </dev/null
+
+  run cat "${TMP}/samples.txt"
+  assert_output $'5555\n2222\n7777'
+}
