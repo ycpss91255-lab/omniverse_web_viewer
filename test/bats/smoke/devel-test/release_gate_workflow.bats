@@ -3244,7 +3244,9 @@ with open(sys.argv[1]) as f:
     wf = yaml.safe_load(f)
 runs_on = wf["jobs"]["tier-b-visual-e2e"]["runs-on"]
 if isinstance(runs_on, dict):
-    runs_on = runs_on.get("labels")
+    if "labels" not in runs_on:
+        sys.exit("runs-on mapping has no 'labels' key (%r); cannot resolve vram-gb-N, add labels: [...]" % runs_on)
+    runs_on = runs_on["labels"]
 if isinstance(runs_on, str) and "${{" in runs_on:
     sys.exit("runs-on is an expression (%r); cannot resolve vram-gb-N statically, write a literal label list" % runs_on)
 if isinstance(runs_on, str):
@@ -3300,4 +3302,17 @@ PY
   assert_output "1"
   run _check_tier_b_vram "${MUTATED}"
   assert_success
+}
+
+# why: owv#182 -- mapping 形式的 runs-on 只有 group、沒有 labels 時，無法判定
+# vram-gb-N；訊息要明說缺 labels，不能出現 Python Traceback。
+@test "gates: tier-b VRAM check rejects a group-only mapping runs-on with a readable message" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on:\n      group: some-group|"
+  run grep -c '^      group: some-group$' "${MUTATED}"
+  assert_output "1"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_failure
+  assert_output --partial "mapping"
+  assert_output --partial "labels"
+  refute_output --partial "Traceback"
 }
