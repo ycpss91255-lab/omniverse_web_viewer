@@ -3229,12 +3229,10 @@ YAML
   assert_output --partial "[gate-job-runs-only-declared-steps]"
 }
 
-# why: owv#174 -- Tier B 的 runs-on 要宣告實測 VRAM（vram-gb-N），排程器才能讓
-# 它與其他 GPU job 共用同一張卡。實測峰值 1593 MiB 來自 CI log
-# (run 46357920047, job 141646310010, RTX 2000 Ada 16 GB)，N 只能取
-# {1,2,4,8,16,32}，且 N*1024 MiB 不得小於峰值。數值是字面值，不從 workflow 算。
-@test "gates: tier-b-visual-e2e runs-on declares a vram-gb-N label covering the measured 1593 MiB peak" {
-  run python3 - "${WORKFLOW}" <<'PY'
+# _check_tier_b_vram <workflow-yaml>: owv#182 -- the vram-gb-N check as a
+# helper so the cases below can feed it variants of the shipped workflow.
+_check_tier_b_vram() {
+  python3 - "$1" <<'PY'
 import re
 import sys
 import yaml
@@ -3246,7 +3244,7 @@ with open(sys.argv[1]) as f:
     wf = yaml.safe_load(f)
 runs_on = wf["jobs"]["tier-b-visual-e2e"]["runs-on"]
 if isinstance(runs_on, str):
-    runs_on = [runs_on]
+    sys.exit("runs-on is a string (%r); write a sequence of labels that includes one vram-gb-N" % runs_on)
 vram = [m.group(1) for m in (re.fullmatch(r"vram-gb-(\d+)", str(l)) for l in runs_on) if m]
 if len(vram) != 1:
     sys.exit("expected exactly one vram-gb-N label in runs-on, got %r (runs-on=%r)" % (vram, runs_on))
@@ -3256,5 +3254,23 @@ if n not in ALLOWED:
 if n * 1024 < PEAK_MIB:
     sys.exit("vram-gb-%d (%d MiB) is below the measured peak %d MiB" % (n, n * 1024, PEAK_MIB))
 PY
+}
+
+# why: owv#174 -- Tier B 的 runs-on 要宣告實測 VRAM（vram-gb-N），排程器才能讓
+# 它與其他 GPU job 共用同一張卡。實測峰值 1593 MiB 來自 CI log
+# (run 46357920047, job 141646310010, RTX 2000 Ada 16 GB)，N 只能取
+# {1,2,4,8,16,32}，且 N*1024 MiB 不得小於峰值。數值是字面值，不從 workflow 算。
+@test "gates: tier-b-visual-e2e runs-on declares a vram-gb-N label covering the measured 1593 MiB peak" {
+  run _check_tier_b_vram "${WORKFLOW}"
   assert_success
+}
+
+# why: owv#182 -- runs-on 寫成單一字串時，錯誤訊息要明說是字串形式，不能只報
+# 「got []」；也不能出現 Python Traceback。
+@test "gates: tier-b VRAM check rejects a string runs-on with a readable message" {
+  _mutate "s/^    runs-on: ${TIER_B_RUNS_ON}\$/    runs-on: ubuntu-latest/"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_failure
+  assert_output --partial "runs-on is a string"
+  refute_output --partial "Traceback"
 }
