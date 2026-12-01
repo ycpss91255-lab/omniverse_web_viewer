@@ -17,8 +17,7 @@
 #   3. runs ONLY the chromium-tier-b Playwright project;
 #   4. tears the server down on every exit path.
 #
-# stream-only ONLY, deliberately -- see the scope note in tier-b-visual.spec.ts
-# (#18: usd-viewer blanks against Isaac-family Kit apps by design).
+# stream-only is the only app -- see the scope note in tier-b-visual.spec.ts.
 #
 # Required env (supplied by script/ci/tier_b_visual_e2e.sh):
 #   SIGNALING_SERVER   producer host the viewer dials

@@ -13,9 +13,9 @@
 // the constructor arguments the streaming library passes, while still building
 // the real objects so the app's normal (failing) connect path proceeds.
 //
-// One mode (selected by OWV_MODE): stream-only. Asserts the `owv:dial`
+// Single app (stream-only). Asserts the `owv:dial`
 // CustomEvent main.ts dispatches (the stable, primary signal) plus a
-// best-effort WebSocket-URL check. usd-viewer was removed in owv#153.
+// best-effort WebSocket-URL check.
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -165,8 +165,8 @@ test('stream-only dials the injected target', async ({ page }) => {
   await expect(status).not.toContainText(/invalid/i);
 
   // The collector above was registered and then never read, so an uncaught
-  // exception in OUR OWN bundle passed this gate silently -- while the sibling
-  // removed usd-viewer test (owv#153) asserted it. The dial event
+  // exception in OUR OWN bundle passed this gate silently -- although
+  // asserting it is the point of this gate. The dial event
   // is dispatched BEFORE the streaming library is wired, so main.ts could throw
   // while wiring the status callbacks and the primary assertion above would
   // still pass, with #stream-status neither in `error` nor reading `invalid`.
