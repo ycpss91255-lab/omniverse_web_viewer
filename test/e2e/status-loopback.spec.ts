@@ -31,7 +31,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
-const MODE = process.env.OWV_MODE || 'stream-only';
 
 // The two colours index.html actually declares for #stream-status: the base
 // grey and the `.error` red. Asserting the computed values is the point -- a
@@ -227,7 +226,6 @@ function pageNow(page: Page): Promise<number> {
 }
 
 test.beforeEach(async ({ page }) => {
-  test.skip(MODE !== 'stream-only', 'the loopback drives OUR app; usd-viewer is black-box');
   // Setting up the loopback plus waiting for the first decoded frame does not
   // fit the shared 30 s default; the states derived from the app's own timers
   // raise it further per test.
