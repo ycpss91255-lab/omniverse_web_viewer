@@ -684,12 +684,8 @@ jobs:
   # cancellation into a red run. Do not read it as an override; it can only ADD
   # a failure.
   #
-  # stream-only ONLY. #48's acceptance criteria ask for both viewer modes, which
-  # is wrong against an Isaac-family producer: #18 established that `usd-viewer`
-  # (the upstream sample, built UNMODIFIED per D2) only works with the
-  # kit-app-template USD Viewer and blanks against Isaac Sim BY DESIGN, so
-  # asserting a picture there would fail forever. usd-viewer keeps its existing
-  # per-PR config-dial cover.
+  # stream-only is the only app this image serves (the upstream sample was
+  # removed, see #37), so this is the only app Tier B asserts a picture for.
   tier-b-visual-e2e:
     needs: [verify-tag-shape, verify-tag-on-main, changes]
     if: >-
