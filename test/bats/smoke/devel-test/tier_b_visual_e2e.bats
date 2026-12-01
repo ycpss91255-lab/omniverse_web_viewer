@@ -883,6 +883,33 @@ _cluster_forbidden() {
   done
 }
 
+# why: owv#168 review round 1 -- `--publish` (detached value) and `--publish=`
+# (joined value) are the long spellings of `-p`; no other row exercised them, so
+# dropping them from the helper went unnoticed. Reject rows are literal argv
+# lines. Accept rows carry text that merely resembles a publish flag: the value
+# `MODE=--publish`, and the look-alike long flags `--platform` / `--pull` /
+# `--pid` that start with `-p` letters but publish nothing
+@test "tier_b: the argv check rejects --publish and --publish= and accepts look-alikes" {
+  local line
+  for line in \
+    "run --publish 8080:80 img" \
+    "run --publish=8080:80 img" \
+    "run -d --publish=127.0.0.1:8080:80 img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -n "${output}" ] || { printf 'not rejected: %s\n' "${line}" >&2; return 1; }
+  done
+
+  for line in \
+    "run -e MODE=--publish img" \
+    "run --platform linux/amd64 img" \
+    "run --pull never --pid host img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
+  done
+}
+
 # why: owv#168 -- the spelling-independent rules only protect the driver if the
 # scan of the stub's argv log actually applies them to every logged line. Rows
 # are hand-written logs: one with an attached `-p8080:80` on its second line
