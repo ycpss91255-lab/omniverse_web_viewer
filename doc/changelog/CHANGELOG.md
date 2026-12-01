@@ -8,6 +8,7 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
+- test：Tier B 的 argv 守衛改為逐 token 判讀，不再依賴旗標寫法（owv#168 項目 1，Refs #168）。新增 `_forbidden_run_args` 輔助函式與測試，附著式 `-p8080:80` 以及分離式 `-p 8080:80` 都會被擋，`-e PORT=8080` 這類只是值長得像 port 的旗標則放行。
 - CI：Tier B 量測並回報 VRAM 峰值（owv#175）。新增 `script/ci/tier_b_vram.sh`，把 `nvidia-smi --query-gpu=memory.used` 的取樣換算成「最高取樣減去 producer 啟動前的 baseline」（MiB），輸出一行含 baseline、最大值、GPU 型號與總容量的報告，並附加到 `$GITHUB_STEP_SUMMARY`，讓兩台 self-hosted runner 能做容量規劃。`tier_b_visual_e2e.sh` 在啟動 producer 前取 baseline 並開始取樣，teardown 之後補最後一筆、結束取樣並輸出報告；量測失敗只警告，不改變 Tier B 的結束狀態。
 - CI：PR / merge queue 接上 base subtree 的 `check_commit_attribution.sh`，範圍內任一 commit 帶 AI 署名即失敗（owv#162）。`main.yaml` 新增 `commit-attribution` job（`fetch-depth: 0`，EVENT_NAME / BASE_SHA / HEAD_SHA 與 `changes` 相同）並列入 `gate.needs`，失敗會讓 `gate` 失敗。devel-test stage 取得該腳本（複製到 `/base-ci/`），並新增 `ci_commit_attribution.bats`：用真實暫存 git repo 驗證無 AI 署名的範圍（含人工簽署 trailer）會通過、push 事件會通過並輸出通知，以及範圍內即使只有中間的 commit 帶 AI 署名也會失敗並指名該 sha，並確認 `main.yaml` 確實接線。
 

@@ -743,6 +743,43 @@ _network_args() {
   done
 }
 
+# _forbidden_run_args LINE -- token walk over one `docker run` argv line; print
+# one offence per line, nothing when the line is clean. owv#168: decides per
+# token (and the previous token), so it does not depend on how the flag is
+# spelled: `-p 8080:80`, attached `-p8080:80`, `--publish`, `--publish=...`.
+_forbidden_run_args() {
+  local arg
+  for arg in $1; do
+    case "${arg}" in
+      -p | --publish | --publish=* | -p?*) printf 'publish: %s\n' "${arg}" ;;
+    esac
+  done
+}
+
+# why: owv#168 -- the argv guard above must not depend on how a human spells a
+# flag. `docker run --help` documents `-p, --publish`; the short form accepts a
+# detached value (`-p 8080:80`) and an attached one (`-p8080:80`). Each row is
+# a literal argv line as the stub logs it (`"$*"`), written by hand, not built
+# from the helper's own rules. Reject rows must print an offence; accept rows
+# must print nothing (a flag that merely carries a port-looking value is legal)
+@test "tier_b: the argv check rejects every spelling of host network and publish" {
+  local line
+  for line in \
+    "run -p8080:80 img" \
+    "run -p 8080:80 img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -n "${output}" ] || { printf 'not rejected: %s\n' "${line}" >&2; return 1; }
+  done
+
+  for line in \
+    "run -e PORT=8080 img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
+  done
+}
+
 # why: owv#167 -- the wiring that makes the isolation usable. The producer
 # selects NO network (docker's private default bridge, so its listeners are
 # invisible to the host), and the viewer/browser joins THAT namespace so

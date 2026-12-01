@@ -222,7 +222,7 @@ Guards `script/ci/derive_image_tag.sh`, which decides the GHCR image tag for the
 | `a truncated version tag is refused` | `v0.3` is not MAJOR.MINOR.PATCH |
 | `a dispatch input that is not a version is refused` | Same validation on the escape-hatch path |
 
-## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (42)
+## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (43)
 
 Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. Its header says `Exit 0 = a real browser saw a real, non-black frame`, and the workflow's picture gate believes exactly that -- so exiting 0 without having asserted a picture is the one failure this script may never have. It could: `cleanup()` took `local rc=$?` and ended `exit "${rc}"` while trapped on `EXIT INT TERM`, and on a signal path `$?` is the last COMPLETED command (the boot-wait `sleep 5`, i.e. 0). No GPU, Kit or docker daemon is involved -- a stub `docker` on `PATH` answers just enough for the driver to reach its boot-wait loop and stay there, which is the state under test. The script is copied into the image at `/ci/`.
 
@@ -237,6 +237,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `the producer runs as the image's own user unless told otherwise` | The official image's user (isaac-sim) owns Kit's directories, so nothing needs root; the old `--user 0:0` was a workaround for isaac#244 in an image no longer run. An explicit override is still honoured |
 | `the producer gets a private, sized /dev/shm, not the host's` | `--ipc=host` shares the host's `/dev/shm`, where carb names shared memory by PID; container PIDs repeat, so a file another uid left behind stopped Kit booting (`carb-RStringInternals-14`). `--shm-size=2g` gives the media pipeline room without the shared namespace |
 | `no docker run uses the host network or publishes a port` | owv#167 -- with `--network=host` Kit bound its signaling/media ports in the shared runner's namespace, so a Kit stream from another job on the same host collided with it (NVST_R_BUSY). Asserts only the ABSENCE half, on the real argv of EVERY `docker run` the driver emits: no host network, no published port |
+| `the argv check rejects every spelling of host network and publish` | owv#168 -- the argv guard must not depend on how a flag is spelled. Literal argv rows run through the token-walk helper `_forbidden_run_args`: attached `-p8080:80` and detached `-p 8080:80` are rejected, a flag that merely carries a port-looking value (`-e PORT=8080`) is accepted |
 | `the producer has a private network and the viewer joins it, still dialing 127.0.0.1` | The wiring half: the producer selects no network flag (private default bridge), the viewer carries exactly `--network container:<producer>` (either flag spelling is read the same way), `SIGNALING_SERVER`/`PUBLIC_IP` stay `127.0.0.1`, and `--shm-size=2g` / `--gpus all` are unchanged |
 | `host listeners on the serve and signaling ports do not change the run` | A REAL listener on the host holds 5399 and 49399; the driver still passes and hands the containers those same default ports (the old host probe shifted to 5400/49400) |
 | `the driver creates no docker network, so none can leak` | Observed on every docker subcommand the driver issues: none is `network`, so there is nothing to remove on the cleanup path |
