@@ -752,6 +752,7 @@ _forbidden_run_args() {
   for arg in $1; do
     case "${arg}" in
       -p | --publish | --publish=* | -p?*) printf 'publish: %s\n' "${arg}" ;;
+      -P | --publish-all) printf 'publish-all: %s\n' "${arg}" ;;
     esac
   done
 }
@@ -774,6 +775,31 @@ _forbidden_run_args() {
 
   for line in \
     "run -e PORT=8080 img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
+  done
+}
+
+# why: owv#168 -- `-P` / `--publish-all` publishes every EXPOSEd port to a
+# random host port, the same leak as `-p`. `docker run --help` documents
+# `-P, --publish-all`. Reject rows are literal argv lines; accept rows carry a
+# value that merely looks like the flag (`MODE=P`) or an `--expose`, which only
+# declares a port and publishes nothing, so a bare substring match on `P` or
+# `publish` would wrongly reject them
+@test "tier_b: the argv check rejects publish-all in both spellings" {
+  local line
+  for line in \
+    "run -P img" \
+    "run --publish-all img"; do
+    run _forbidden_run_args "${line}"
+    [ "${status}" -eq 0 ]
+    [ -n "${output}" ] || { printf 'not rejected: %s\n' "${line}" >&2; return 1; }
+  done
+
+  for line in \
+    "run -e MODE=P img" \
+    "run --expose 8080 img"; do
     run _forbidden_run_args "${line}"
     [ "${status}" -eq 0 ]
     [ -z "${output}" ] || { printf 'wrongly rejected: %s\n' "${line}" >&2; return 1; }
