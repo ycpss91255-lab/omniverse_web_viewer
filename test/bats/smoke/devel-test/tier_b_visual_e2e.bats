@@ -315,9 +315,14 @@ _write_passing_docker_stub() {
     '          fi' \
     '          # OWV_STUB_LOSS_MODE=ready_only: ready announced, but no' \
     '          # producer-loss.json written. Otherwise the spec reports its' \
-    '          # judged result: a hand-written literal.' \
+    '          # judged result: a hand-written literal, or the content of the' \
+    '          # file OWV_STUB_LOSS_MODE names.' \
     '          case "${OWV_STUB_LOSS_MODE:-}" in' \
     '            none|ready_only) ;;' \
+    '            /*)' \
+    '              cp "${OWV_STUB_LOSS_MODE}" \' \
+    '                "$(dirname "${OWV_STUB_ATT_DST}")/producer-loss.json"' \
+    '              ;;' \
     '            *)' \
     '              printf "%s\n" "{\"sequence\":[\"reconnecting\",\"terminal\"],\"elapsedMs\":41800,\"ok\":true}" \' \
     '                >"$(dirname "${OWV_STUB_ATT_DST}")/producer-loss.json"' \
@@ -632,6 +637,30 @@ _write_attestation() {
   [ "${status}" -ne 0 ]
   grep -q 'producer-loss.json' "${DRIVER_LOG}"
   ! grep -q 'PASS' "${DRIVER_LOG}"
+}
+
+# why: the driver does not trust the spec's own "ok" alone. A result that is
+# not a reconnecting -> terminal sequence inside 120000 ms must fail the run
+# even when it claims ok:true, and ok:false must fail it too. Each row is a
+# hand-written literal, in a different human spelling (spaced / compact)
+# (owv#198).
+@test "tier_b: a producer-loss result that is not a passing sequence fails the run" {
+  local bad
+  local -a rows=(
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":41800,"ok":false}'
+    '{ "ok": true, "sequence": ["terminal"], "elapsedMs": 41800 }'
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":120001,"ok":true}'
+  )
+  for bad in "${rows[@]}"; do
+    _write_passing_docker_stub
+    _write_attestation
+    printf '%s\n' "${bad}" >"${TMP}/loss-bad.json"
+
+    run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-bad.json"
+    [ "${status}" -ne 0 ]
+    grep -q 'producer-loss' "${DRIVER_LOG}"
+    ! grep -q 'PASS' "${DRIVER_LOG}"
+  done
 }
 
 @test "tier_b: an attestation naming a different commit is rejected" {

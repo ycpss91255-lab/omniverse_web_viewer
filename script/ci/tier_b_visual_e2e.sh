@@ -770,6 +770,21 @@ if [ ! -f "${LOSS_RESULT}" ]; then
   exit 1
 fi
 
+# The spec's "ok" is not trusted alone: re-check the result (owv#198). Spaces
+# are dropped so a spaced or compact spelling reads the same; the terminal
+# state must come after reconnecting, inside TERMINAL_ESCALATION_MS (120000).
+LOSS_JSON="$(tr -d ' \t\r\n' <"${LOSS_RESULT}")"
+LOSS_ELAPSED_MS="$(printf '%s' "${LOSS_JSON}" \
+  | sed -n 's/.*"elapsedMs":\([0-9][0-9]*\)[,}].*/\1/p')"
+if ! printf '%s' "${LOSS_JSON}" | grep -q '"ok":true' \
+  || ! printf '%s' "${LOSS_JSON}" \
+    | grep -q '"sequence":\["reconnecting","terminal"\]' \
+  || [ -z "${LOSS_ELAPSED_MS}" ] \
+  || [ "${LOSS_ELAPSED_MS}" -gt 120000 ]; then
+  fail "the producer-loss result is not reconnecting -> terminal within 120000 ms: ${LOSS_JSON}"
+  exit 1
+fi
+
 # Hand the publisher a value it can require. publish-image refuses to push
 # without it, so a tier-b job that never sampled a frame cannot be laundered
 # into a release by a green job status alone.
