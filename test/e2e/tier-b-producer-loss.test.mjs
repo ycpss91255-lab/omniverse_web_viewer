@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { judgeProducerLoss, producerLossBudgetMs } from './tier-b-producer-loss.mjs';
+import { judgeProducerLoss, pollUntil, producerLossBudgetMs } from './tier-b-producer-loss.mjs';
 
 const STREAMING_TEXT = '';
 const STOPPED_TEXT = 'stream stopped -- reconnecting...';
@@ -34,4 +34,23 @@ test('producerLossBudgetMs: adds the stop wait and the margin on top of the dead
   assert.equal(
       producerLossBudgetMs({ deadlineMs: 120000, stopWaitMs: 60000, marginMs: 30000 }),
       210000);
+});
+
+test('pollUntil: a check that never turns true rejects with timed out instead of waiting forever', async () => {
+  // Fake clock: time only moves when the poller sleeps, so the test is
+  // instant and does not depend on the real clock.
+  let nowMs = 0;
+  let calls = 0;
+
+  await assert.rejects(
+      pollUntil(() => { calls += 1; return false; }, {
+        timeoutMs: 1000,
+        intervalMs: 250,
+        now: () => nowMs,
+        sleep: async (ms) => { nowMs += ms; },
+      }),
+      /timed out after 1000 ms/);
+
+  // Hand-written: checks at t=0,250,500,750,1000 -> 5 calls, then give up.
+  assert.equal(calls, 5);
 });

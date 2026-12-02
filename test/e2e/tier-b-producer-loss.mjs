@@ -57,3 +57,28 @@ export function judgeProducerLoss(observations, {deadlineMs = 120_000} = {}) {
 export function producerLossBudgetMs({deadlineMs, stopWaitMs, marginMs}) {
   return deadlineMs + stopWaitMs + marginMs;
 }
+
+/**
+ * Polls `check` until it returns truthy; rejects once `timeoutMs` has passed,
+ * so a stop that never comes fails loud instead of hanging.
+ *
+ * @param {function(): (boolean|Promise<boolean>)} check
+ * @param {{timeoutMs: number, intervalMs: number, now?: function(): number,
+ *     sleep?: function(number): Promise<void>}} options
+ * @return {Promise<void>}
+ */
+export async function pollUntil(check, {
+  timeoutMs,
+  intervalMs,
+  now = Date.now,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
+  const start = now();
+  for (;;) {
+    if (await check()) return;
+    if (now() - start >= timeoutMs) {
+      throw new Error(`timed out after ${timeoutMs} ms`);
+    }
+    await sleep(intervalMs);
+  }
+}
