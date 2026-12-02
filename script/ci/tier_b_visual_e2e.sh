@@ -753,6 +753,14 @@ fi
 
 log "attestation verified: ${ATTESTATION_SUMMARY}"
 
+# The producer-loss phase must have run (owv#198). A spec that exits 0 having
+# written the attestation but never announced producer-loss-ready skipped it;
+# absence of evidence is a failure, not a pass.
+if [ ! -f "${LOSS_READY}" ]; then
+  fail "the spec never reached the producer-loss phase (no ${LOSS_READY})"
+  exit 1
+fi
+
 # Hand the publisher a value it can require. publish-image refuses to push
 # without it, so a tier-b job that never sampled a frame cannot be laundered
 # into a release by a green job status alone.

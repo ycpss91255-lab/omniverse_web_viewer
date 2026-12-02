@@ -308,7 +308,11 @@ _write_passing_docker_stub() {
     '          if [ -n "${OWV_STUB_EVENTS:-}" ]; then' \
     '            printf "VIEWER_READY\\n" >>"${OWV_STUB_EVENTS}"' \
     '          fi' \
-    '          : >"$(dirname "${OWV_STUB_ATT_DST}")/producer-loss-ready"' \
+    '          # OWV_STUB_LOSS_MODE=none: a spec that never reached the' \
+    '          # producer-loss phase and so never wrote the ready file.' \
+    '          if [ "${OWV_STUB_LOSS_MODE:-}" != none ]; then' \
+    '            : >"$(dirname "${OWV_STUB_ATT_DST}")/producer-loss-ready"' \
+    '          fi' \
     '          if [ -n "${OWV_STUB_ATT_SRC:-}" ] && [ -f "${OWV_STUB_ATT_SRC}" ]; then' \
     '            cp "${OWV_STUB_ATT_SRC}" "${OWV_STUB_ATT_DST}"' \
     '            # What the spec prints when it has its first picture (#147).' \
@@ -591,6 +595,19 @@ _write_attestation() {
   run grep -n -E '^(VIEWER_READY|STOP )' "${EVENTS_LOG}"
   [ "${lines[0]}" = "1:VIEWER_READY" ]
   [ "${lines[1]}" = "2:STOP ${STUB_PRODUCER}" ]
+}
+
+# why: A spec that exits 0 and writes the attestation, but skips the
+# producer-loss phase (skip, early return), must not leave Tier B green: the
+# driver treats the absence of producer-loss evidence as a failure (owv#198).
+@test "tier_b: a spec that never reached the producer-loss phase fails the run" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_LOSS_MODE=none
+  [ "${status}" -ne 0 ]
+  grep -q 'never reached the producer-loss phase' "${DRIVER_LOG}"
+  ! grep -q 'PASS' "${DRIVER_LOG}"
 }
 
 @test "tier_b: an attestation naming a different commit is rejected" {
