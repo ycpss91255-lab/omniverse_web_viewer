@@ -639,9 +639,11 @@ _producer_loss_watch() {
     sleep "${interval}"
   done
   log "stopping producer after stable picture"
-  docker stop --time 2 "${PRODUCER_NAME}" >/dev/null 2>&1 || true
-  # Tell the spec the producer is gone; it samples #stream-status from here.
-  : >"${ARTIFACT_DIR}/producer-stopped"
+  # Tell the spec the producer is gone only when it really is; a failed stop
+  # leaves no marker, and the driver fails the run for it (owv#198).
+  if docker stop --time 2 "${PRODUCER_NAME}" >/dev/null 2>&1; then
+    : >"${ARTIFACT_DIR}/producer-stopped"
+  fi
 }
 _producer_loss_watch &
 LOSS_WATCHER_PID=$!
@@ -760,6 +762,13 @@ log "attestation verified: ${ATTESTATION_SUMMARY}"
 # absence of evidence is a failure, not a pass.
 if [ ! -f "${LOSS_READY}" ]; then
   fail "the spec never reached the producer-loss phase (no ${LOSS_READY})"
+  exit 1
+fi
+
+# A producer that could not be stopped is still streaming, so any result the
+# spec wrote cannot be about a real loss (owv#198).
+if [ ! -f "${ARTIFACT_DIR}/producer-stopped" ]; then
+  fail "producer was never stopped (no ${ARTIFACT_DIR}/producer-stopped)"
   exit 1
 fi
 

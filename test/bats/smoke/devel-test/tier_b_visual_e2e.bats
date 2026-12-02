@@ -271,6 +271,8 @@ _write_passing_docker_stub() {
     '    if [ -n "${OWV_STUB_EVENTS:-}" ]; then' \
     '      printf "STOP %s\\n" "${!#}" >>"${OWV_STUB_EVENTS}"' \
     '    fi' \
+    '    # OWV_STUB_STOP_FAIL=1: the daemon refuses to stop the container.' \
+    '    if [ "${OWV_STUB_STOP_FAIL:-}" = 1 ]; then exit 1; fi' \
     '    exit 0' \
     '    ;;' \
     '  rm | kill) exit 0 ;;' \
@@ -665,6 +667,19 @@ _write_attestation() {
   run _run_driver_to_completion OWV_STUB_LOSS_MODE=ready_only
   [ "${status}" -ne 0 ]
   grep -q 'producer-loss.json' "${DRIVER_LOG}"
+  ! grep -q 'PASS' "${DRIVER_LOG}"
+}
+
+# why: A producer that `docker stop` could not stop is still streaming, so a
+# passing producer-loss.json from the spec cannot be about a real loss. The
+# driver must not report a producer it failed to stop as stopped (owv#198).
+@test "tier_b: a producer that could not be stopped fails the run" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_STOP_FAIL=1
+  [ "${status}" -ne 0 ]
+  grep -q 'producer was never stopped' "${DRIVER_LOG}"
   ! grep -q 'PASS' "${DRIVER_LOG}"
 }
 

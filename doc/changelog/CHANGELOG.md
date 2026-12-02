@@ -14,6 +14,7 @@
 - CI：Tier B driver 重新檢查 `producer-loss.json`，不單信 spec 自報的 `ok`：`ok` 不為 true、sequence 不是 `reconnecting`、`terminal`、或 `elapsedMs` 超過 120000 都 fail-closed 且不印 PASS（owv#198 第五步）。
 - CI：Tier B driver 在 producer-loss 通過後，把 `reconnecting -> terminal after <N> ms (limit 120000)` 寫進 Tier B log，並在設定 `GITHUB_STEP_SUMMARY` 時附加 `### Tier B producer-loss` 區段（owv#198 第六步）。
 - CI：Tier B driver 在 host 端 `docker stop` producer 之後建立 `producer-stopped`，讓 spec 在 producer 確實停止後才開始取樣 `#stream-status`（owv#198 第七步）。
+- CI：Tier B driver 只在 `docker stop` producer 成功時才建立 `producer-stopped`，且在 attestation 驗證後若沒有該標記即 fail-closed 並印出 `producer was never stopped`，不把停不掉的 producer 當成已消失（owv#198 第十五步）。
 - test：新增 Tier B producer-loss 判定模組 `test/e2e/tier-b-producer-loss.mjs`（純函式，不碰 DOM / fs），以 `#stream-status` 的取樣序列判斷 producer 中途消失後是否先出現 `reconnecting`、再於期限內到達終止狀態，並回報序列與耗時；單元測試經 `tier_b_producer_loss.bats` 在 `devel-test` 跑（owv#198 第一步，spec 與 driver 接線另見後續 commit）；同模組新增有上限的 `pollUntil`，等待條件逾時即拒絕（`timed out after N ms`），避免 driver 不停 producer 時 spec 無限等待（owv#198）；判定在 terminal 逾期或始終未到達時，原因會指出 120000 ms 期限（owv#198）。
 - CI：Tier B spec 的 `test.setTimeout` 加上 `producerLossBudgetMs`（等待停止 60 s、terminal 期限 120 s、餘裕 30 s，共 210 s），原有的 session 與畫面逾時項保留，避免 producer-loss 階段被單一 stream session 大小的逾時中途砍掉而誤判為 producer-loss 失敗（owv#198 第七步）。
 - CI：Tier B spec 在 attestation 寫出之後才寫 `producer-loss-ready`，通知 host driver 畫面已穩定、可停止 producer，停止不會早於已驗證的畫面（owv#198 第八步；producer-loss 取樣階段另見後續 commit）。
