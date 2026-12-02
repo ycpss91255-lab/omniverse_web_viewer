@@ -74,3 +74,32 @@ setup() {
   [ "${judge_line}" -gt "${stopped_line}" ]
   [ "${json_line}" -gt "${judge_line}" ]
 }
+
+# why: The issue asks for "within TERMINAL_ESCALATION_MS", but the driver and
+# the spec cannot import it (bash, and a spec that must stay a plain literal
+# for the budget). Their 120000 ms limits are copies; if the app's constant
+# moves and a copy does not, Tier B judges against a limit that is no longer
+# the app's (owv#198 review round 1). The number is read from the app source
+# here, so the check follows the constant instead of restating it.
+@test "tier_b_producer_loss: the driver and spec limits equal the app's TERMINAL_ESCALATION_MS" {
+  local app_src="/tierb/apps/stream-only/src/streamStatus.js"
+  local driver="/ci/tier_b_visual_e2e.sh"
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  local raw plain
+  raw="$(sed -n 's/^export const TERMINAL_ESCALATION_MS = \([0-9_]*\);.*/\1/p' "${app_src}")"
+  [ -n "${raw}" ]
+  plain="${raw//_/}"
+
+  # Driver: the comparison and both report/failure strings.
+  run grep -cF -- "-gt ${plain} ]" "${driver}"
+  assert_output "1"
+  run grep -cF -- "(limit ${plain})" "${driver}"
+  assert_output "1"
+  run grep -cF -- "within ${plain} ms" "${driver}"
+  assert_output "1"
+  # Spec: the sampling deadline and the sample budget.
+  run grep -cF -- "deadlineMs: ${raw}" "${spec}"
+  assert_output "1"
+  run grep -cF -- "const sampleBudgetMs = ${raw} +" "${spec}"
+  assert_output "1"
+}

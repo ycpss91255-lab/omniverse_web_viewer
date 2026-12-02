@@ -9,7 +9,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { judgeProducerLoss, pollUntil, producerLossBudgetMs } from './tier-b-producer-loss.mjs';
+import { classify, judgeProducerLoss, pollUntil, producerLossBudgetMs } from './tier-b-producer-loss.mjs';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { TERMINAL_ESCALATION_MS } from '../../apps/stream-only/src/streamStatus.js';
 
 const STREAMING_TEXT = '';
 const STOPPED_TEXT = 'stream stopped -- reconnecting...';
@@ -81,4 +85,34 @@ test('judgeProducerLoss: reconnecting that never reaches terminal is not ok and 
   // Hand-written: a terminal state that never came must say so with the
   // 120000 ms limit, not the generic "unexpected sequence".
   assert.match(verdict.reason, /never.*120000|120000.*never/);
+});
+
+// owv#198 review round 1: the judge must be bound to the app's real status
+// texts and escalation limit, not to copies that can drift apart. The app
+// constants are read from the copied source (STOPPED_TEXT / TERMINATED_TEXT
+// are not exported; TERMINAL_ESCALATION_MS is imported), and the judge is then
+// driven with them, so the check is behavioural: a judge whose own texts or
+// default deadline differ classifies the real ones wrongly.
+const STATUS_SRC = readFileSync(
+    fileURLToPath(new URL('../../apps/stream-only/src/streamStatus.js', import.meta.url)),
+    'utf8');
+
+/** Reads the string literal assigned to `const <name> = '...';` in the app source. */
+function appText(name) {
+  const m = STATUS_SRC.match(new RegExp(`^const ${name} = '([^']*)';`, 'm'));
+  assert.ok(m, `${name} not found in streamStatus.js`);
+  return m[1];
+}
+
+test('classify: the app\'s real STOPPED_TEXT is reconnecting and its real TERMINATED_TEXT is terminal', () => {
+  assert.equal(classify(appText('STOPPED_TEXT'), false), 'reconnecting');
+  assert.equal(classify(appText('TERMINATED_TEXT'), true), 'terminal');
+});
+
+test('judgeProducerLoss: the default deadline is the app\'s TERMINAL_ESCALATION_MS (accepted at it, rejected one ms past it)', () => {
+  const stopped = { t: 1200, text: appText('STOPPED_TEXT'), error: false };
+  const terminalAt = (t) => ({ t, text: appText('TERMINATED_TEXT'), error: true });
+
+  assert.equal(judgeProducerLoss([stopped, terminalAt(TERMINAL_ESCALATION_MS)]).ok, true);
+  assert.equal(judgeProducerLoss([stopped, terminalAt(TERMINAL_ESCALATION_MS + 1)]).ok, false);
 });

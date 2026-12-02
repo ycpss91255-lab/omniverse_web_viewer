@@ -577,8 +577,8 @@ COPY test/bats/smoke/devel-test/ /smoke_test/
 # it does from a checkout.
 COPY test/e2e/tier-b-warmup.mjs test/e2e/tier-b-warmup.test.mjs test/e2e/tier-b-visual.spec.ts /tierb/test/e2e/
 COPY script/ci/visual_thresholds.json /tierb/script/ci/visual_thresholds.json
-# owv#198: the producer-loss judge's unit tests, and the status texts they are
-# checked against (the file has no imports).
+# owv#198: the producer-loss judge's unit tests, and the app's status texts and
+# TERMINAL_ESCALATION_MS they are bound to (the file has no imports).
 COPY test/e2e/tier-b-producer-loss.mjs test/e2e/tier-b-producer-loss.test.mjs /tierb/test/e2e/
 COPY apps/stream-only/src/streamStatus.js /tierb/apps/stream-only/src/
 

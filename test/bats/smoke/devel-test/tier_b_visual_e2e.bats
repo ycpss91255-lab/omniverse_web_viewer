@@ -312,8 +312,19 @@ _write_passing_docker_stub() {
     '          fi' \
     '          # OWV_STUB_LOSS_MODE=none: a spec that never reached the' \
     '          # producer-loss phase and so never wrote the ready file.' \
+    '          # OWV_STUB_LOSS_READY_DELAY=N: the picture is only stable N' \
+    '          # seconds in; a driver that stops the producer earlier (fixed' \
+    '          # delay, viewer start) is caught by STOP_BEFORE_READY below.' \
+    '          if [ -n "${OWV_STUB_LOSS_READY_DELAY:-}" ]; then' \
+    '            sleep "${OWV_STUB_LOSS_READY_DELAY}"' \
+    '          fi' \
     '          if [ "${OWV_STUB_LOSS_MODE:-}" != none ]; then' \
+    '            if [ -f "${OWV_STUB_EVENTS:-/nonexistent}" ] \' \
+    '              && grep -q "^STOP " "${OWV_STUB_EVENTS}"; then' \
+    '              printf "STOP_BEFORE_READY\\n" >>"${OWV_STUB_EVENTS}.ready"' \
+    '            fi' \
     '            : >"$(dirname "${OWV_STUB_ATT_DST}")/producer-loss-ready"' \
+    '            printf "READY_WRITTEN\\n" >>"${OWV_STUB_EVENTS}.ready"' \
     '          fi' \
     '          # OWV_STUB_LOSS_MODE=ready_only: ready announced, but no' \
     '          # producer-loss.json written. Otherwise the spec reports its' \
@@ -654,6 +665,29 @@ _write_attestation() {
   [ "${status}" -ne 0 ]
   grep -q 'never reached the producer-loss phase' "${DRIVER_LOG}"
   ! grep -q 'PASS' "${DRIVER_LOG}"
+  # And the producer was never stopped: no stable picture was ever announced
+  # (owv#198 review round 1).
+  [ -f "${EVENTS_LOG}" ]
+  ! grep -q '^STOP ' "${EVENTS_LOG}"
+}
+
+# why: in the test above the ready file and VIEWER_READY appear at the same
+# instant, so a driver that stops the producer after a fixed delay would still
+# pass. Here the picture is only stable 2 s into the viewer run: the stub
+# records STOP_BEFORE_READY (in ${EVENTS_LOG}.ready) if a STOP line already
+# exists when it writes the ready file, so a stop at a fixed delay or at viewer start is caught
+# (owv#198 review round 1).
+@test "tier_b: the producer is not stopped before the spec writes producer-loss-ready" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_LOSS_READY_DELAY=2
+  [ "${status}" -eq 0 ]
+  # The stub's ready markers go to their own file so the main event log keeps
+  # the shape the order tests above read.
+  [ "$(cat "${EVENTS_LOG}.ready")" = "READY_WRITTEN" ]
+  run grep -c "^STOP ${STUB_PRODUCER}\$" "${EVENTS_LOG}"
+  assert_output "1"
 }
 
 # why: producer-loss-ready only proves the spec reached the producer-loss phase.
