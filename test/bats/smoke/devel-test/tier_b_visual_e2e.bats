@@ -663,6 +663,28 @@ _write_attestation() {
   done
 }
 
+# why: the producer-loss result (status sequence and elapsed time to the
+# terminal state) must be readable from the Tier B log and from the GitHub step
+# summary, not only from a file in the artifact dir (owv#198). The expected
+# strings are hand-written from the literal the spec is stubbed to write
+# (sequence reconnecting -> terminal, 41800 ms), in the two places a reader looks.
+@test "tier_b: a passing producer-loss result is reported in the log and the step summary" {
+  _write_passing_docker_stub
+  _write_attestation
+  local summary="${TMP}/step-summary.md"
+  : >"${summary}"
+
+  run _run_driver_to_completion GITHUB_STEP_SUMMARY="${summary}"
+  [ "${status}" -eq 0 ]
+
+  run grep -cF -- "[tier-b] producer-loss: reconnecting -> terminal after 41800 ms (limit 120000)" "${DRIVER_LOG}"
+  assert_output "1"
+  run grep -cF -- "### Tier B producer-loss" "${summary}"
+  assert_output "1"
+  run grep -cF -- "reconnecting -> terminal after 41800 ms" "${summary}"
+  assert_output "1"
+}
+
 @test "tier_b: an attestation naming a different commit is rejected" {
   _write_passing_docker_stub
   _write_attestation commit=1111111111111111111111111111111111111111

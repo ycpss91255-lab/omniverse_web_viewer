@@ -222,7 +222,7 @@ Guards `script/ci/derive_image_tag.sh`, which decides the GHCR image tag for the
 | `a truncated version tag is refused` | `v0.3` is not MAJOR.MINOR.PATCH |
 | `a dispatch input that is not a version is refused` | Same validation on the escape-hatch path |
 
-## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (52)
+## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (53)
 
 Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. Its header says `Exit 0 = a real browser saw a real, non-black frame`, and the workflow's picture gate believes exactly that -- so exiting 0 without having asserted a picture is the one failure this script may never have. It could: `cleanup()` took `local rc=$?` and ended `exit "${rc}"` while trapped on `EXIT INT TERM`, and on a signal path `$?` is the last COMPLETED command (the boot-wait `sleep 5`, i.e. 0). No GPU, Kit or docker daemon is involved -- a stub `docker` on `PATH` answers just enough for the driver to reach its boot-wait loop and stay there, which is the state under test. The script is copied into the image at `/ci/`.
 
@@ -273,6 +273,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `tier_b: a spec that never reached the producer-loss phase fails the run` | owv#198: the spec exits 0 and writes the attestation but never writes `producer-loss-ready` (skip, early return); the driver treats the missing evidence as a failure ("never reached the producer-loss phase") and prints no PASS line |
 | `tier_b: a producer-loss phase that left no result fails the run` | owv#198: the spec announces `producer-loss-ready` but writes no `producer-loss.json` (threw or was killed while sampling); the stub viewer runs with `OWV_STUB_LOSS_MODE=ready_only`. The driver must exit non-zero, name `producer-loss.json` in its log and print no PASS; announcing the phase is not a verdict. |
 | `tier_b: a producer-loss result that is not a passing sequence fails the run` | owv#198: the stub viewer writes a `producer-loss.json` that is `ok:false`, a `["terminal"]`-only sequence (spaced spelling), or `ok:true` with `elapsedMs` 120001; the driver does not trust the spec's `ok` alone, so it must exit non-zero, name `producer-loss` in its log and print no PASS. |
+| `tier_b: a passing producer-loss result is reported in the log and the step summary` | owv#198: with the stub viewer writing a valid `reconnecting -> terminal` result (41800 ms), the driver logs `[tier-b] producer-loss: reconnecting -> terminal after 41800 ms (limit 120000)` and appends a `### Tier B producer-loss` section with the same line to `$GITHUB_STEP_SUMMARY`; the strings are hand-written, so a driver that only checks the file but never reports it fails |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 

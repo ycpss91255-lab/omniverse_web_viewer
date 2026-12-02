@@ -785,6 +785,17 @@ if ! printf '%s' "${LOSS_JSON}" | grep -q '"ok":true' \
   exit 1
 fi
 
+# Report the result where a reader looks: the Tier B log and the step summary
+# (owv#198). The sequence is fixed by the check above, so it is spelled out.
+LOSS_REPORT="producer-loss: reconnecting -> terminal after ${LOSS_ELAPSED_MS} ms (limit 120000)"
+log "${LOSS_REPORT}"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  {
+    printf '### Tier B producer-loss\n\n'
+    printf '%s\n' "${LOSS_REPORT}"
+  } >>"${GITHUB_STEP_SUMMARY}" 2>/dev/null || true
+fi
+
 # Hand the publisher a value it can require. publish-image refuses to push
 # without it, so a tier-b job that never sampled a frame cannot be laundered
 # into a release by a green job status alone.
