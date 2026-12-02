@@ -222,7 +222,7 @@ Guards `script/ci/derive_image_tag.sh`, which decides the GHCR image tag for the
 | `a truncated version tag is refused` | `v0.3` is not MAJOR.MINOR.PATCH |
 | `a dispatch input that is not a version is refused` | Same validation on the escape-hatch path |
 
-## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (50)
+## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (51)
 
 Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. Its header says `Exit 0 = a real browser saw a real, non-black frame`, and the workflow's picture gate believes exactly that -- so exiting 0 without having asserted a picture is the one failure this script may never have. It could: `cleanup()` took `local rc=$?` and ended `exit "${rc}"` while trapped on `EXIT INT TERM`, and on a signal path `$?` is the last COMPLETED command (the boot-wait `sleep 5`, i.e. 0). No GPU, Kit or docker daemon is involved -- a stub `docker` on `PATH` answers just enough for the driver to reach its boot-wait loop and stay there, which is the state under test. The script is copied into the image at `/ci/`.
 
@@ -271,6 +271,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `the driver takes the VRAM baseline before the producer starts and reports the peak after teardown` | #175: the library is only worth anything if the driver calls it; baseline before the producer's `docker run`, report after teardown in the job log and in the step summary |
 | `tier_b: the producer is stopped only after the viewer reports a stable stream` | owv#198: the driver stops the producer from the host only after the spec announces a stable stream (`producer-loss-ready`); stopping at a fixed delay or at viewer start would cut the stream before any picture. The order is read from the stub's own event log (`VIEWER_READY` before `STOP <producer>`) |
 | `tier_b: a spec that never reached the producer-loss phase fails the run` | owv#198: the spec exits 0 and writes the attestation but never writes `producer-loss-ready` (skip, early return); the driver treats the missing evidence as a failure ("never reached the producer-loss phase") and prints no PASS line |
+| `tier_b: a producer-loss phase that left no result fails the run` | owv#198: the spec announces `producer-loss-ready` but writes no `producer-loss.json` (threw or was killed while sampling); the stub viewer runs with `OWV_STUB_LOSS_MODE=ready_only`. The driver must exit non-zero, name `producer-loss.json` in its log and print no PASS; announcing the phase is not a verdict. |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 

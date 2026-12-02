@@ -761,6 +761,15 @@ if [ ! -f "${LOSS_READY}" ]; then
   exit 1
 fi
 
+# Announcing the phase is not a verdict: the spec writes producer-loss.json
+# with its judged result. No result (spec threw or was killed while sampling)
+# is a failure (owv#198).
+LOSS_RESULT="${ARTIFACT_DIR}/producer-loss.json"
+if [ ! -f "${LOSS_RESULT}" ]; then
+  fail "the producer-loss phase left no result (no ${LOSS_RESULT})"
+  exit 1
+fi
+
 # Hand the publisher a value it can require. publish-image refuses to push
 # without it, so a tier-b job that never sampled a frame cannot be laundered
 # into a release by a green job status alone.

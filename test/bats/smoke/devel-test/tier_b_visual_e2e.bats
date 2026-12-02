@@ -313,6 +313,16 @@ _write_passing_docker_stub() {
     '          if [ "${OWV_STUB_LOSS_MODE:-}" != none ]; then' \
     '            : >"$(dirname "${OWV_STUB_ATT_DST}")/producer-loss-ready"' \
     '          fi' \
+    '          # OWV_STUB_LOSS_MODE=ready_only: ready announced, but no' \
+    '          # producer-loss.json written. Otherwise the spec reports its' \
+    '          # judged result: a hand-written literal.' \
+    '          case "${OWV_STUB_LOSS_MODE:-}" in' \
+    '            none|ready_only) ;;' \
+    '            *)' \
+    '              printf "%s\n" "{\"sequence\":[\"reconnecting\",\"terminal\"],\"elapsedMs\":41800,\"ok\":true}" \' \
+    '                >"$(dirname "${OWV_STUB_ATT_DST}")/producer-loss.json"' \
+    '              ;;' \
+    '          esac' \
     '          if [ -n "${OWV_STUB_ATT_SRC:-}" ] && [ -f "${OWV_STUB_ATT_SRC}" ]; then' \
     '            cp "${OWV_STUB_ATT_SRC}" "${OWV_STUB_ATT_DST}"' \
     '            # What the spec prints when it has its first picture (#147).' \
@@ -607,6 +617,20 @@ _write_attestation() {
   run _run_driver_to_completion OWV_STUB_LOSS_MODE=none
   [ "${status}" -ne 0 ]
   grep -q 'never reached the producer-loss phase' "${DRIVER_LOG}"
+  ! grep -q 'PASS' "${DRIVER_LOG}"
+}
+
+# why: producer-loss-ready only proves the spec reached the producer-loss phase.
+# The verdict is producer-loss.json; a spec that announced readiness but left no
+# result (threw while sampling, was killed) must not leave Tier B green
+# (owv#198).
+@test "tier_b: a producer-loss phase that left no result fails the run" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_LOSS_MODE=ready_only
+  [ "${status}" -ne 0 ]
+  grep -q 'producer-loss.json' "${DRIVER_LOG}"
   ! grep -q 'PASS' "${DRIVER_LOG}"
 }
 
