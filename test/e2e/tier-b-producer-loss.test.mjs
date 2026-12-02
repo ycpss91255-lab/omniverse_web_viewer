@@ -54,3 +54,16 @@ test('pollUntil: a check that never turns true rejects with timed out instead of
   // Hand-written: checks at t=0,250,500,750,1000 -> 5 calls, then give up.
   assert.equal(calls, 5);
 });
+
+test('judgeProducerLoss: a terminal state one ms past the deadline is not ok and the reason names the deadline', () => {
+  const verdict = judgeProducerLoss([
+    { t: 1200, text: STOPPED_TEXT, error: false },
+    { t: 120001, text: TERMINATED_TEXT, error: true },
+  ]);
+
+  assert.equal(verdict.ok, false);
+  assert.deepEqual(verdict.sequence, ['reconnecting', 'terminal']);
+  // Hand-written: the failure message must say why (late), with the 120000 ms
+  // limit, not a generic "unexpected sequence".
+  assert.match(verdict.reason, /120000/);
+});

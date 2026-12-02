@@ -761,7 +761,7 @@ The Tier B session warm-up decision (#126), run in the `devel-test` image by `ti
 
 ## test/e2e/tier-b-producer-loss.test.mjs (3, node --test)
 
-The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_producer_loss.bats`. The status texts are copied from `apps/stream-only/src/streamStatus.js`, not derived from the module. Covers: streaming, then reconnecting, then terminal inside the deadline is ok, with the observed sequence and the elapsed time to the terminal state. `producerLossBudgetMs` adds the stop wait and the margin on top of the deadline (120000 + 60000 + 30000 = 210000), the budget the spec adds to its own test timeout. `pollUntil` is bounded: driven by a fake clock, a check that never turns true rejects with `timed out after 1000 ms` after exactly 5 checks (t=0,250,500,750,1000) instead of waiting forever.
+The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_producer_loss.bats`. The status texts are copied from `apps/stream-only/src/streamStatus.js`, not derived from the module. Covers: streaming, then reconnecting, then terminal inside the deadline is ok, with the observed sequence and the elapsed time to the terminal state. `producerLossBudgetMs` adds the stop wait and the margin on top of the deadline (120000 + 60000 + 30000 = 210000), the budget the spec adds to its own test timeout. `pollUntil` is bounded: driven by a fake clock, a check that never turns true rejects with `timed out after 1000 ms` after exactly 5 checks (t=0,250,500,750,1000) instead of waiting forever. A terminal state at 120001 ms (one ms past the deadline) is not ok, and the reason names the 120000 ms deadline rather than a generic `unexpected sequence`.
 
 ## test/e2e/ (11, Playwright + headless Chromium)
 
