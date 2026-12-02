@@ -9,6 +9,7 @@
 
 ### Added
 - test：Tier B 判定新增純函式 `hasPatch` / `isVerifiedPicture`（`test/e2e/tier-b-warmup.mjs`），除亮度門檻外還要求已知色塊比例 `>= minPatchFraction`（含邊界），`visual_thresholds.json` 新增 `patchColor`（品紅 255,0,255）、`patchTolerance`（逐通道 64，容許串流壓縮色偏）與 `minPatchFraction`；亮度過關但缺色塊的畫面（isaac 預設灰格情形）判為失敗（owv#143 第一步，producer、spec reducer 與 attestation 接線另見後續 commit，Refs #143）。
+- test：Tier B 新增共用純函式 `isPatchPixel` / `reduceFrame`（`test/e2e/tier-b-warmup.mjs`），依 `patchColor` 與 `patchTolerance`（逐通道）計算色塊像素比例 `patchFraction`，由單元測試以手算 buffer 驗證容許值內外與 stride（spec 改用、producer 與 attestation 接線另見後續 commit，Refs #143）。
 - CI：Tier B driver 在 spec 回報畫面穩定（`producer-loss-ready`）之後，才由 host 端 `docker stop` producer，且停在畫面通過之後而非固定延遲或 viewer 啟動時（owv#198 第二步；producer-loss 的 spec 階段與 fail-closed 檢查另見後續 commit）。
 - CI：Tier B driver 在 attestation 驗證通過後，若 spec 從未寫出 `producer-loss-ready`（略過 producer-loss 階段）即 fail-closed 並印出 `never reached the producer-loss phase`，不再讓缺少證據的 run 保持綠燈（owv#198 第三步；其餘 fail-closed 檢查另見後續 commit）。
 - CI：Tier B driver 在 spec 已宣告 `producer-loss-ready` 卻沒有寫出 `producer-loss.json`（取樣中途丟例外或被終止）時 fail-closed，不再以 PASS 結束（owv#198 第四步）。

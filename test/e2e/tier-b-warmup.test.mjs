@@ -201,3 +201,45 @@ test('owv#143: luma passes but the known-colour patch is absent => not a verifie
   assert.equal(isPicture(frame, THRESHOLDS), true, 'luma alone accepts this frame');
   assert.equal(warmup.isVerifiedPicture(frame, THRESHOLDS), false);
 });
+
+test('owv#143: reduceFrame counts patch-coloured pixels within tolerance, at the given stride', () => {
+  // 100 RGBA pixels, worked by hand (patchColor 255,0,255; tolerance 64 per
+  // channel, both read from visual_thresholds.json):
+  //   idx 0,2,4,6,8   exactly (255,0,255)        in
+  //   idx 10,12,14    (230,20,225): diffs 25,20,30   in, inside tolerance
+  //   idx 16,18       (190,0,255): R diff 65     out, just past tolerance
+  //   idx 1,3         exactly (255,0,255)        in, but odd indices
+  //   all others      grey 128
+  const rgba = new Uint8ClampedArray(100 * 4);
+  const put = (i, r, g, b) => rgba.set([r, g, b, 255], i * 4);
+  for (let i = 0; i < 100; i += 1) {
+    put(i, 128, 128, 128);
+  }
+  for (const i of [0, 2, 4, 6, 8, 1, 3]) {
+    put(i, 255, 0, 255);
+  }
+  for (const i of [10, 12, 14]) {
+    put(i, 230, 20, 225);
+  }
+  for (const i of [16, 18]) {
+    put(i, 190, 0, 255);
+  }
+
+  // Stride 1 looks at all 100 pixels: 5 + 2 exact + 3 tolerated = 10.
+  const every = warmup.reduceFrame(rgba, THRESHOLDS, 40, 1);
+  assert.equal(every.sampled, 100);
+  assert.equal(every.patchFraction, 0.1);
+
+  // Stride 2 looks at the 50 even pixels: 5 exact + 3 tolerated = 8.
+  const evens = warmup.reduceFrame(rgba, THRESHOLDS, 40, 2);
+  assert.equal(evens.sampled, 50);
+  assert.equal(evens.patchFraction, 0.16);
+
+  // The producer's checkerboard tiles are grey (62 and 15): no patch pixel.
+  const board = new Uint8ClampedArray(100 * 4);
+  for (let i = 0; i < 100; i += 1) {
+    const v = i % 2 === 0 ? 62 : 15;
+    board.set([v, v, v, 255], i * 4);
+  }
+  assert.equal(warmup.reduceFrame(board, THRESHOLDS, 40, 1).patchFraction, 0);
+});
