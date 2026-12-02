@@ -626,7 +626,7 @@ rm -f "${ARTIFACT_DIR}/tier-b-attestation.json"
 # from an earlier run must not trigger the stop, so it is removed first.
 LOSS_READY="${ARTIFACT_DIR}/producer-loss-ready"
 VIEWER_EXITED="${ARTIFACT_DIR}/.viewer-exited"
-rm -f "${LOSS_READY}" "${VIEWER_EXITED}"
+rm -f "${LOSS_READY}" "${VIEWER_EXITED}" "${ARTIFACT_DIR}/producer-stopped"
 
 # _producer_loss_watch -- stop the producer once the spec reports a stable
 # stream. Gives up when the viewer has exited without announcing it.
@@ -640,6 +640,8 @@ _producer_loss_watch() {
   done
   log "stopping producer after stable picture"
   docker stop --time 2 "${PRODUCER_NAME}" >/dev/null 2>&1 || true
+  # Tell the spec the producer is gone; it samples #stream-status from here.
+  : >"${ARTIFACT_DIR}/producer-stopped"
 }
 _producer_loss_watch &
 LOSS_WATCHER_PID=$!

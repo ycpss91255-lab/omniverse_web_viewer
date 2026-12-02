@@ -328,6 +328,19 @@ _write_passing_docker_stub() {
     '                >"$(dirname "${OWV_STUB_ATT_DST}")/producer-loss.json"' \
     '              ;;' \
     '          esac' \
+    '          # OWV_STUB_WAIT_STOPPED=1: like the spec, wait (bounded, 10 s)' \
+    '          # for the driver to say the producer was stopped, and record' \
+    '          # that it did (owv#198).' \
+    '          if [ "${OWV_STUB_WAIT_STOPPED:-}" = 1 ]; then' \
+    '            stopped_file="$(dirname "${OWV_STUB_ATT_DST}")/producer-stopped"' \
+    '            for _ in $(seq 1 100); do' \
+    '              [ -f "${stopped_file}" ] && break' \
+    '              sleep 0.1' \
+    '            done' \
+    '            if [ -f "${stopped_file}" ]; then' \
+    '              printf "SAW_PRODUCER_STOPPED\\n" >>"${OWV_STUB_EVENTS}"' \
+    '            fi' \
+    '          fi' \
     '          if [ -n "${OWV_STUB_ATT_SRC:-}" ] && [ -f "${OWV_STUB_ATT_SRC}" ]; then' \
     '            cp "${OWV_STUB_ATT_SRC}" "${OWV_STUB_ATT_DST}"' \
     '            # What the spec prints when it has its first picture (#147).' \
@@ -610,6 +623,22 @@ _write_attestation() {
   run grep -n -E '^(VIEWER_READY|STOP )' "${EVENTS_LOG}"
   [ "${lines[0]}" = "1:VIEWER_READY" ]
   [ "${lines[1]}" = "2:STOP ${STUB_PRODUCER}" ]
+}
+
+# why: The spec samples #stream-status only once the driver says the producer
+# is really stopped (producer-stopped); a driver that stops the producer but
+# never says so leaves the spec waiting until its bounded wait times out
+# (owv#198). Expected order comes from the stub's own event log.
+@test "tier_b: the driver tells the spec the producer was stopped, after the stop" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_WAIT_STOPPED=1
+  [ "${status}" -eq 0 ]
+  run grep -n -E '^(VIEWER_READY|STOP |SAW_PRODUCER_STOPPED)' "${EVENTS_LOG}"
+  [ "${lines[0]}" = "1:VIEWER_READY" ]
+  [ "${lines[1]}" = "2:STOP ${STUB_PRODUCER}" ]
+  [ "${lines[2]}" = "3:SAW_PRODUCER_STOPPED" ]
 }
 
 # why: A spec that exits 0 and writes the attestation, but skips the
