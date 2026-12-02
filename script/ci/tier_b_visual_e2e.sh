@@ -339,6 +339,9 @@ _report_boot_phases() {
 # them, and the signal paths get an EXPLICIT non-zero of their own (128+signo,
 # the shell convention) so a killed run can never be read as a pass.
 cleanup() {
+  if [ -n "${LOSS_WATCHER_PID:-}" ]; then
+    kill "${LOSS_WATCHER_PID}" 2>/dev/null || true
+  fi
   # Save the producer log BEFORE removing it -- it is the only diagnosis a
   # nightly failure leaves behind. Timestamped (#147): every line says when
   # it was written, which is what the boot phases are read from.
@@ -616,6 +619,35 @@ log "producer is streaming; handing over to the browser"
 # written by the acceptance spec, in this run, or not exist.
 rm -f "${ARTIFACT_DIR}/tier-b-attestation.json"
 
+# Producer loss (owv#198). The browser runs inside the viewer container, which
+# has no docker, so the producer is stopped from here: a watcher waits for the
+# spec to announce a stable stream (producer-loss-ready, written only after
+# its picture gate has passed) and only then stops the producer. A stale file
+# from an earlier run must not trigger the stop, so it is removed first.
+LOSS_READY="${ARTIFACT_DIR}/producer-loss-ready"
+VIEWER_EXITED="${ARTIFACT_DIR}/.viewer-exited"
+rm -f "${LOSS_READY}" "${VIEWER_EXITED}" "${ARTIFACT_DIR}/producer-stopped"
+
+# _producer_loss_watch -- stop the producer once the spec reports a stable
+# stream. Gives up when the viewer has exited without announcing it.
+_producer_loss_watch() {
+  local interval="${TIER_B_LOSS_POLL_SECONDS:-1}"
+  while [ ! -f "${LOSS_READY}" ]; do
+    if [ -f "${VIEWER_EXITED}" ]; then
+      return 0
+    fi
+    sleep "${interval}"
+  done
+  log "stopping producer after stable picture"
+  # Tell the spec the producer is gone only when it really is; a failed stop
+  # leaves no marker, and the driver fails the run for it (owv#198).
+  if docker stop --time 2 "${PRODUCER_NAME}" >/dev/null 2>&1; then
+    : >"${ARTIFACT_DIR}/producer-stopped"
+  fi
+}
+_producer_loss_watch &
+LOSS_WATCHER_PID=$!
+
 # The viewer's output is also kept in the evidence directory: the acceptance
 # spec prints its first-frame time there, the last boot phase (#147). Under
 # pipefail the pipeline's status is docker's whenever tee succeeds.
@@ -632,6 +664,12 @@ docker run --rm \
   -v "${ARTIFACT_DIR}":/artifacts \
   "${VIEWER_IMAGE}" \
   bash /e2e/run-tier-b.sh 2>&1 | tee "${VIEWER_LOG}" || rc=$?
+
+: >"${VIEWER_EXITED}"
+if [ "${rc}" -ne 0 ]; then
+  kill "${LOSS_WATCHER_PID}" 2>/dev/null || true
+fi
+wait "${LOSS_WATCHER_PID}" 2>/dev/null || true
 
 if [ "${rc}" -ne 0 ]; then
   fail "visual acceptance failed (exit ${rc}); producer log tail follows"
@@ -718,6 +756,56 @@ if ! printf '%s\n' "${ATTESTATION_SUMMARY}" \
 fi
 
 log "attestation verified: ${ATTESTATION_SUMMARY}"
+
+# The producer-loss phase must have run (owv#198). A spec that exits 0 having
+# written the attestation but never announced producer-loss-ready skipped it;
+# absence of evidence is a failure, not a pass.
+if [ ! -f "${LOSS_READY}" ]; then
+  fail "the spec never reached the producer-loss phase (no ${LOSS_READY})"
+  exit 1
+fi
+
+# A producer that could not be stopped is still streaming, so any result the
+# spec wrote cannot be about a real loss (owv#198).
+if [ ! -f "${ARTIFACT_DIR}/producer-stopped" ]; then
+  fail "producer was never stopped (no ${ARTIFACT_DIR}/producer-stopped)"
+  exit 1
+fi
+
+# Announcing the phase is not a verdict: the spec writes producer-loss.json
+# with its judged result. No result (spec threw or was killed while sampling)
+# is a failure (owv#198).
+LOSS_RESULT="${ARTIFACT_DIR}/producer-loss.json"
+if [ ! -f "${LOSS_RESULT}" ]; then
+  fail "the producer-loss phase left no result (no ${LOSS_RESULT})"
+  exit 1
+fi
+
+# The spec's "ok" is not trusted alone: re-check the result (owv#198). Spaces
+# are dropped so a spaced or compact spelling reads the same; the terminal
+# state must come after reconnecting, inside TERMINAL_ESCALATION_MS (120000).
+LOSS_JSON="$(tr -d ' \t\r\n' <"${LOSS_RESULT}")"
+LOSS_ELAPSED_MS="$(printf '%s' "${LOSS_JSON}" \
+  | sed -n 's/.*"elapsedMs":\([0-9][0-9]*\)[,}].*/\1/p')"
+if ! printf '%s' "${LOSS_JSON}" | grep -q '"ok":true' \
+  || ! printf '%s' "${LOSS_JSON}" \
+    | grep -q '"sequence":\["reconnecting","terminal"\]' \
+  || [ -z "${LOSS_ELAPSED_MS}" ] \
+  || [ "${LOSS_ELAPSED_MS}" -gt 120000 ]; then
+  fail "the producer-loss result is not reconnecting -> terminal within 120000 ms: ${LOSS_JSON}"
+  exit 1
+fi
+
+# Report the result where a reader looks: the Tier B log and the step summary
+# (owv#198). The sequence is fixed by the check above, so it is spelled out.
+LOSS_REPORT="producer-loss: reconnecting -> terminal after ${LOSS_ELAPSED_MS} ms (limit 120000)"
+log "${LOSS_REPORT}"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  {
+    printf '### Tier B producer-loss\n\n'
+    printf '%s\n' "${LOSS_REPORT}"
+  } >>"${GITHUB_STEP_SUMMARY}" 2>/dev/null || true
+fi
 
 # Hand the publisher a value it can require. publish-image refuses to push
 # without it, so a tier-b job that never sampled a frame cannot be laundered

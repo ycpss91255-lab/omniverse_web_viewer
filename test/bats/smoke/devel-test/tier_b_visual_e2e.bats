@@ -40,6 +40,7 @@ setup() {
   DRIVER_LOG="${TMP}/driver.log"
   STARTED="${TMP}/producer-started"
   ARGV_LOG="${TMP}/docker-argv.log"
+  EVENTS_LOG="${TMP}/events.log"
   ATT_SRC="${TMP}/staged-attestation.json"
   # The driver refuses to start without a scene file (#103). Its content is
   # irrelevant here -- no Kit runs it -- only that it exists and where the
@@ -264,7 +265,17 @@ _write_passing_docker_stub() {
     '    done' \
     '    exit 0' \
     '    ;;' \
-    '  rm | stop | kill) exit 0 ;;' \
+    '  stop)' \
+    '    # The order of events, written by the stub itself (owv#198): the' \
+    '    # last argument of `docker stop` is the container name.' \
+    '    if [ -n "${OWV_STUB_EVENTS:-}" ]; then' \
+    '      printf "STOP %s\\n" "${!#}" >>"${OWV_STUB_EVENTS}"' \
+    '    fi' \
+    '    # OWV_STUB_STOP_FAIL=1: the daemon refuses to stop the container.' \
+    '    if [ "${OWV_STUB_STOP_FAIL:-}" = 1 ]; then exit 1; fi' \
+    '    exit 0' \
+    '    ;;' \
+    '  rm | kill) exit 0 ;;' \
     '  run)' \
     '    printf "%s\\n" "$*" >>"${OWV_STUB_ARGV}"' \
     '    # The producer starts: remember when, so its log can unfold in time.' \
@@ -293,6 +304,56 @@ _write_passing_docker_stub() {
     '    for a in "$@"; do' \
     '      case "${a}" in' \
     '        */viewer:*)' \
+    '          # What the spec does once its picture gate has passed: it' \
+    '          # announces the stable stream and waits for the producer to' \
+    '          # be stopped (owv#198).' \
+    '          if [ -n "${OWV_STUB_EVENTS:-}" ]; then' \
+    '            printf "VIEWER_READY\\n" >>"${OWV_STUB_EVENTS}"' \
+    '          fi' \
+    '          # OWV_STUB_LOSS_MODE=none: a spec that never reached the' \
+    '          # producer-loss phase and so never wrote the ready file.' \
+    '          # OWV_STUB_LOSS_READY_DELAY=N: the picture is only stable N' \
+    '          # seconds in; a driver that stops the producer earlier (fixed' \
+    '          # delay, viewer start) is caught by STOP_BEFORE_READY below.' \
+    '          if [ -n "${OWV_STUB_LOSS_READY_DELAY:-}" ]; then' \
+    '            sleep "${OWV_STUB_LOSS_READY_DELAY}"' \
+    '          fi' \
+    '          if [ "${OWV_STUB_LOSS_MODE:-}" != none ]; then' \
+    '            if [ -f "${OWV_STUB_EVENTS:-/nonexistent}" ] \' \
+    '              && grep -q "^STOP " "${OWV_STUB_EVENTS}"; then' \
+    '              printf "STOP_BEFORE_READY\\n" >>"${OWV_STUB_EVENTS}.ready"' \
+    '            fi' \
+    '            : >"$(dirname "${OWV_STUB_ATT_DST}")/producer-loss-ready"' \
+    '            printf "READY_WRITTEN\\n" >>"${OWV_STUB_EVENTS}.ready"' \
+    '          fi' \
+    '          # OWV_STUB_LOSS_MODE=ready_only: ready announced, but no' \
+    '          # producer-loss.json written. Otherwise the spec reports its' \
+    '          # judged result: a hand-written literal, or the content of the' \
+    '          # file OWV_STUB_LOSS_MODE names.' \
+    '          case "${OWV_STUB_LOSS_MODE:-}" in' \
+    '            none|ready_only) ;;' \
+    '            /*)' \
+    '              cp "${OWV_STUB_LOSS_MODE}" \' \
+    '                "$(dirname "${OWV_STUB_ATT_DST}")/producer-loss.json"' \
+    '              ;;' \
+    '            *)' \
+    '              printf "%s\n" "{\"sequence\":[\"reconnecting\",\"terminal\"],\"elapsedMs\":41800,\"ok\":true}" \' \
+    '                >"$(dirname "${OWV_STUB_ATT_DST}")/producer-loss.json"' \
+    '              ;;' \
+    '          esac' \
+    '          # OWV_STUB_WAIT_STOPPED=1: like the spec, wait (bounded, 10 s)' \
+    '          # for the driver to say the producer was stopped, and record' \
+    '          # that it did (owv#198).' \
+    '          if [ "${OWV_STUB_WAIT_STOPPED:-}" = 1 ]; then' \
+    '            stopped_file="$(dirname "${OWV_STUB_ATT_DST}")/producer-stopped"' \
+    '            for _ in $(seq 1 100); do' \
+    '              [ -f "${stopped_file}" ] && break' \
+    '              sleep 0.1' \
+    '            done' \
+    '            if [ -f "${stopped_file}" ]; then' \
+    '              printf "SAW_PRODUCER_STOPPED\\n" >>"${OWV_STUB_EVENTS}"' \
+    '            fi' \
+    '          fi' \
     '          if [ -n "${OWV_STUB_ATT_SRC:-}" ] && [ -f "${OWV_STUB_ATT_SRC}" ]; then' \
     '            cp "${OWV_STUB_ATT_SRC}" "${OWV_STUB_ATT_DST}"' \
     '            # What the spec prints when it has its first picture (#147).' \
@@ -498,6 +559,7 @@ _run_driver_to_completion() {
     OWV_STUB_VERIFIER_IMAGES="${VERIFIER_IMAGES}" \
     OWV_STUB_ATT_DST="${ARTIFACTS}/${ATTESTATION_NAME}" \
     OWV_STUB_T0="${TMP}/producer-t0" \
+    OWV_STUB_EVENTS="${EVENTS_LOG}" \
     GITHUB_ACTIONS= \
     TIER_B_INSTANCE="${STUB_INSTANCE}" \
     TIER_B_PRODUCER_IMAGE="stub/producer:0.0.0" \
@@ -507,6 +569,7 @@ _run_driver_to_completion() {
     TIER_B_SIGNAL_PORT="49399" \
     TIER_B_ARTIFACT_DIR="${ARTIFACTS}" \
     TIER_B_BOOT_TIMEOUT="30" \
+    TIER_B_LOSS_POLL_SECONDS="0.1" \
     "$@" \
     bash "${DRIVER}" >"${DRIVER_LOG}" 2>&1 || rc=$?
   return "${rc}"
@@ -558,6 +621,146 @@ _write_attestation() {
   run _run_driver_to_completion
   [ "${status}" -ne 0 ]
   grep -qiE 'attestation|evidence' "${DRIVER_LOG}"
+}
+
+# why: Stopping the producer at a fixed delay, or when the viewer merely starts,
+# would cut the stream before there is a stable picture, so "reconnecting" would
+# prove nothing about a stream that was running (owv#198). The expected order
+# comes from the stub's own event log, not from the driver.
+@test "tier_b: the producer is stopped only after the viewer reports a stable stream" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion
+  [ -f "${EVENTS_LOG}" ]
+  run grep -n -E '^(VIEWER_READY|STOP )' "${EVENTS_LOG}"
+  [ "${lines[0]}" = "1:VIEWER_READY" ]
+  [ "${lines[1]}" = "2:STOP ${STUB_PRODUCER}" ]
+}
+
+# why: The spec samples #stream-status only once the driver says the producer
+# is really stopped (producer-stopped); a driver that stops the producer but
+# never says so leaves the spec waiting until its bounded wait times out
+# (owv#198). Expected order comes from the stub's own event log.
+@test "tier_b: the driver tells the spec the producer was stopped, after the stop" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_WAIT_STOPPED=1
+  [ "${status}" -eq 0 ]
+  run grep -n -E '^(VIEWER_READY|STOP |SAW_PRODUCER_STOPPED)' "${EVENTS_LOG}"
+  [ "${lines[0]}" = "1:VIEWER_READY" ]
+  [ "${lines[1]}" = "2:STOP ${STUB_PRODUCER}" ]
+  [ "${lines[2]}" = "3:SAW_PRODUCER_STOPPED" ]
+}
+
+# why: A spec that exits 0 and writes the attestation, but skips the
+# producer-loss phase (skip, early return), must not leave Tier B green: the
+# driver treats the absence of producer-loss evidence as a failure (owv#198).
+@test "tier_b: a spec that never reached the producer-loss phase fails the run" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_LOSS_MODE=none
+  [ "${status}" -ne 0 ]
+  grep -q 'never reached the producer-loss phase' "${DRIVER_LOG}"
+  ! grep -q 'PASS' "${DRIVER_LOG}"
+  # And the producer was never stopped: no stable picture was ever announced
+  # (owv#198 review round 1).
+  [ -f "${EVENTS_LOG}" ]
+  ! grep -q '^STOP ' "${EVENTS_LOG}"
+}
+
+# why: in the test above the ready file and VIEWER_READY appear at the same
+# instant, so a driver that stops the producer after a fixed delay would still
+# pass. Here the picture is only stable 2 s into the viewer run: the stub
+# records STOP_BEFORE_READY (in ${EVENTS_LOG}.ready) if a STOP line already
+# exists when it writes the ready file, so a stop at a fixed delay or at viewer start is caught
+# (owv#198 review round 1).
+@test "tier_b: the producer is not stopped before the spec writes producer-loss-ready" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_LOSS_READY_DELAY=2
+  [ "${status}" -eq 0 ]
+  # The stub's ready markers go to their own file so the main event log keeps
+  # the shape the order tests above read.
+  [ "$(cat "${EVENTS_LOG}.ready")" = "READY_WRITTEN" ]
+  run grep -c "^STOP ${STUB_PRODUCER}\$" "${EVENTS_LOG}"
+  assert_output "1"
+}
+
+# why: producer-loss-ready only proves the spec reached the producer-loss phase.
+# The verdict is producer-loss.json; a spec that announced readiness but left no
+# result (threw while sampling, was killed) must not leave Tier B green
+# (owv#198).
+@test "tier_b: a producer-loss phase that left no result fails the run" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_LOSS_MODE=ready_only
+  [ "${status}" -ne 0 ]
+  grep -q 'producer-loss.json' "${DRIVER_LOG}"
+  ! grep -q 'PASS' "${DRIVER_LOG}"
+}
+
+# why: A producer that `docker stop` could not stop is still streaming, so a
+# passing producer-loss.json from the spec cannot be about a real loss. The
+# driver must not report a producer it failed to stop as stopped (owv#198).
+@test "tier_b: a producer that could not be stopped fails the run" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_STOP_FAIL=1
+  [ "${status}" -ne 0 ]
+  grep -q 'producer was never stopped' "${DRIVER_LOG}"
+  ! grep -q 'PASS' "${DRIVER_LOG}"
+}
+
+# why: the driver does not trust the spec's own "ok" alone. A result that is
+# not a reconnecting -> terminal sequence inside 120000 ms must fail the run
+# even when it claims ok:true, and ok:false must fail it too. Each row is a
+# hand-written literal, in a different human spelling (spaced / compact)
+# (owv#198).
+@test "tier_b: a producer-loss result that is not a passing sequence fails the run" {
+  local bad
+  local -a rows=(
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":41800,"ok":false}'
+    '{ "ok": true, "sequence": ["terminal"], "elapsedMs": 41800 }'
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":120001,"ok":true}'
+  )
+  for bad in "${rows[@]}"; do
+    _write_passing_docker_stub
+    _write_attestation
+    printf '%s\n' "${bad}" >"${TMP}/loss-bad.json"
+
+    run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-bad.json"
+    [ "${status}" -ne 0 ]
+    grep -q 'producer-loss' "${DRIVER_LOG}"
+    ! grep -q 'PASS' "${DRIVER_LOG}"
+  done
+}
+
+# why: the producer-loss result (status sequence and elapsed time to the
+# terminal state) must be readable from the Tier B log and from the GitHub step
+# summary, not only from a file in the artifact dir (owv#198). The expected
+# strings are hand-written from the literal the spec is stubbed to write
+# (sequence reconnecting -> terminal, 41800 ms), in the two places a reader looks.
+@test "tier_b: a passing producer-loss result is reported in the log and the step summary" {
+  _write_passing_docker_stub
+  _write_attestation
+  local summary="${TMP}/step-summary.md"
+  : >"${summary}"
+
+  run _run_driver_to_completion GITHUB_STEP_SUMMARY="${summary}"
+  [ "${status}" -eq 0 ]
+
+  run grep -cF -- "[tier-b] producer-loss: reconnecting -> terminal after 41800 ms (limit 120000)" "${DRIVER_LOG}"
+  assert_output "1"
+  run grep -cF -- "### Tier B producer-loss" "${summary}"
+  assert_output "1"
+  run grep -cF -- "reconnecting -> terminal after 41800 ms" "${summary}"
+  assert_output "1"
 }
 
 @test "tier_b: an attestation naming a different commit is rejected" {
