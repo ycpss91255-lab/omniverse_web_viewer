@@ -8,6 +8,7 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
+- test：Tier B producer 場景（`test/e2e/producer/tier_b_producer.py`）新增一塊自發光洋紅色塊 `/World/ColorPatch`（`PATCH_RGB`，與 `visual_thresholds.json` 的 `patchColor` 同值），保留原棋盤格（維持已驗證的亮度基準，並作為色塊要區分的灰畫面）(owv#143)
 - test：`verify_tier_b_attestation.py` 新增必要欄位 `patchFraction`，低於 `visual_thresholds.json` 的 `minPatchFraction`（可用 `OWV_MIN_PATCH_FRACTION` 覆寫）即 exit 1，訊息為 `attested frame has no known-color patch`；亮度過關但缺色塊的 attestation 不再被放行（owv#143，Refs #143）。
 - test：Tier B 判定新增純函式 `hasPatch` / `isVerifiedPicture`（`test/e2e/tier-b-warmup.mjs`），除亮度門檻外還要求已知色塊比例 `>= minPatchFraction`（含邊界），`visual_thresholds.json` 新增 `patchColor`（品紅 255,0,255）、`patchTolerance`（逐通道 64，容許串流壓縮色偏）與 `minPatchFraction`；亮度過關但缺色塊的畫面（isaac 預設灰格情形）判為失敗（owv#143 第一步，producer、spec reducer 與 attestation 接線另見後續 commit，Refs #143）。
 - test：Tier B 新增共用純函式 `isPatchPixel` / `reduceFrame`（`test/e2e/tier-b-warmup.mjs`），依 `patchColor` 與 `patchTolerance`（逐通道）計算色塊像素比例 `patchFraction`，由單元測試以手算 buffer 驗證容許值內外與 stride（spec 改用、producer 與 attestation 接線另見後續 commit，Refs #143）。

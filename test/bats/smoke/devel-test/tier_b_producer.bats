@@ -51,6 +51,23 @@ print("leaked=" + ",".join(leaked))'
   assert_output "leaked="
 }
 
+# why: The verdict (verify_tier_b_attestation.py, the spec, the warm-up
+# predicate) counts pixels near patchColor in visual_thresholds.json. A scene
+# that paints the patch a different colour would make every real frame fail
+# the patch check (owv#143), and nothing hosted would say why, so the scene's
+# patch colour is compared with the one the verdict looks for.
+@test "tier_b_producer: the scene's patch colour is the one the verdict counts (owv#143)" {
+  run _py '
+import json
+with open("/ci/visual_thresholds.json") as f:
+    want = json.load(f)["patchColor"]
+print("scene=" + ",".join(str(c) for c in p.PATCH_RGB))
+print("verdict=" + ",".join(str(c) for c in want))'
+  assert_success
+  assert_output "scene=255,0,255
+verdict=255,0,255"
+}
+
 # why: The driver passes nothing but the environment, so the defaults are the
 # values Tier B runs with whenever a variable is missing
 @test "tier_b_producer: with no environment it uses the documented defaults" {

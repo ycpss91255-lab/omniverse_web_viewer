@@ -311,7 +311,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `sampler is nvidia-smi -l 1 in the background, stop takes a final sample and kills it` | The sampler is exactly `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 1` in the background (not a shell polling loop), already running when `tbv_start_sampler` returns. `tbv_stop_sampler` takes one more one-shot sample after the loop and the process is gone afterwards (a leaked `-l 1` child would hang the CI step). `--query-compute-apps` is never used |
 | `sampler writes after the final sample do not overwrite it (O_APPEND)` | The fake sampler writes once more in its TERM handler, after `tbv_stop_sampler` appended the final one-shot sample. The file must read `5555`, `2222`, `7777` in that order: a sampler opened with `>` (own offset) would overwrite the final line and leave `5555`, `7777` (#176) |
 
-## test/bats/smoke/devel-test/tier_b_producer.bats (12)
+## test/bats/smoke/devel-test/tier_b_producer.bats (13)
 
 The contract of `test/e2e/producer/tier_b_producer.py`, the scene Tier B looks at (#103). It used to be isaac's, baked into `isaac-stream-source` and tested there; moving it here moves the obligation, because the only other thing that runs it is Tier B -- nightly, on a GPU, where a wrong Kit setting is a 15-minute boot timeout. Checks what can be checked without Isaac Sim, in the devel-test image (copied to `/e2e-producer/`). The stage, camera and streaming need Kit and a GPU; Tier B's frame thresholds are their test.
 
@@ -329,6 +329,7 @@ The contract of `test/e2e/producer/tier_b_producer.py`, the scene Tier B looks a
 | `the boot lines the scene prints are the ones the driver reads` | `START_MARKER` and `APP_READY_MARKER` must equal the driver's `KIT_START_MARKER` and `APP_READY_MARKER` (#147); drift would leave a phase silently never seen |
 | `main prints the start line before Isaac Sim, the app line after it` | Runs `main()` against a stand-in `isaacsim` that announces its import and its construction: the start line comes before the import, the app line right after `SimulationApp()` returns, and the app is still closed when the scene then fails |
 | `--help works without Isaac Sim` | Cheapest proof the file parses and its top level imports nothing heavy |
+| `the scene's patch colour is the one the verdict counts (owv#143)` | `PATCH_RGB` (the emissive magenta panel the scene adds) must equal `patchColor` in `visual_thresholds.json`, the colour the spec, the warm-up predicate and the verifier count; a scene painting the patch another colour would fail every real frame on the patch check with nothing hosted saying why |
 
 ## test/bats/smoke/devel-test/tier_b_warmup.bats (3)
 
