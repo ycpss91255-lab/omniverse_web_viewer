@@ -396,7 +396,7 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | `a shell-form runtime CMD is refused rather than guessed at` | 只接受單行 exec form，其他 exit 2 |
 | `a SERVE_PORT that is already answering is refused, not passed` | port 已被佔用時 serve 會換 port，不能拿別人的 200 當通過 |
 
-## test/bats/smoke/devel-test/verify_tier_b_attestation.bats (30)
+## test/bats/smoke/devel-test/verify_tier_b_attestation.bats (31)
 
 Refusal-branch coverage for `script/ci/verify_tier_b_attestation.py`, the Python verifier that re-checks attestation numbers and binds them to the commit and run being published. The script exits 0 only when the attestation file contains valid JSON with every required field, correct bindings, and threshold-passing numbers. Missing file, unreadable file, malformed JSON, a missing or non-numeric field, a degenerate frame, a commit or run mismatch -- every one exits 1.
 
@@ -427,6 +427,7 @@ Refusal-branch coverage for `script/ci/verify_tier_b_attestation.py`, the Python
 | `meanLuma below threshold is refused` | Below `OWV_MIN_MEAN_LUMA` default (8) |
 | `maxLuma below threshold is refused` | Below `OWV_MIN_MAX_LUMA` default (32) |
 | `brightFraction below threshold is refused` | Below `OWV_MIN_BRIGHT_FRACTION` default (0.1) |
+| `luma ok but patchFraction below threshold is refused (owv#143)` | 亮度過關但 `patchFraction` 低於 `minPatchFraction`（0.01）：isaac 預設灰格情形，exit 1 |
 | `custom threshold raises the bar` | `OWV_MIN_MEAN_LUMA=100` makes a passing frame fail |
 | `non-numeric threshold env is refused` | `env_float` rejects junk |
 | `valid doc without binding is accepted` | No `GITHUB_SHA` / `GITHUB_RUN_ID` in env |

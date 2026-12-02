@@ -19,7 +19,7 @@ teardown() {
 
 _valid_doc() {
   cat <<'DOC'
-{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"commit":"abc123","run_id":"99"}
+{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":0.05,"commit":"abc123","run_id":"99"}
 DOC
 }
 
@@ -223,6 +223,16 @@ _run_verifier_with_binding() {
   [[ "$output" == *"not a whole number of pixels"* ]]
 }
 
+# why: owv#143 -- luma passes (isaac default grey grid equivalent) but the
+# known-colour patch is below minPatchFraction (0.01 in visual_thresholds.json)
+@test "verify_attestation: luma ok but patchFraction below threshold is refused (owv#143)" {
+  printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":0.0099}' \
+    > "$ATTESTATION_FILE"
+  run _run_verifier
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"patchFraction"* ]]
+}
+
 # -- refusal: binding mismatch --------------------------------------------
 
 # why: `GITHUB_SHA` set but attestation names a different commit
@@ -338,7 +348,7 @@ _run_verifier_with_binding() {
 
 # why: Exactly at threshold passes (>=, not >)
 @test "verify_attestation: boundary values at threshold are accepted" {
-  printf '{"width":1,"height":1,"meanLuma":8,"maxLuma":32,"brightFraction":0.1}' \
+  printf '{"width":1,"height":1,"meanLuma":8,"maxLuma":32,"brightFraction":0.1,"patchFraction":0.01}' \
     > "$ATTESTATION_FILE"
   run _run_verifier
   [ "$status" -eq 0 ]
