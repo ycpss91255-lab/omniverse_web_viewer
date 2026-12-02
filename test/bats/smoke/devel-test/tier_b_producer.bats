@@ -51,8 +51,8 @@ print("leaked=" + ",".join(leaked))'
   assert_output "leaked="
 }
 
-# why: The verdict (verify_tier_b_attestation.py, the spec, the warm-up
-# predicate) counts pixels near patchColor in visual_thresholds.json. A scene
+# why: The verdict (verify_tier_b_attestation.py and the spec's final
+# assertion; the warm-up stays luma-only, see isPicture) counts pixels near patchColor in visual_thresholds.json. A scene
 # that paints the patch a different colour would make every real frame fail
 # the patch check (owv#143), and nothing hosted would say why, so the scene's
 # patch colour is compared with the one the verdict looks for.

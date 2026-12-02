@@ -353,3 +353,37 @@ _run_verifier_with_binding() {
   run _run_verifier
   [ "$status" -eq 0 ]
 }
+
+# why: owv#143 -- an attestation without patchFraction must be refused, or a
+# forged one could skip the known-colour check by omitting the field
+@test "verify_attestation: missing patchFraction is refused (owv#143)" {
+  printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65}' \
+    > "$ATTESTATION_FILE"
+  run _run_verifier
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no 'patchFraction' field"* ]]
+}
+
+# why: owv#143 -- patchFraction exactly at minPatchFraction passes (inclusive)
+@test "verify_attestation: patchFraction exactly at the threshold is accepted (owv#143)" {
+  printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":0.01}' \
+    > "$ATTESTATION_FILE"
+  run _run_verifier
+  [ "$status" -eq 0 ]
+}
+
+# why: owv#143 -- OWV_MIN_PATCH_FRACTION raises the bar: the same attestation
+# passes by default and is refused once the override exceeds its fraction
+@test "verify_attestation: OWV_MIN_PATCH_FRACTION override raises the bar (owv#143)" {
+  _valid_doc > "$ATTESTATION_FILE"
+  run env -u GITHUB_SHA -u GITHUB_RUN_ID \
+          OWV_ATTESTATION="$ATTESTATION_FILE" \
+          python3 "$VERIFIER"
+  [ "$status" -eq 0 ]
+  run env -u GITHUB_SHA -u GITHUB_RUN_ID \
+          OWV_ATTESTATION="$ATTESTATION_FILE" \
+          OWV_MIN_PATCH_FRACTION=0.5 \
+          python3 "$VERIFIER"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"patchFraction 0.05 < 0.5"* ]]
+}

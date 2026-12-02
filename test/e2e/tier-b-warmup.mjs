@@ -44,6 +44,12 @@
  * The same predicate the spec's picture poll uses, so the warm-up and the
  * assertion cannot disagree about what a picture is.
  *
+ * Deliberately luma-only (owv#143): this judges whether a SESSION is healthy,
+ * and reloading cannot turn a wrong scene into the right one. The known-colour
+ * patch is required by `isVerifiedPicture`, which the spec's final assertion
+ * and the verifier apply; a session showing a picture without the patch passes
+ * the poll and then fails the final assertion, instead of being reloaded.
+ *
  * @param {FrameStats} stats
  * @param {Thresholds} thresholds
  * @return {boolean}
