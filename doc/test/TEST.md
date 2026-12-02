@@ -291,7 +291,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `a phase that was not seen is n/a and the next one spans it` | A point the log never showed (the stream server line, say) is `n/a`, and the durations still add up to the total |
 | `a phase is overdue once its budget has elapsed since its start` | Budgets are whole seconds from the phase's own start; the boundary counts as used up |
 
-## test/bats/smoke/devel-test/tier_b_vram.bats (4)
+## test/bats/smoke/devel-test/tier_b_vram.bats (5)
 
 `script/ci/tier_b_vram.sh`, the library the Tier B driver uses to measure how much GPU memory a run takes (#175), so the two self-hosted runners can be capacity-planned. A fake `nvidia-smi` on PATH answers with the real `--format=csv,noheader,nounits` shapes; the expected deltas are worked literals, not output of the parser under test.
 
@@ -301,6 +301,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `report appends delta, baseline, max, GPU and total to GITHUB_STEP_SUMMARY` | The job summary page receives a table with the peak delta, baseline, maximum, GPU model and total capacity. The file is appended to (earlier steps' lines survive) and with the variable unset the report still succeeds |
 | `a broken or missing nvidia-smi only warns and returns 0` | Measuring never decides the Tier B gate. With nvidia-smi erroring out, printing `N/A` / `[Not Supported]`, or absent, start, stop and report each return 0 and warn, and no VRAM-peak number is printed (an unparsable sample is not 0 MiB) |
 | `sampler is nvidia-smi -l 1 in the background, stop takes a final sample and kills it` | The sampler is exactly `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 1` in the background (not a shell polling loop), already running when `tbv_start_sampler` returns. `tbv_stop_sampler` takes one more one-shot sample after the loop and the process is gone afterwards (a leaked `-l 1` child would hang the CI step). `--query-compute-apps` is never used |
+| `sampler writes after the final sample do not overwrite it (O_APPEND)` | The fake sampler writes once more in its TERM handler, after `tbv_stop_sampler` appended the final one-shot sample. The file must read `5555`, `2222`, `7777` in that order: a sampler opened with `>` (own offset) would overwrite the final line and leave `5555`, `7777` (#176) |
 
 ## test/bats/smoke/devel-test/tier_b_producer.bats (12)
 
@@ -500,7 +501,7 @@ PR / merge queue 的 commit 署名檢查（#162）。直接執行 base subtree �
 | `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
 | `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
 
-## test/bats/smoke/devel-test/release_gate_workflow.bats (210)
+## test/bats/smoke/devel-test/release_gate_workflow.bats (215)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
 
@@ -669,6 +670,11 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `an env: on runtime-boot's driver step is caught` | `[gate-driver-runs-unmodified]` -- 例如把等待時間設成 0 |
 | `an undeclared step in runtime-boot is caught` | `[gate-job-runs-only-declared-steps]` -- 在 driver 之前多一步就能改掉 driver |
 | `gates: tier-b-visual-e2e runs-on declares a vram-gb-N label covering the measured 1593 MiB peak` | owv#174 -- 用 YAML parser 載入 workflow，`jobs.tier-b-visual-e2e.runs-on` 必須恰有一個 `vram-gb-N`，N 屬於 {1,2,4,8,16,32}，且 N*1024 MiB 不小於實測峰值 1593 MiB（run 46357920047，字面值，不從 workflow 算）。拿掉 label、`vram-gb-1`、`vram-gb-all`、`vram-gb-3` 都會失敗 |
+| `gates: tier-b VRAM check rejects a string runs-on with a readable message` | owv#182 -- 把 `runs-on` 改成單一字串 `ubuntu-latest` 的 workflow 變體，VRAM 檢查必須失敗，訊息要明說 `runs-on is a string`，且不得出現 Python Traceback |
+| `gates: tier-b VRAM check rejects an expression runs-on with a readable message` | owv#182 -- 把 `runs-on` 改成 expression `${{ matrix.runner }}` 的 workflow 變體（先斷言變體真的含該字串，確認 mutation 不是 no-op），VRAM 檢查必須失敗，訊息要明說 `expression` 與 `cannot resolve`，且不得出現 Python Traceback |
+| `gates: tier-b VRAM check accepts a mapping runs-on whose labels carry vram-gb-2` | owv#182 -- 把 `runs-on` 改成 mapping（`labels: [self-hosted, gpu, vram-gb-2]`）的 workflow 變體（先斷言變體真的含該行），VRAM 檢查必須通過；不得把 mapping 的 key（`labels`）當成 label 而誤判失敗 |
+| `gates: tier-b VRAM check rejects a group-only mapping runs-on with a readable message` | owv#182 -- 把 `runs-on` 改成只有 `group:`、沒有 `labels:` 的 mapping 變體（先斷言變體真的含該行），VRAM 檢查必須失敗，訊息要明說 `mapping` 與缺 `labels`，且不得出現 Python Traceback |
+| `gates: tier-b VRAM check rejects a null runs-on with a readable message` | owv#182 -- 把 `runs-on` 留空（YAML null）的 workflow 變體（先斷言變體真的含該行），VRAM 檢查必須失敗，訊息要點名 `NoneType`，且不得出現 `for l in None` 的 Python Traceback；非 sequence / string / mapping 的型別一律走具名訊息 |
 
 `script/ci/check_release_gates.sh` and `script/ci/check_release_gates.py` are the checker, not counted specs.
 
