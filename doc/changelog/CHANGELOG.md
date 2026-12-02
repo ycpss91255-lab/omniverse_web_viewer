@@ -38,6 +38,7 @@
 - build：移除 `src` submodule（NVIDIA `web-viewer-sample` 1.5.2）、`.gitmodules`、`overlay/stream.config.json` 與 Dockerfile devel 階段的 upstream 安裝（`COPY src/`、無 lockfile 的 `npm install`）（owv#156，Refs #37）。Dockerfile 現在只剩 `npm ci` 與鎖定版本的 `npm install -g`，新增 `no_upstream_submodule.bats` 釘住（Dockerfile 文字，以及由新的 `ctx-listing` stage 列出的 build context 頂層不得有 `src` / `overlay` / `.gitmodules`）。`package.json` description 與相關註解、ADR 0001 一併對齊。
 
 ### Changed
+- test：`no_upstream_submodule.bats` 的 Dockerfile 掃描先正規化再比對，涵蓋 `ADD`、`./src/`、`./overlay/` 前綴、JSON array 與整個 context 的 `COPY . /app`（僅非出貨的 `ctx-listing` stage 豁免）（owv#191，Refs #156），以及未鎖版 npm 的 `npm i` / `npm add` / 多空白 `npm  install` 別名。
 - test：移除 e2e 驅動（`run-in-image.sh`、`run-tier-b.sh`）與 `config-dial.spec.ts` 中無人消費的 `OWV_MODE` 接線，以及該 spec 恆為假的 `test.skip`（前提已不存在，只剩 stream-only 一個 app）；新增 `no_usd_viewer_dist.bats` 守衛防止再長回來（owv#194，註解清理另見 owv#206）
 - test：移除 owv#155 之後 `runtime_boot_smoke.bats` 殘留的 usd-viewer stub 目錄與過時註解，改用中性的 decoy app 當「錯的頁面」；新增檢查假容器 app 目錄集合的案例（owv#188，Refs #188；同層 #199、#200）。
 - build：移除 `usd-viewer-build` 階段與 runtime / devel 的 usd-viewer dist COPY，image 不再含 `/app/usd-viewer`（owv#155，Refs #37）。Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 `main.yaml` 的 `build_args` 都只 serve `/app/stream-only/dist`，與 entrypoint 一致。新增 `no_usd_viewer_dist.bats` 鎖住兩份命令解碼後相同且不含 `usd-viewer`。
