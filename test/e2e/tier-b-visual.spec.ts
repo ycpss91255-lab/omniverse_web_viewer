@@ -37,7 +37,7 @@
 // project (`chromium-tier-b`) so the Chromium switches it needs cannot change
 // how the per-PR suites launch.
 import { test, expect, type Page } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 // `with { type: 'json' }` 不能省：Node 的 ESM 載入器拒絕沒有 import attribute
 // 的 JSON 模組（`needs an import attribute of "type: json"`）。
@@ -46,7 +46,7 @@ import visualThresholds from '../../script/ci/visual_thresholds.json' with { typ
 // 以實際 run 的讀數驗證（#126）。
 import { isPicture, warmUpSession } from './tier-b-warmup.mjs';
 // producer 消失階段的判定與逾時預算 (owv#198)。
-import { producerLossBudgetMs } from './tier-b-producer-loss.mjs';
+import { judgeProducerLoss, pollUntil, producerLossBudgetMs } from './tier-b-producer-loss.mjs';
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
 const ARTIFACT_DIR = process.env.OWV_ARTIFACT_DIR || '';
@@ -512,6 +512,47 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
     // stable so it may stop the producer (owv#198). Written only after the
     // attestation so the stop cannot precede a verified frame.
     writeFileSync(join(ARTIFACT_DIR, 'producer-loss-ready'), '');
+
+    // --- 7. producer disappears mid-stream (owv#198) ----------------------
+    //
+    // The host driver stops the producer container once it sees the ready
+    // file and then creates `producer-stopped`. From that moment the viewer
+    // status must show reconnecting first and reach the terminal state within
+    // the deadline. The whole ordered sample goes to the judge; the verdict is
+    // handed back as producer-loss.json for the driver to re-check.
+    await pollUntil(() => existsSync(join(ARTIFACT_DIR, 'producer-stopped')), {
+      timeoutMs: 60_000,
+      intervalMs: 500,
+    });
+    const stoppedAt = Date.now();
+    const observations: Array<{ t: number; text: string; error: boolean }> = [];
+    const sampleBudgetMs = 120_000 + 30_000;
+    let lossVerdict = { ok: false, sequence: [] as string[], elapsedMs: null as number | null, reason: '' };
+    for (;;) {
+      const sample = await page.evaluate(() => {
+        const el = document.getElementById('stream-status') as HTMLElement | null;
+        return {
+          text: el ? (el.textContent ?? '') : '',
+          error: el ? el.classList.contains('error') : false,
+        };
+      });
+      const t = Date.now() - stoppedAt;
+      observations.push({ t, ...sample });
+      lossVerdict = judgeProducerLoss(observations);
+      if (lossVerdict.sequence.includes('terminal') || t > sampleBudgetMs) break;
+      await page.waitForTimeout(250);
+    }
+    writeFileSync(
+      join(ARTIFACT_DIR, 'producer-loss.json'),
+      JSON.stringify({
+        sequence: lossVerdict.sequence,
+        elapsedMs: lossVerdict.elapsedMs,
+        ok: lossVerdict.ok,
+      }),
+    );
+    // eslint-disable-next-line no-console
+    console.log(`[tier-b] producer-loss: ${JSON.stringify(lossVerdict)}`);
+    expect(lossVerdict.ok, lossVerdict.reason).toBe(true);
   } finally {
     await page.close();
   }

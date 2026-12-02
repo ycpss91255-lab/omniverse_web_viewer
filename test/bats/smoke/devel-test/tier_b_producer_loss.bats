@@ -51,3 +51,26 @@ setup() {
   [ -n "${ready_line}" ]
   [ "${ready_line}" -gt "${att_line}" ]
 }
+
+# why: The spec must wait for the host driver's `producer-stopped` before it
+# starts timing the terminal state, and must hand the verdict back as
+# producer-loss.json (the file the driver re-checks). A spec that writes the
+# result without waiting for the stop, or never writes it, leaves the case
+# unproven (owv#198)
+@test "tier_b_producer_loss: the spec waits for producer-stopped then writes producer-loss.json from the judge" {
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  run grep -cF "'producer-stopped'" "${spec}"
+  assert_output "1"
+  run grep -cF "'producer-loss.json'" "${spec}"
+  assert_output "1"
+  run grep -cF "judgeProducerLoss(" "${spec}"
+  assert_output "1"
+  local ready_line stopped_line judge_line json_line
+  ready_line="$(grep -nF "'producer-loss-ready'" "${spec}" | head -n1 | cut -d: -f1)"
+  stopped_line="$(grep -nF "'producer-stopped'" "${spec}" | head -n1 | cut -d: -f1)"
+  judge_line="$(grep -nF "judgeProducerLoss(" "${spec}" | head -n1 | cut -d: -f1)"
+  json_line="$(grep -nF "'producer-loss.json'" "${spec}" | head -n1 | cut -d: -f1)"
+  [ "${stopped_line}" -gt "${ready_line}" ]
+  [ "${judge_line}" -gt "${stopped_line}" ]
+  [ "${json_line}" -gt "${judge_line}" ]
+}
