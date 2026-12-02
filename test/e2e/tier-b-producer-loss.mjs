@@ -49,9 +49,13 @@ export function judgeProducerLoss(observations, {deadlineMs = 120_000} = {}) {
   if (!ok) {
     const inOrder = sequence.length === 2 && sequence[0] === 'reconnecting' &&
         sequence[1] === 'terminal';
-    reason = inOrder ?
-        `terminal state at ${elapsedMs} ms is past the ${deadlineMs} ms deadline` :
-        'unexpected sequence';
+    if (inOrder) {
+      reason = `terminal state at ${elapsedMs} ms is past the ${deadlineMs} ms deadline`;
+    } else if (sequence.length === 1 && sequence[0] === 'reconnecting') {
+      reason = `terminal state never reached within the ${deadlineMs} ms deadline`;
+    } else {
+      reason = 'unexpected sequence';
+    }
   }
   return {ok, sequence, elapsedMs, reason};
 }

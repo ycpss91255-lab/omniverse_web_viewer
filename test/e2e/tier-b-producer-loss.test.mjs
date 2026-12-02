@@ -67,3 +67,18 @@ test('judgeProducerLoss: a terminal state one ms past the deadline is not ok and
   // limit, not a generic "unexpected sequence".
   assert.match(verdict.reason, /120000/);
 });
+
+test('judgeProducerLoss: reconnecting that never reaches terminal is not ok and the reason names the deadline', () => {
+  const verdict = judgeProducerLoss([
+    { t: 1200, text: STOPPED_TEXT, error: false },
+    { t: 60000, text: STOPPED_TEXT, error: false },
+    { t: 120000, text: STOPPED_TEXT, error: false },
+  ]);
+
+  assert.equal(verdict.ok, false);
+  assert.deepEqual(verdict.sequence, ['reconnecting']);
+  assert.equal(verdict.elapsedMs, null);
+  // Hand-written: a terminal state that never came must say so with the
+  // 120000 ms limit, not the generic "unexpected sequence".
+  assert.match(verdict.reason, /never.*120000|120000.*never/);
+});
