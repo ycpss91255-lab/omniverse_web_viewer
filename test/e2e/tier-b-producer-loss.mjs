@@ -47,3 +47,13 @@ export function judgeProducerLoss(observations, {deadlineMs = 120_000} = {}) {
       sequence[1] === 'terminal' && elapsedMs <= deadlineMs;
   return {ok, sequence, elapsedMs, reason: ok ? '' : 'unexpected sequence'};
 }
+
+/**
+ * Total time the spec's own test timeout must add for the producer-loss phase.
+ *
+ * @param {{deadlineMs: number, stopWaitMs: number, marginMs: number}} budget
+ * @return {number} ms
+ */
+export function producerLossBudgetMs({deadlineMs, stopWaitMs, marginMs}) {
+  return deadlineMs + stopWaitMs + marginMs;
+}

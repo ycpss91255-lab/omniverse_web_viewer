@@ -751,9 +751,9 @@ The kernel's contract -- the ONLY package touching the NVIDIA streaming library 
 
 The Tier B session warm-up decision (#126), run in the `devel-test` image by `tier_b_warmup.bats`. The frame readings are copied from the log of run 46061434067 (attempt 1 failed, attempt 2 passed), and the thresholds are read from `script/ci/visual_thresholds.json`, not restated. Covers: a session with advancing black frames that then dies is rejected and the next session accepted (the #126 regression); a session with a picture is accepted on its first advancing reading, whether it is already decoding or starts from zero frames; a frozen picture is never accepted; a producer that is black on every session fails closed after the last attempt; each session gets exactly its window; `isPicture` passes the observed picture and fails the observed black and empty frames, with inclusive bounds and both luma bounds required; `classifyReading` never treats a session's first reading as advancing, and tells advancing black frames apart from a usable session.
 
-## test/e2e/tier-b-producer-loss.test.mjs (1, node --test)
+## test/e2e/tier-b-producer-loss.test.mjs (2, node --test)
 
-The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_producer_loss.bats`. The status texts are copied from `apps/stream-only/src/streamStatus.js`, not derived from the module. Covers: streaming, then reconnecting, then terminal inside the deadline is ok, with the observed sequence and the elapsed time to the terminal state.
+The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_producer_loss.bats`. The status texts are copied from `apps/stream-only/src/streamStatus.js`, not derived from the module. Covers: streaming, then reconnecting, then terminal inside the deadline is ok, with the observed sequence and the elapsed time to the terminal state. `producerLossBudgetMs` adds the stop wait and the margin on top of the deadline (120000 + 60000 + 30000 = 210000), the budget the spec adds to its own test timeout.
 
 ## test/e2e/ (11, Playwright + headless Chromium)
 

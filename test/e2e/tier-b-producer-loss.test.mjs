@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { judgeProducerLoss } from './tier-b-producer-loss.mjs';
+import { judgeProducerLoss, producerLossBudgetMs } from './tier-b-producer-loss.mjs';
 
 const STREAMING_TEXT = '';
 const STOPPED_TEXT = 'stream stopped -- reconnecting...';
@@ -27,4 +27,11 @@ test('judgeProducerLoss: streaming, then reconnecting, then terminal inside the 
   assert.equal(verdict.ok, true);
   assert.deepEqual(verdict.sequence, ['reconnecting', 'terminal']);
   assert.equal(verdict.elapsedMs, 41800);
+});
+
+test('producerLossBudgetMs: adds the stop wait and the margin on top of the deadline', () => {
+  // Hand-written: 120000 + 60000 + 30000 = 210000 (3.5 minutes).
+  assert.equal(
+      producerLossBudgetMs({ deadlineMs: 120000, stopWaitMs: 60000, marginMs: 30000 }),
+      210000);
 });
