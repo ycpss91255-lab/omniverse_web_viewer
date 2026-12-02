@@ -45,6 +45,8 @@ import visualThresholds from '../../script/ci/visual_thresholds.json' with { typ
 // 哪一個 session 算可用，由 tier-b-warmup.mjs 決定，並由 tier-b-warmup.test.mjs
 // 以實際 run 的讀數驗證（#126）。
 import { isPicture, warmUpSession } from './tier-b-warmup.mjs';
+// producer 消失階段的判定與逾時預算 (owv#198)。
+import { producerLossBudgetMs } from './tier-b-producer-loss.mjs';
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
 const ARTIFACT_DIR = process.env.OWV_ARTIFACT_DIR || '';
@@ -313,7 +315,8 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
   browser,
 }) => {
   test.setTimeout(
-    MAX_SESSION_ATTEMPTS * SESSION_ATTEMPT_TIMEOUT_MS + FRAME_TIMEOUT_MS + 120_000,
+    MAX_SESSION_ATTEMPTS * SESSION_ATTEMPT_TIMEOUT_MS + FRAME_TIMEOUT_MS + 120_000 +
+      producerLossBudgetMs({ deadlineMs: 120_000, stopWaitMs: 60_000, marginMs: 30_000 }),
   );
 
   const page = await browser.newPage();

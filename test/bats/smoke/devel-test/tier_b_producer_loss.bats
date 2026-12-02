@@ -21,3 +21,17 @@ setup() {
   run node --test "${E2E}/tier-b-producer-loss.test.mjs"
   assert_success
 }
+
+# why: The spec's test timeout was sized for one stream session. The
+# producer-loss phase waits up to 60 s for the stop plus 120 s for the terminal
+# state; a timeout that does not include that budget kills the run mid-phase
+# and reads as a producer-loss failure (owv#198)
+@test "tier_b_producer_loss: the spec timeout includes the producer-loss budget" {
+  run grep -cF "producerLossBudgetMs({ deadlineMs: 120_000, stopWaitMs: 60_000, marginMs: 30_000 })" \
+    "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  # The old terms stay: the new budget is added, nothing was shrunk.
+  run grep -cF "MAX_SESSION_ATTEMPTS * SESSION_ATTEMPT_TIMEOUT_MS + FRAME_TIMEOUT_MS + 120_000" \
+    "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+}
