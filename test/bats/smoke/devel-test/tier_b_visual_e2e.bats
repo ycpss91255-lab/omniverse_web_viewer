@@ -40,6 +40,7 @@ setup() {
   DRIVER_LOG="${TMP}/driver.log"
   STARTED="${TMP}/producer-started"
   ARGV_LOG="${TMP}/docker-argv.log"
+  EVENTS_LOG="${TMP}/events.log"
   ATT_SRC="${TMP}/staged-attestation.json"
   # The driver refuses to start without a scene file (#103). Its content is
   # irrelevant here -- no Kit runs it -- only that it exists and where the
@@ -264,7 +265,15 @@ _write_passing_docker_stub() {
     '    done' \
     '    exit 0' \
     '    ;;' \
-    '  rm | stop | kill) exit 0 ;;' \
+    '  stop)' \
+    '    # The order of events, written by the stub itself (owv#198): the' \
+    '    # last argument of `docker stop` is the container name.' \
+    '    if [ -n "${OWV_STUB_EVENTS:-}" ]; then' \
+    '      printf "STOP %s\\n" "${!#}" >>"${OWV_STUB_EVENTS}"' \
+    '    fi' \
+    '    exit 0' \
+    '    ;;' \
+    '  rm | kill) exit 0 ;;' \
     '  run)' \
     '    printf "%s\\n" "$*" >>"${OWV_STUB_ARGV}"' \
     '    # The producer starts: remember when, so its log can unfold in time.' \
@@ -293,6 +302,13 @@ _write_passing_docker_stub() {
     '    for a in "$@"; do' \
     '      case "${a}" in' \
     '        */viewer:*)' \
+    '          # What the spec does once its picture gate has passed: it' \
+    '          # announces the stable stream and waits for the producer to' \
+    '          # be stopped (owv#198).' \
+    '          if [ -n "${OWV_STUB_EVENTS:-}" ]; then' \
+    '            printf "VIEWER_READY\\n" >>"${OWV_STUB_EVENTS}"' \
+    '          fi' \
+    '          : >"$(dirname "${OWV_STUB_ATT_DST}")/producer-loss-ready"' \
     '          if [ -n "${OWV_STUB_ATT_SRC:-}" ] && [ -f "${OWV_STUB_ATT_SRC}" ]; then' \
     '            cp "${OWV_STUB_ATT_SRC}" "${OWV_STUB_ATT_DST}"' \
     '            # What the spec prints when it has its first picture (#147).' \
@@ -498,6 +514,7 @@ _run_driver_to_completion() {
     OWV_STUB_VERIFIER_IMAGES="${VERIFIER_IMAGES}" \
     OWV_STUB_ATT_DST="${ARTIFACTS}/${ATTESTATION_NAME}" \
     OWV_STUB_T0="${TMP}/producer-t0" \
+    OWV_STUB_EVENTS="${EVENTS_LOG}" \
     GITHUB_ACTIONS= \
     TIER_B_INSTANCE="${STUB_INSTANCE}" \
     TIER_B_PRODUCER_IMAGE="stub/producer:0.0.0" \
@@ -507,6 +524,7 @@ _run_driver_to_completion() {
     TIER_B_SIGNAL_PORT="49399" \
     TIER_B_ARTIFACT_DIR="${ARTIFACTS}" \
     TIER_B_BOOT_TIMEOUT="30" \
+    TIER_B_LOSS_POLL_SECONDS="0.1" \
     "$@" \
     bash "${DRIVER}" >"${DRIVER_LOG}" 2>&1 || rc=$?
   return "${rc}"
@@ -558,6 +576,21 @@ _write_attestation() {
   run _run_driver_to_completion
   [ "${status}" -ne 0 ]
   grep -qiE 'attestation|evidence' "${DRIVER_LOG}"
+}
+
+# why: Stopping the producer at a fixed delay, or when the viewer merely starts,
+# would cut the stream before there is a stable picture, so "reconnecting" would
+# prove nothing about a stream that was running (owv#198). The expected order
+# comes from the stub's own event log, not from the driver.
+@test "tier_b: the producer is stopped only after the viewer reports a stable stream" {
+  _write_passing_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion
+  [ -f "${EVENTS_LOG}" ]
+  run grep -n -E '^(VIEWER_READY|STOP )' "${EVENTS_LOG}"
+  [ "${lines[0]}" = "1:VIEWER_READY" ]
+  [ "${lines[1]}" = "2:STOP ${STUB_PRODUCER}" ]
 }
 
 @test "tier_b: an attestation naming a different commit is rejected" {
