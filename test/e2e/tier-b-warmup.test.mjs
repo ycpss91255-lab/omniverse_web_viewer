@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { classifyReading, isPicture, warmUpSession } from './tier-b-warmup.mjs';
+import * as warmup from './tier-b-warmup.mjs';
 
 const THRESHOLDS = JSON.parse(
   readFileSync(new URL('../../script/ci/visual_thresholds.json', import.meta.url), 'utf8'),
@@ -189,4 +190,14 @@ test('classifyReading: a session\'s first reading is never advancing', () => {
 test('classifyReading: advancing black frames are told apart from a usable session', () => {
   const black = { frames: 500, stats: OBSERVED_ADVANCING_BLACK };
   assert.equal(classifyReading(440, black, THRESHOLDS), 'advancing-black');
+});
+
+test('owv#143: luma passes but the known-colour patch is absent => not a verified picture', () => {
+  // The isaac default-grey-grid case (isaac#173): a lit, bright frame of the
+  // wrong scene. OBSERVED_PICTURE passes every luma threshold (mean 151.9 >= 8,
+  // max 189.2 >= 32, bright 0.9998 >= 0.1) and has no patch-coloured pixel.
+  const frame = { ...OBSERVED_PICTURE, patchFraction: 0 };
+
+  assert.equal(isPicture(frame, THRESHOLDS), true, 'luma alone accepts this frame');
+  assert.equal(warmup.isVerifiedPicture(frame, THRESHOLDS), false);
 });

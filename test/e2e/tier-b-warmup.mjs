@@ -18,6 +18,7 @@
  * @property {number} meanLuma
  * @property {number} maxLuma
  * @property {number} brightFraction
+ * @property {number} patchFraction
  * @property {number} sampled
  */
 
@@ -26,6 +27,9 @@
  * @property {number} minMeanLuma
  * @property {number} minMaxLuma
  * @property {number} minBrightFraction
+ * @property {[number, number, number]} patchColor
+ * @property {number} patchTolerance
+ * @property {number} minPatchFraction
  */
 
 /**
@@ -46,6 +50,26 @@
  */
 export function isPicture(stats, thresholds) {
   return stats.meanLuma >= thresholds.minMeanLuma && stats.maxLuma >= thresholds.minMaxLuma;
+}
+
+/**
+ * Whether the patch covers at least the minimum fraction of the sampled frame.
+ * @param {FrameStats} stats
+ * @param {Thresholds} thresholds
+ * @return {boolean}
+ */
+export function hasPatch(stats, thresholds) {
+  return stats.patchFraction >= thresholds.minPatchFraction;
+}
+
+/**
+ * Whether the sampled frame meets both the picture and patch thresholds.
+ * @param {FrameStats} stats
+ * @param {Thresholds} thresholds
+ * @return {boolean}
+ */
+export function isVerifiedPicture(stats, thresholds) {
+  return isPicture(stats, thresholds) && hasPatch(stats, thresholds);
 }
 
 /**

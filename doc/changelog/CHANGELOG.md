@@ -8,6 +8,7 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
+- test：Tier B 判定新增純函式 `hasPatch` / `isVerifiedPicture`（`test/e2e/tier-b-warmup.mjs`），除亮度門檻外還要求已知色塊比例 `>= minPatchFraction`（含邊界），`visual_thresholds.json` 新增 `patchColor`（品紅 255,0,255）、`patchTolerance`（逐通道 64，容許串流壓縮色偏）與 `minPatchFraction`；亮度過關但缺色塊的畫面（isaac 預設灰格情形）判為失敗（owv#143 第一步，producer、spec reducer 與 attestation 接線另見後續 commit，Refs #143）。
 - CI：Tier B driver 在 spec 回報畫面穩定（`producer-loss-ready`）之後，才由 host 端 `docker stop` producer，且停在畫面通過之後而非固定延遲或 viewer 啟動時（owv#198 第二步；producer-loss 的 spec 階段與 fail-closed 檢查另見後續 commit）。
 - CI：Tier B driver 在 attestation 驗證通過後，若 spec 從未寫出 `producer-loss-ready`（略過 producer-loss 階段）即 fail-closed 並印出 `never reached the producer-loss phase`，不再讓缺少證據的 run 保持綠燈（owv#198 第三步；其餘 fail-closed 檢查另見後續 commit）。
 - CI：Tier B driver 在 spec 已宣告 `producer-loss-ready` 卻沒有寫出 `producer-loss.json`（取樣中途丟例外或被終止）時 fail-closed，不再以 PASS 結束（owv#198 第四步）。
