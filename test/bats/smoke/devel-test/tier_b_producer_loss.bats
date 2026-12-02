@@ -1,0 +1,122 @@
+#!/usr/bin/env bats
+#
+# The Tier B producer-loss judge (owv#198): the order reconnecting -> terminal
+# the viewer status must show after the producer disappears mid-stream.
+#
+# The spec needs a GPU and a real Kit, so it runs only in Tier B. The DECISION
+# about what was observed lives in test/e2e/tier-b-producer-loss.mjs as a pure
+# function of the sampled status; its unit tests run here in the devel-test
+# image.
+
+E2E="/tierb/test/e2e"
+
+setup() {
+  load "${BATS_TEST_DIRNAME}/test_helper"
+}
+
+# why: Without a judge that sees the whole ordered stream, Tier B cannot tell
+# "reconnecting then terminal" from a viewer that jumped straight to a final
+# state, or never reconnected
+@test "tier_b_producer_loss: unit tests pass (node --test)" {
+  run node --test "${E2E}/tier-b-producer-loss.test.mjs"
+  assert_success
+}
+
+# why: The spec's test timeout was sized for one stream session. The
+# producer-loss phase waits up to 60 s for the stop plus 120 s for the terminal
+# state; a timeout that does not include that budget kills the run mid-phase
+# and reads as a producer-loss failure (owv#198)
+@test "tier_b_producer_loss: the spec timeout includes the producer-loss budget" {
+  run grep -cF "producerLossBudgetMs({ deadlineMs: 120_000, stopWaitMs: 60_000, marginMs: 30_000 })" \
+    "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  # The old terms stay: the new budget is added, nothing was shrunk.
+  run grep -cF "MAX_SESSION_ATTEMPTS * SESSION_ATTEMPT_TIMEOUT_MS + FRAME_TIMEOUT_MS + 120_000" \
+    "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+}
+
+# why: The driver stops the producer only when the spec says the picture is
+# stable. If the spec wrote producer-loss-ready before the attestation (the
+# picture gate), the stop could land before a verified frame and the picture
+# acceptance would fail for the wrong reason (owv#198)
+@test "tier_b_producer_loss: the spec signals producer-loss-ready only after the attestation is written" {
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  run grep -cF "'producer-loss-ready'" "${spec}"
+  assert_output "1"
+  local att_line ready_line
+  att_line="$(grep -nF "'tier-b-attestation.json'" "${spec}" | head -n1 | cut -d: -f1)"
+  ready_line="$(grep -nF "'producer-loss-ready'" "${spec}" | head -n1 | cut -d: -f1)"
+  [ -n "${att_line}" ]
+  [ -n "${ready_line}" ]
+  [ "${ready_line}" -gt "${att_line}" ]
+}
+
+# why: The spec must wait for the host driver's `producer-stopped` before it
+# starts timing the terminal state, and must hand the verdict back as
+# producer-loss.json (the file the driver re-checks). A spec that writes the
+# result without waiting for the stop, or never writes it, leaves the case
+# unproven (owv#198)
+@test "tier_b_producer_loss: the spec waits for producer-stopped then writes producer-loss.json from the judge" {
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  run grep -cF "'producer-stopped'" "${spec}"
+  assert_output "1"
+  run grep -cF "'producer-loss.json'" "${spec}"
+  assert_output "1"
+  run grep -cF "judgeProducerLoss(" "${spec}"
+  assert_output "1"
+  local ready_line stopped_line judge_line json_line
+  ready_line="$(grep -nF "'producer-loss-ready'" "${spec}" | head -n1 | cut -d: -f1)"
+  stopped_line="$(grep -nF "'producer-stopped'" "${spec}" | head -n1 | cut -d: -f1)"
+  judge_line="$(grep -nF "judgeProducerLoss(" "${spec}" | head -n1 | cut -d: -f1)"
+  json_line="$(grep -nF "'producer-loss.json'" "${spec}" | head -n1 | cut -d: -f1)"
+  [ "${stopped_line}" -gt "${ready_line}" ]
+  [ "${judge_line}" -gt "${stopped_line}" ]
+  [ "${json_line}" -gt "${judge_line}" ]
+}
+
+# why: The issue asks for "within TERMINAL_ESCALATION_MS", but the driver and
+# the spec cannot import it (bash, and a spec that must stay a plain literal
+# for the budget). Their 120000 ms limits are copies; if the app's constant
+# moves and a copy does not, Tier B judges against a limit that is no longer
+# the app's (owv#198 review round 1). The number is read from the app source
+# here, so the check follows the constant instead of restating it.
+@test "tier_b_producer_loss: the driver and spec limits equal the app's TERMINAL_ESCALATION_MS" {
+  local app_src="/tierb/apps/stream-only/src/streamStatus.js"
+  local driver="/ci/tier_b_visual_e2e.sh"
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  local raw plain
+  raw="$(sed -n 's/^export const TERMINAL_ESCALATION_MS = \([0-9_]*\);.*/\1/p' "${app_src}")"
+  [ -n "${raw}" ]
+  plain="${raw//_/}"
+
+  # Driver: the comparison and both report/failure strings.
+  run grep -cF -- "-gt ${plain} ]" "${driver}"
+  assert_output "1"
+  run grep -cF -- "(limit ${plain})" "${driver}"
+  assert_output "1"
+  run grep -cF -- "within ${plain} ms" "${driver}"
+  assert_output "1"
+  # Spec: the sampling deadline and the sample budget.
+  run grep -cF -- "deadlineMs: ${raw}" "${spec}"
+  assert_output "1"
+  run grep -cF -- "const sampleBudgetMs = ${raw} +" "${spec}"
+  assert_output "1"
+}
+
+# why: streamStatus.js hide() only adds the `hidden` class and leaves the last
+# textContent in place, so on a healthy stream the element is hidden but still
+# holds stale text. A spec that feeds raw textContent to the judge reads the
+# first sample as `other` and fails a correct app (owv#198 review round 2).
+# The spec must read the hidden state and map the sample through toObservation
+@test "tier_b_producer_loss: the spec maps each status sample through toObservation with the hidden state" {
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  run grep -cF "toObservation(" "${spec}"
+  assert_output "1"
+  run grep -cF "classList.contains('hidden')" "${spec}"
+  assert_output "1"
+  run grep -cF "getComputedStyle(el).display" "${spec}"
+  assert_output "1"
+  run grep -cF "observations.push({ t, ...sample })" "${spec}"
+  assert_output "0"
+}
