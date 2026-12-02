@@ -3229,12 +3229,10 @@ YAML
   assert_output --partial "[gate-job-runs-only-declared-steps]"
 }
 
-# why: owv#174 -- Tier B 的 runs-on 要宣告實測 VRAM（vram-gb-N），排程器才能讓
-# 它與其他 GPU job 共用同一張卡。實測峰值 1593 MiB 來自 CI log
-# (run 46357920047, job 141646310010, RTX 2000 Ada 16 GB)，N 只能取
-# {1,2,4,8,16,32}，且 N*1024 MiB 不得小於峰值。數值是字面值，不從 workflow 算。
-@test "gates: tier-b-visual-e2e runs-on declares a vram-gb-N label covering the measured 1593 MiB peak" {
-  run python3 - "${WORKFLOW}" <<'PY'
+# _check_tier_b_vram <workflow-yaml>: owv#182 -- the vram-gb-N check as a
+# helper so the cases below can feed it variants of the shipped workflow.
+_check_tier_b_vram() {
+  python3 - "$1" <<'PY'
 import re
 import sys
 import yaml
@@ -3245,8 +3243,16 @@ ALLOWED = {1, 2, 4, 8, 16, 32}
 with open(sys.argv[1]) as f:
     wf = yaml.safe_load(f)
 runs_on = wf["jobs"]["tier-b-visual-e2e"]["runs-on"]
+if isinstance(runs_on, dict):
+    if "labels" not in runs_on:
+        sys.exit("runs-on mapping has no 'labels' key (%r); cannot resolve vram-gb-N, add labels: [...]" % runs_on)
+    runs_on = runs_on["labels"]
+if isinstance(runs_on, str) and "${{" in runs_on:
+    sys.exit("runs-on is an expression (%r); cannot resolve vram-gb-N statically, write a literal label list" % runs_on)
 if isinstance(runs_on, str):
-    runs_on = [runs_on]
+    sys.exit("runs-on is a string (%r); write a sequence of labels that includes one vram-gb-N" % runs_on)
+if not isinstance(runs_on, list):
+    sys.exit("runs-on is %s, expected a sequence, string or mapping with labels" % type(runs_on).__name__)
 vram = [m.group(1) for m in (re.fullmatch(r"vram-gb-(\d+)", str(l)) for l in runs_on) if m]
 if len(vram) != 1:
     sys.exit("expected exactly one vram-gb-N label in runs-on, got %r (runs-on=%r)" % (vram, runs_on))
@@ -3256,5 +3262,71 @@ if n not in ALLOWED:
 if n * 1024 < PEAK_MIB:
     sys.exit("vram-gb-%d (%d MiB) is below the measured peak %d MiB" % (n, n * 1024, PEAK_MIB))
 PY
+}
+
+# why: owv#174 -- Tier B 的 runs-on 要宣告實測 VRAM（vram-gb-N），排程器才能讓
+# 它與其他 GPU job 共用同一張卡。實測峰值 1593 MiB 來自 CI log
+# (run 46357920047, job 141646310010, RTX 2000 Ada 16 GB)，N 只能取
+# {1,2,4,8,16,32}，且 N*1024 MiB 不得小於峰值。數值是字面值，不從 workflow 算。
+@test "gates: tier-b-visual-e2e runs-on declares a vram-gb-N label covering the measured 1593 MiB peak" {
+  run _check_tier_b_vram "${WORKFLOW}"
   assert_success
+}
+
+# why: owv#182 -- runs-on 寫成單一字串時，錯誤訊息要明說是字串形式，不能只報
+# 「got []」；也不能出現 Python Traceback。
+@test "gates: tier-b VRAM check rejects a string runs-on with a readable message" {
+  _mutate "s/^    runs-on: ${TIER_B_RUNS_ON}\$/    runs-on: ubuntu-latest/"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_failure
+  assert_output --partial "runs-on is a string"
+  refute_output --partial "Traceback"
+}
+
+# why: owv#182 -- runs-on 寫成 expression（${{ matrix.runner }}）時，靜態解析不出
+# vram-gb-N；訊息要明說是 expression 且無法解析，不能當成字面 label 報「got []」。
+@test "gates: tier-b VRAM check rejects an expression runs-on with a readable message" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: \${{ matrix.runner }}|"
+  run grep -c 'matrix.runner' "${MUTATED}"
+  assert_output "1"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_failure
+  assert_output --partial "expression"
+  assert_output --partial "cannot resolve"
+  refute_output --partial "Traceback"
+}
+
+# why: owv#182 -- GitHub 允許 runs-on 寫成 mapping（labels: [...]）。合法的
+# mapping 寫法要被接受，不能把 mapping 的 key（labels）當成 label 而誤判失敗。
+@test "gates: tier-b VRAM check accepts a mapping runs-on whose labels carry vram-gb-2" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on:\n      labels: [self-hosted, gpu, vram-gb-2]|"
+  run grep -c '^      labels: \[self-hosted, gpu, vram-gb-2\]$' "${MUTATED}"
+  assert_output "1"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_success
+}
+
+# why: owv#182 -- mapping 形式的 runs-on 只有 group、沒有 labels 時，無法判定
+# vram-gb-N；訊息要明說缺 labels，不能出現 Python Traceback。
+@test "gates: tier-b VRAM check rejects a group-only mapping runs-on with a readable message" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on:\n      group: some-group|"
+  run grep -c '^      group: some-group$' "${MUTATED}"
+  assert_output "1"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_failure
+  assert_output --partial "mapping"
+  assert_output --partial "labels"
+  refute_output --partial "Traceback"
+}
+
+# why: owv#182 -- runs-on 留空（YAML null）時不是 sequence / string / mapping；
+# 要以具名訊息失敗（點出 NoneType），不能是 `for l in None` 的 TypeError traceback。
+@test "gates: tier-b VRAM check rejects a null runs-on with a readable message" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on:|"
+  run grep -c '^    runs-on:$' "${MUTATED}"
+  assert_output "1"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_failure
+  assert_output --partial "NoneType"
+  refute_output --partial "Traceback"
 }
