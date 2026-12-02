@@ -1,0 +1,49 @@
+// Tier B producer-loss judge (owv#198): pure decision about the status
+// sequence the viewer shows after the producer disappears mid-stream.
+//
+// No DOM, no fs: the spec samples #stream-status and hands the ordered
+// observations here. Texts mirror apps/stream-only/src/streamStatus.js
+// (STOPPED_TEXT, TERMINATED_TEXT).
+
+const STOPPED_TEXT = 'stream stopped -- reconnecting...';
+const TERMINATED_TEXT = 'stream ended -- the source is gone. Reload once it is back.';
+
+/**
+ * Classifies one #stream-status sample.
+ *
+ * @param {string} text Status text ('' when hidden).
+ * @param {boolean} hasError Whether the element carries the error class.
+ * @return {string} streaming | reconnecting | terminal | other
+ */
+export function classify(text, hasError) {
+  if (text === '') return 'streaming';
+  if (text === STOPPED_TEXT && !hasError) return 'reconnecting';
+  if (text === TERMINATED_TEXT && hasError) return 'terminal';
+  return 'other';
+}
+
+/**
+ * Judges the ordered observations taken after the producer was stopped.
+ *
+ * @param {Array<{t: number, text: string, error: boolean}>} observations t is
+ *     ms since the stop.
+ * @param {{deadlineMs?: number}=} options
+ * @return {{ok: boolean, sequence: string[], elapsedMs: (number|null),
+ *     reason: string}}
+ */
+export function judgeProducerLoss(observations, {deadlineMs = 120_000} = {}) {
+  const sequence = [];
+  let elapsedMs = null;
+  for (const {t, text, error} of observations) {
+    const state = classify(text, error);
+    if (state === 'streaming') continue;
+    if (sequence[sequence.length - 1] !== state) sequence.push(state);
+    if (state === 'terminal') {
+      elapsedMs = t;
+      break;
+    }
+  }
+  const ok = sequence.length === 2 && sequence[0] === 'reconnecting' &&
+      sequence[1] === 'terminal' && elapsedMs <= deadlineMs;
+  return {ok, sequence, elapsedMs, reason: ok ? '' : 'unexpected sequence'};
+}

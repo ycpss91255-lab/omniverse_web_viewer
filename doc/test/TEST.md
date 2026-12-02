@@ -332,6 +332,14 @@ The Tier B session warm-up (#126): which session `tier-b-visual.spec.ts` accepts
 | `the spec takes its warm-up from the module` | The unit tests only prove the module. The spec must import it, call it once, and open sessions nowhere else (one `page.goto(` call site) |
 | `the picture poll uses the same predicate as the warm-up` | Otherwise the warm-up could accept a session the picture assertion then rejects |
 
+## test/bats/smoke/devel-test/tier_b_producer_loss.bats (1)
+
+The Tier B producer-loss judge (#198): the order `reconnecting` -> terminal the viewer status must show after the producer disappears mid-stream. The spec needs a GPU and a real Kit; the decision about what was observed does not, so it lives in `test/e2e/tier-b-producer-loss.mjs` as a pure function of the sampled status. The `devel-test` stage copies the module, its test and `apps/stream-only/src/streamStatus.js` to `/tierb/` in the repo's own layout.
+
+| Test | Description |
+|------|-------------|
+| `unit tests pass (node --test)` | Runs `tier-b-producer-loss.test.mjs`, which feeds the judge a status sequence (streaming, `reconnecting`, then the terminal error text at 41800 ms) and expects ok with the sequence `reconnecting`, `terminal` |
+
 ## test/bats/smoke/devel-test/require_attestation.bats (17)
 
 Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard that refuses a release whose picture left no evidence. The script exits 0 only when `ATTESTATION` is a non-empty string matching the frame-summary pattern `<W>x<H> meanLuma=<n> brightFraction=<n>`. Every other input -- empty, unset, a placeholder like `ok` or `true`, a partial or malformed summary, leading or trailing whitespace -- exits 1 and blocks the release.
@@ -742,6 +750,10 @@ The kernel's contract -- the ONLY package touching the NVIDIA streaming library 
 ## test/e2e/tier-b-warmup.test.mjs (9, node --test)
 
 The Tier B session warm-up decision (#126), run in the `devel-test` image by `tier_b_warmup.bats`. The frame readings are copied from the log of run 46061434067 (attempt 1 failed, attempt 2 passed), and the thresholds are read from `script/ci/visual_thresholds.json`, not restated. Covers: a session with advancing black frames that then dies is rejected and the next session accepted (the #126 regression); a session with a picture is accepted on its first advancing reading, whether it is already decoding or starts from zero frames; a frozen picture is never accepted; a producer that is black on every session fails closed after the last attempt; each session gets exactly its window; `isPicture` passes the observed picture and fails the observed black and empty frames, with inclusive bounds and both luma bounds required; `classifyReading` never treats a session's first reading as advancing, and tells advancing black frames apart from a usable session.
+
+## test/e2e/tier-b-producer-loss.test.mjs (1, node --test)
+
+The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_producer_loss.bats`. The status texts are copied from `apps/stream-only/src/streamStatus.js`, not derived from the module. Covers: streaming, then reconnecting, then terminal inside the deadline is ok, with the observed sequence and the elapsed time to the terminal state.
 
 ## test/e2e/ (11, Playwright + headless Chromium)
 

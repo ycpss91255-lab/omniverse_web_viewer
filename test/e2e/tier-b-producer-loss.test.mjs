@@ -1,0 +1,30 @@
+// Unit tests for the Tier B producer-loss judge (tier-b-producer-loss.mjs),
+// owv#198.
+//
+// Run by `node --test` in the devel-test image (tier_b_producer_loss.bats).
+// The status texts below are copied from apps/stream-only/src/streamStatus.js
+// (STOPPED_TEXT :183, TERMINATED_TEXT :187), not derived from the module under
+// test. 41800 ms is a hand-written literal inside the 37-71 s window measured
+// for the library giving up after the producer is gone.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { judgeProducerLoss } from './tier-b-producer-loss.mjs';
+
+const STREAMING_TEXT = '';
+const STOPPED_TEXT = 'stream stopped -- reconnecting...';
+const TERMINATED_TEXT = 'stream ended -- the source is gone. Reload once it is back.';
+
+test('judgeProducerLoss: streaming, then reconnecting, then terminal inside the deadline is ok', () => {
+  const verdict = judgeProducerLoss([
+    { t: 0, text: STREAMING_TEXT, error: false },
+    { t: 250, text: STREAMING_TEXT, error: false },
+    { t: 1200, text: STOPPED_TEXT, error: false },
+    { t: 20000, text: STOPPED_TEXT, error: false },
+    { t: 41800, text: TERMINATED_TEXT, error: true },
+  ]);
+
+  assert.equal(verdict.ok, true);
+  assert.deepEqual(verdict.sequence, ['reconnecting', 'terminal']);
+  assert.equal(verdict.elapsedMs, 41800);
+});
