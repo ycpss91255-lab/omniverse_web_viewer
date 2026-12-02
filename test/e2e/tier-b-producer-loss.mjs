@@ -23,6 +23,20 @@ export function classify(text, hasError) {
 }
 
 /**
+ * Maps one raw #stream-status sample to a judge observation. The app's hide()
+ * only adds the `hidden` class and keeps the last textContent, so a hidden
+ * element is the "streaming" state whatever text it still holds (owv#198).
+ *
+ * @param {{text: string, hidden: boolean, error: boolean}} sample
+ * @param {number} t ms since the stop.
+ * @return {{t: number, text: string, error: boolean}}
+ */
+export function toObservation({text, hidden, error}, t) {
+  if (hidden) return {t, text: '', error: false};
+  return {t, text, error};
+}
+
+/**
  * Judges the ordered observations taken after the producer was stopped.
  *
  * @param {Array<{t: number, text: string, error: boolean}>} observations t is

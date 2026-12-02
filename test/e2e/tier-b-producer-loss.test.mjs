@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { classify, judgeProducerLoss, pollUntil, producerLossBudgetMs } from './tier-b-producer-loss.mjs';
+import { classify, judgeProducerLoss, pollUntil, producerLossBudgetMs, toObservation } from './tier-b-producer-loss.mjs';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -115,4 +115,26 @@ test('judgeProducerLoss: the default deadline is the app\'s TERMINAL_ESCALATION_
 
   assert.equal(judgeProducerLoss([stopped, terminalAt(TERMINAL_ESCALATION_MS)]).ok, true);
   assert.equal(judgeProducerLoss([stopped, terminalAt(TERMINAL_ESCALATION_MS + 1)]).ok, false);
+});
+
+test('toObservation: a hidden #stream-status that still holds stale text reads as streaming (owv#198 review round 2)', () => {
+  // streamStatus.js hide() only adds the `hidden` class; the last textContent
+  // ('Connecting...' from index.html) stays in the DOM on a healthy stream.
+  const hiddenStale = toObservation({ text: 'Connecting...', hidden: true, error: false }, 250);
+  assert.deepEqual(hiddenStale, { t: 250, text: '', error: false });
+
+  // The judge accepts the real healthy-then-lost sequence built that way.
+  const verdict = judgeProducerLoss([
+    toObservation({ text: 'Connecting...', hidden: true, error: false }, 0),
+    toObservation({ text: appText('STOPPED_TEXT'), hidden: false, error: false }, 1200),
+    toObservation({ text: appText('TERMINATED_TEXT'), hidden: false, error: true }, 41800),
+  ]);
+  assert.equal(verdict.ok, true);
+  assert.deepEqual(verdict.sequence, ['reconnecting', 'terminal']);
+});
+
+test('toObservation: a visible status keeps its text and error flag', () => {
+  assert.deepEqual(
+      toObservation({ text: appText('TERMINATED_TEXT'), hidden: false, error: true }, 99),
+      { t: 99, text: appText('TERMINATED_TEXT'), error: true });
 });

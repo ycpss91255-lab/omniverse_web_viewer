@@ -103,3 +103,20 @@ setup() {
   run grep -cF -- "const sampleBudgetMs = ${raw} +" "${spec}"
   assert_output "1"
 }
+
+# why: streamStatus.js hide() only adds the `hidden` class and leaves the last
+# textContent in place, so on a healthy stream the element is hidden but still
+# holds stale text. A spec that feeds raw textContent to the judge reads the
+# first sample as `other` and fails a correct app (owv#198 review round 2).
+# The spec must read the hidden state and map the sample through toObservation
+@test "tier_b_producer_loss: the spec maps each status sample through toObservation with the hidden state" {
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  run grep -cF "toObservation(" "${spec}"
+  assert_output "1"
+  run grep -cF "classList.contains('hidden')" "${spec}"
+  assert_output "1"
+  run grep -cF "getComputedStyle(el).display" "${spec}"
+  assert_output "1"
+  run grep -cF "observations.push({ t, ...sample })" "${spec}"
+  assert_output "0"
+}

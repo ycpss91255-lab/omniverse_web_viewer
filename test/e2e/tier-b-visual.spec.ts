@@ -46,7 +46,7 @@ import visualThresholds from '../../script/ci/visual_thresholds.json' with { typ
 // 以實際 run 的讀數驗證（#126）。
 import { isPicture, warmUpSession } from './tier-b-warmup.mjs';
 // producer 消失階段的判定與逾時預算 (owv#198)。
-import { judgeProducerLoss, pollUntil, producerLossBudgetMs } from './tier-b-producer-loss.mjs';
+import { judgeProducerLoss, pollUntil, producerLossBudgetMs, toObservation } from './tier-b-producer-loss.mjs';
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
 const ARTIFACT_DIR = process.env.OWV_ARTIFACT_DIR || '';
@@ -533,11 +533,14 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
         const el = document.getElementById('stream-status') as HTMLElement | null;
         return {
           text: el ? (el.textContent ?? '') : '',
+          hidden: el
+            ? el.classList.contains('hidden') || getComputedStyle(el).display === 'none'
+            : true,
           error: el ? el.classList.contains('error') : false,
         };
       });
       const t = Date.now() - stoppedAt;
-      observations.push({ t, ...sample });
+      observations.push(toObservation(sample, t));
       lossVerdict = judgeProducerLoss(observations);
       if (lossVerdict.sequence.includes('terminal') || t > sampleBudgetMs) break;
       await page.waitForTimeout(250);
