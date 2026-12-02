@@ -337,7 +337,7 @@ The Tier B session warm-up (#126): which session `tier-b-visual.spec.ts` accepts
 | `the spec takes its warm-up from the module` | The unit tests only prove the module. The spec must import it, call it once, and open sessions nowhere else (one `page.goto(` call site) |
 | `the picture poll uses the same predicate as the warm-up` | Otherwise the warm-up could accept a session the picture assertion then rejects |
 
-## test/bats/smoke/devel-test/tier_b_producer_loss.bats (2)
+## test/bats/smoke/devel-test/tier_b_producer_loss.bats (3)
 
 The Tier B producer-loss judge (#198): the order `reconnecting` -> terminal the viewer status must show after the producer disappears mid-stream. The spec needs a GPU and a real Kit; the decision about what was observed does not, so it lives in `test/e2e/tier-b-producer-loss.mjs` as a pure function of the sampled status. The `devel-test` stage copies the module, its test and `apps/stream-only/src/streamStatus.js` to `/tierb/` in the repo's own layout.
 
@@ -345,6 +345,7 @@ The Tier B producer-loss judge (#198): the order `reconnecting` -> terminal the 
 |------|-------------|
 | `unit tests pass (node --test)` | Runs `tier-b-producer-loss.test.mjs`, which feeds the judge a status sequence (streaming, `reconnecting`, then the terminal error text at 41800 ms) and expects ok with the sequence `reconnecting`, `terminal` |
 | `the spec timeout includes the producer-loss budget` | The spec's `test.setTimeout` adds `producerLossBudgetMs({ deadlineMs: 120_000, stopWaitMs: 60_000, marginMs: 30_000 })` (210000 ms) to the old session-and-frame terms, which stay in place; a timeout sized for one stream session would kill the run mid-phase and read as a producer-loss failure |
+| `the spec signals producer-loss-ready only after the attestation is written` | The spec writes `producer-loss-ready` once, after `tier-b-attestation.json`; a ready signal before the picture gate could let the host stop the producer before a verified frame |
 
 ## test/bats/smoke/devel-test/require_attestation.bats (17)
 

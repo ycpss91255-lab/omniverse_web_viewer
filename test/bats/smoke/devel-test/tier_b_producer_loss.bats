@@ -35,3 +35,19 @@ setup() {
     "${E2E}/tier-b-visual.spec.ts"
   assert_output "1"
 }
+
+# why: The driver stops the producer only when the spec says the picture is
+# stable. If the spec wrote producer-loss-ready before the attestation (the
+# picture gate), the stop could land before a verified frame and the picture
+# acceptance would fail for the wrong reason (owv#198)
+@test "tier_b_producer_loss: the spec signals producer-loss-ready only after the attestation is written" {
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  run grep -cF "'producer-loss-ready'" "${spec}"
+  assert_output "1"
+  local att_line ready_line
+  att_line="$(grep -nF "'tier-b-attestation.json'" "${spec}" | head -n1 | cut -d: -f1)"
+  ready_line="$(grep -nF "'producer-loss-ready'" "${spec}" | head -n1 | cut -d: -f1)"
+  [ -n "${att_line}" ]
+  [ -n "${ready_line}" ]
+  [ "${ready_line}" -gt "${att_line}" ]
+}

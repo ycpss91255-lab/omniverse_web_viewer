@@ -508,6 +508,10 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
     );
     // eslint-disable-next-line no-console
     console.log(`[tier-b] attestation: ${JSON.stringify(attestation)}`);
+    // The picture is verified and recorded: tell the host driver the stream is
+    // stable so it may stop the producer (owv#198). Written only after the
+    // attestation so the stop cannot precede a verified frame.
+    writeFileSync(join(ARTIFACT_DIR, 'producer-loss-ready'), '');
   } finally {
     await page.close();
   }
