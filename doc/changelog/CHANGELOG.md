@@ -8,6 +8,15 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
+- test：Tier B producer-loss 判定 `judgeProducerLoss` 新增 `toleranceMs` 選項（預設 0，行為不變），期限為 `deadlineMs + toleranceMs`，回傳值帶 `toleranceMs`，逾期原因附註偵測容忍；app 的 120000 ms 升級計時從 loss 判定（5 個 1 s 取樣）起算，而非從 stop 起算（owv#237 第 2 項，spec 與 driver 接線另見後續 commit）。
+- test：Tier B producer-loss 新增 `detectionToleranceMs({frameStallPollMs, frameStallSamples, stopGraceMs})`，容忍值 = poll x samples + stop 寬限（1000x5+2000 = 7000 ms），供 spec 與 driver 取用（owv#237 第 2 項）。
+- test：Tier B driver 複查 producer-loss 時，結果宣稱的 `toleranceMs` 必須等於 `producer-loss-limits.json` 的 poll x samples + stop 寬限，否則以 `tolerance mismatch` 失敗，spec 不能自行放寬容忍（owv#237 第 2 項）。
+- test：Tier B driver 複查 producer-loss 時，結果的 `toleranceMs` 若存在但不是非負整數（字串、負數），以 `malformed toleranceMs` 失敗，不再當成 0 放行（owv#237 第 2 項）。
+- test：Tier B driver 複查 producer-loss 時，limits 檔路徑可由 `TIER_B_LOSS_LIMITS` 指定（僅供測試），容忍值從該檔推得而非 driver 自帶常數；指到的檔不存在時以 `is missing` 明確失敗，不再出現算術錯誤（owv#237 第 2 項）。
+- test：新增 `script/ci/producer-loss-limits.json`（`frameStallPollMs` / `frameStallSamples` / `stopGraceMs`），作為 spec 與 driver 共用的偵測容忍來源；node 測試把它釘在 app 的 `FRAME_STALL_*` 匯出值上，app 常數改動會讓測試失敗；`devel-test` 與 `e2e-test` image 都帶入此檔（owv#237 第 2 項）。
+- test：Tier B driver（`script/ci/tier_b_visual_e2e.sh`）的 producer-loss 複查讀取結果中的 `toleranceMs`（缺少視為 0），以 `elapsedMs - toleranceMs > 120000` 判失敗，報告行於容忍值大於 0 時附上 ` + detection tolerance N ms`（owv#237）
+- test：Tier B spec 把 `producer-loss-limits.json` 推得的偵測容忍（`detectionToleranceMs`，7000 ms）傳給 `judgeProducerLoss`，取樣預算同步加上容忍，並把 `toleranceMs` 寫進 `producer-loss.json` 供 driver 複查（owv#237 第 2 項；`elapsedMs` 起算點不變，見 owv#239）。
+- test：Tier B spec 的 `test.setTimeout` 同步加上偵測容忍（`producerLossBudgetMs(...) + LOSS_TOLERANCE_MS`），避免最壞情況（等停止 60000 ms + 取樣 157000 ms）超過 producer-loss 的 timeout 份額（owv#237 review round 1）。
 - test：Tier B producer 場景（`test/e2e/producer/tier_b_producer.py`）新增一塊自發光洋紅色塊 `/World/ColorPatch`（`PATCH_RGB`，與 `visual_thresholds.json` 的 `patchColor` 同值），保留原棋盤格（維持已驗證的亮度基準，並作為色塊要區分的灰畫面）(owv#143)
 - test：`verify_tier_b_attestation.py` 新增必要欄位 `patchFraction`，低於 `visual_thresholds.json` 的 `minPatchFraction`（可用 `OWV_MIN_PATCH_FRACTION` 覆寫）即 exit 1，訊息為 `attested frame has no known-color patch`；亮度過關但缺色塊的 attestation 不再被放行（owv#143，Refs #143）。
 - test：補強 Tier B 色塊判定的測試（owv#143 review round 1）：`hasPatch` / `isVerifiedPicture` 的下界含邊界（剛好 `minPatchFraction` 通過、略低拒絕）、只有色塊沒有亮度仍不算驗證畫面；verifier 缺 `patchFraction` 被拒、剛好等於門檻通過、`OWV_MIN_PATCH_FRACTION` 覆寫生效。同時明確 warm-up 與 spec 的 picture poll 刻意維持只看亮度（判斷 session 是否健康；錯的場景 reload 也修不好），色塊由 spec 最後斷言與 verifier 把關，修正先前註解說 warm-up 也數色塊的錯誤說法
