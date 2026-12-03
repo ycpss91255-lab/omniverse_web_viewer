@@ -218,7 +218,7 @@ FAKE
 
 # why: a Windows-style or padded nvidia-smi answer (`1200\r\n`, `1200 \r\n`) is
 # still the number 1200. `$(...)` strips only the trailing LF, so the CR must
-# be trimmed by the library (script/ci/tier_b_vram.sh:56, owv#228, Refs #176);
+# be trimmed by the library (script/ci/tier_b_vram.sh:61, owv#228, Refs #176);
 # otherwise a valid baseline is discarded as "not measured". Two spellings.
 # tbv_start_sampler sets library globals, so it is not run under `run`: its
 # stdout goes to a file. The fake exits at once, so no `-l 1` child lingers.
