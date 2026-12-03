@@ -346,7 +346,7 @@ The Tier B session warm-up (#126): which session `tier-b-visual.spec.ts` accepts
 | `the picture poll uses the same predicate as the warm-up` | Otherwise the warm-up could accept a session the picture assertion then rejects |
 | `the spec reduces with reduceFrame and attests patchFraction (owv#143)` | The spec must sample with the shared `reduceFrame` (injected into the page as source, not an inline copy), assert `isVerifiedPicture` once, and write `patchFraction` into the attestation the verifier re-checks |
 
-## test/bats/smoke/devel-test/tier_b_producer_loss.bats (6)
+## test/bats/smoke/devel-test/tier_b_producer_loss.bats (7)
 
 The Tier B producer-loss judge (#198): the order `reconnecting` -> terminal the viewer status must show after the producer disappears mid-stream. The spec needs a GPU and a real Kit; the decision about what was observed does not, so it lives in `test/e2e/tier-b-producer-loss.mjs` as a pure function of the sampled status. The `devel-test` stage copies the module, its test and `apps/stream-only/src/streamStatus.js` to `/tierb/` in the repo's own layout.
 
@@ -358,6 +358,7 @@ The Tier B producer-loss judge (#198): the order `reconnecting` -> terminal the 
 | `the spec waits for producer-stopped then writes producer-loss.json from the judge` | owv#198: the spec polls for the driver's `producer-stopped` after `producer-loss-ready`, only then samples `#stream-status`, passes the ordered samples to `judgeProducerLoss(` and writes the verdict as `producer-loss.json` the driver re-checks; the order ready, stopped, judge, write is read from the spec's line numbers. A spec that writes a result without waiting for the stop, or never writes it, leaves the case unproven |
 | `the driver and spec limits equal the app's TERMINAL_ESCALATION_MS` | owv#198 review round 1: the number is read from `streamStatus.js` and the driver's `-gt N ]`, `(limit N)`, `within N ms` and the spec's `deadlineMs: N` and `sampleBudgetMs = N +` must carry it, so a moved app constant fails here instead of leaving Tier B judging against a stale copy |
 | `the spec maps each status sample through toObservation with the hidden state` | owv#198 review round 2: `streamStatus.js` hide() only adds the `hidden` class and keeps the last text, so on a healthy stream `#stream-status` is hidden but still holds `Connecting...`; the spec must read the hidden state (class or computed `display: none`) and build each observation with `toObservation(`, never push the raw `textContent` (the raw push must be gone) |
+| `the spec passes the shared detection tolerance to the judge and records it` | owv#237: the spec imports `producer-loss-limits.json`, derives the tolerance with `detectionToleranceMs(producerLossLimits)`, passes it to `judgeProducerLoss(` as `toleranceMs` and writes `toleranceMs` into `producer-loss.json` for the driver to cross-check. A text check of the wiring only; the behaviour is covered by the judge unit tests and the driver bats, the live run is Tier B only |
 
 ## test/bats/smoke/devel-test/require_attestation.bats (17)
 

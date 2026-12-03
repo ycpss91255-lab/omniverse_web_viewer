@@ -42,6 +42,8 @@ import { join } from 'node:path';
 // `with { type: 'json' }` 不能省：Node 的 ESM 載入器拒絕沒有 import attribute
 // 的 JSON 模組（`needs an import attribute of "type: json"`）。
 import visualThresholds from '../../script/ci/visual_thresholds.json' with { type: 'json' };
+// producer 消失判定的偵測容忍來源，driver 複查時讀同一份檔 (owv#237)。
+import producerLossLimits from '../../script/ci/producer-loss-limits.json' with { type: 'json' };
 // 哪一個 session 算可用，由 tier-b-warmup.mjs 決定，並由 tier-b-warmup.test.mjs
 // 以實際 run 的讀數驗證（#126）。
 import { isPicture, warmUpSession } from './tier-b-warmup.mjs';
@@ -50,10 +52,12 @@ import { isPicture, warmUpSession } from './tier-b-warmup.mjs';
 // the same code.
 import { isPatchPixel, isVerifiedPicture, reduceFrame } from './tier-b-warmup.mjs';
 // producer 消失階段的判定與逾時預算 (owv#198)。
-import { judgeProducerLoss, pollUntil, producerLossBudgetMs, toObservation } from './tier-b-producer-loss.mjs';
+import { detectionToleranceMs, judgeProducerLoss, pollUntil, producerLossBudgetMs, toObservation } from './tier-b-producer-loss.mjs';
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
 const ARTIFACT_DIR = process.env.OWV_ARTIFACT_DIR || '';
+// 從 stop 起算的 elapsedMs 要容忍 app 偵測 producer 消失所需的時間 (owv#237)。
+const LOSS_TOLERANCE_MS = detectionToleranceMs(producerLossLimits);
 
 // Kit is already up and its scene built before the browser starts (the
 // orchestrator waits for the producer's own scene-ready marker), so these
@@ -532,8 +536,8 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
     });
     const stoppedAt = Date.now();
     const observations: Array<{ t: number; text: string; error: boolean }> = [];
-    const sampleBudgetMs = 120_000 + 30_000;
-    let lossVerdict = { ok: false, sequence: [] as string[], elapsedMs: null as number | null, reason: '' };
+    const sampleBudgetMs = 120_000 + LOSS_TOLERANCE_MS + 30_000;
+    let lossVerdict = { ok: false, sequence: [] as string[], elapsedMs: null as number | null, toleranceMs: 0, reason: '' };
     for (;;) {
       const sample = await page.evaluate(() => {
         const el = document.getElementById('stream-status') as HTMLElement | null;
@@ -547,7 +551,7 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
       });
       const t = Date.now() - stoppedAt;
       observations.push(toObservation(sample, t));
-      lossVerdict = judgeProducerLoss(observations);
+      lossVerdict = judgeProducerLoss(observations, { toleranceMs: LOSS_TOLERANCE_MS });
       if (lossVerdict.sequence.includes('terminal') || t > sampleBudgetMs) break;
       await page.waitForTimeout(250);
     }
@@ -556,6 +560,7 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
       JSON.stringify({
         sequence: lossVerdict.sequence,
         elapsedMs: lossVerdict.elapsedMs,
+        toleranceMs: lossVerdict.toleranceMs,
         ok: lossVerdict.ok,
       }),
     );

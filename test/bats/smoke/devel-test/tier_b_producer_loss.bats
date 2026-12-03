@@ -120,3 +120,20 @@ setup() {
   run grep -cF "observations.push({ t, ...sample })" "${spec}"
   assert_output "0"
 }
+
+# why: The judge and the driver only agree on the detection tolerance if the
+# spec feeds the judge the tolerance from the shared limits file and records it
+# in producer-loss.json for the driver to cross-check (owv#237). This is a text
+# check of the wiring; the behaviour itself is covered by the judge unit tests
+# and the driver bats, and the live run is Tier B only
+@test "tier_b_producer_loss: the spec passes the shared detection tolerance to the judge and records it" {
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  run grep -cF "import producerLossLimits from '../../script/ci/producer-loss-limits.json' with { type: 'json' };" "${spec}"
+  assert_output "1"
+  run grep -cF "detectionToleranceMs(producerLossLimits)" "${spec}"
+  assert_output "1"
+  run grep -cF "judgeProducerLoss(observations, { toleranceMs: LOSS_TOLERANCE_MS })" "${spec}"
+  assert_output "1"
+  run grep -cF "toleranceMs: lossVerdict.toleranceMs" "${spec}"
+  assert_output "1"
+}
