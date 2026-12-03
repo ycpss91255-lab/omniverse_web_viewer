@@ -41,11 +41,13 @@ export function toObservation({text, hidden, error}, t) {
  *
  * @param {Array<{t: number, text: string, error: boolean}>} observations t is
  *     ms since the stop.
- * @param {{deadlineMs?: number}=} options
+ * @param {{deadlineMs?: number, toleranceMs?: number}=} options toleranceMs is
+ *     the loss-detection offset (owv#237): the app arms its escalation timer at
+ *     the loss verdict, not at the stop.
  * @return {{ok: boolean, sequence: string[], elapsedMs: (number|null),
- *     reason: string}}
+ *     toleranceMs: number, reason: string}}
  */
-export function judgeProducerLoss(observations, {deadlineMs = 120_000} = {}) {
+export function judgeProducerLoss(observations, {deadlineMs = 120_000, toleranceMs = 0} = {}) {
   const sequence = [];
   let elapsedMs = null;
   for (const {t, text, error} of observations) {
@@ -59,16 +61,17 @@ export function judgeProducerLoss(observations, {deadlineMs = 120_000} = {}) {
   }
   const inOrder = sequence.length === 2 && sequence[0] === 'reconnecting' &&
       sequence[1] === 'terminal';
-  const ok = inOrder && elapsedMs <= deadlineMs;
+  const ok = inOrder && elapsedMs <= deadlineMs + toleranceMs;
   let reason = '';
   if (inOrder && !ok) {
-    reason = `terminal state at ${elapsedMs} ms is past the ${deadlineMs} ms deadline`;
+    reason = `terminal state at ${elapsedMs} ms is past the ${deadlineMs} ms deadline` +
+        (toleranceMs > 0 ? ` (+${toleranceMs} ms detection tolerance)` : '');
   } else if (sequence.length === 1 && sequence[0] === 'reconnecting') {
     reason = `terminal state never reached within the ${deadlineMs} ms deadline`;
   } else if (!inOrder) {
     reason = 'unexpected sequence';
   }
-  return {ok, sequence, elapsedMs, reason};
+  return {ok, sequence, elapsedMs, toleranceMs, reason};
 }
 
 /**

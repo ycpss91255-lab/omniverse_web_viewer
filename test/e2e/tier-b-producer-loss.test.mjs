@@ -138,3 +138,23 @@ test('toObservation: a visible status keeps its text and error flag', () => {
       toObservation({ text: appText('TERMINATED_TEXT'), hidden: false, error: true }, 99),
       { t: 99, text: appText('TERMINATED_TEXT'), error: true });
 });
+
+test('judgeProducerLoss: a detection tolerance extends the deadline by exactly that much (owv#237)', () => {
+  // Hand-written worked literal: the app arms its 120000 ms escalation at the
+  // loss verdict, 5 samples x 1000 ms after the stop, plus a 2000 ms stop
+  // grace -> 120000 + 5000 + 2000 = 127000 ms is the latest legal terminal.
+  const atLimit = judgeProducerLoss([
+    { t: 1200, text: STOPPED_TEXT, error: false },
+    { t: 127000, text: TERMINATED_TEXT, error: true },
+  ], { toleranceMs: 7000 });
+  assert.equal(atLimit.ok, true);
+  assert.equal(atLimit.toleranceMs, 7000);
+
+  const pastLimit = judgeProducerLoss([
+    { t: 1200, text: STOPPED_TEXT, error: false },
+    { t: 127001, text: TERMINATED_TEXT, error: true },
+  ], { toleranceMs: 7000 });
+  assert.equal(pastLimit.ok, false);
+  assert.match(pastLimit.reason, /120000/);
+  assert.match(pastLimit.reason, /7000/);
+});
