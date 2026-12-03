@@ -13,7 +13,7 @@ import { classify, detectionToleranceMs, judgeProducerLoss, pollUntil, producerL
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { TERMINAL_ESCALATION_MS } from '../../apps/stream-only/src/streamStatus.js';
+import { FRAME_STALL_POLL_MS, FRAME_STALL_SAMPLES, TERMINAL_ESCALATION_MS } from '../../apps/stream-only/src/streamStatus.js';
 
 const STREAMING_TEXT = '';
 const STOPPED_TEXT = 'stream stopped -- reconnecting...';
@@ -163,4 +163,17 @@ test('detectionToleranceMs: poll x samples + stop grace, from the given limits (
   // Hand-written worked literals: 1000*5+2000 and 500*4+1000.
   assert.equal(detectionToleranceMs({ frameStallPollMs: 1000, frameStallSamples: 5, stopGraceMs: 2000 }), 7000);
   assert.equal(detectionToleranceMs({ frameStallPollMs: 500, frameStallSamples: 4, stopGraceMs: 1000 }), 3000);
+});
+
+test('producer-loss-limits.json: poll and samples equal the app\'s FRAME_STALL_* exports, grace is 2000 ms (owv#237)', () => {
+  // The limits file is the one source the spec and the driver read the
+  // detection tolerance from. If the app's loss-verdict timing changes, this
+  // fails instead of silently skewing Tier B. stopGraceMs is a hand-written
+  // literal: the driver stops the producer with `docker stop --time 2`.
+  const limits = JSON.parse(readFileSync(
+      fileURLToPath(new URL('../../script/ci/producer-loss-limits.json', import.meta.url)),
+      'utf8'));
+  assert.equal(limits.frameStallPollMs, FRAME_STALL_POLL_MS);
+  assert.equal(limits.frameStallSamples, FRAME_STALL_SAMPLES);
+  assert.equal(limits.stopGraceMs, 2000);
 });
