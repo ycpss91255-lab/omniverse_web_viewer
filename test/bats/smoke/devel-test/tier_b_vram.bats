@@ -281,3 +281,47 @@ FAKE
     refute_output --partial "VRAM peak:"
   done
 }
+
+# why: the callers (script/ci/tier_b_visual_e2e.sh runs under `set -e` and
+# calls the tbv_* functions with `|| true`) rely on the library itself never
+# aborting the shell, whatever nvidia-smi prints (owv#228, Refs #176). Each
+# abnormal mode (error, garbage, empty, crlf, absent) runs start, stop and
+# report in a child bash with `set -e` and must still reach the trailing echo.
+# The plain-call child is the form that carries the guarantee: no `||` guards
+# it, so any non-zero return (for example `peak="$(tbv_parse_peak ...)"`
+# losing its `|| peak=""` in tbv_report, which fails on a junk sample file)
+# aborts it before `reached`. The `( ... ) || true` child is the caller's
+# spelling, but `set -e` is suppressed on the left of `||`, so it proves only
+# that the subshell is runnable; it is kept for that, not for the guarantee.
+# LIB is exported and the file paths are positional args, not interpolated.
+@test "tier_b_vram: under set -e the tbv_* functions never abort the caller, in every abnormal mode" {
+  local mode
+  export LIB
+  for mode in error garbage empty crlf absent; do
+    rm -f "${TMP}/bin/nvidia-smi"
+    case "${mode}" in
+      error) printf '#!/usr/bin/env bash\nexit 9\n' >"${TMP}/bin/nvidia-smi" ;;
+      garbage) printf '#!/usr/bin/env bash\necho "[Not Supported]"\necho "N/A"\n' >"${TMP}/bin/nvidia-smi" ;;
+      empty) printf '#!/usr/bin/env bash\necho ""\n' >"${TMP}/bin/nvidia-smi" ;;
+      crlf) printf '#!/usr/bin/env bash\nprintf "1200\\r\\n"\n' >"${TMP}/bin/nvidia-smi" ;;
+    esac
+    [ -e "${TMP}/bin/nvidia-smi" ] && chmod +x "${TMP}/bin/nvidia-smi"
+    printf 'N/A\n[Not Supported]\n' >"${TMP}/junk.txt"
+
+    run bash -c 'set -e; source "$LIB"; tbv_start_sampler "$1"; tbv_stop_sampler; tbv_report 1200 "$2"; echo reached' \
+      _ "${TMP}/${mode}.out" "${TMP}/junk.txt"
+    if [ "${status}" -ne 0 ]; then
+      echo "mode=${mode}: plain set -e call exited ${status}: ${output}" >&2
+      return 1
+    fi
+    assert_line "reached"
+
+    run bash -c 'set -e; source "$LIB"; ( tbv_start_sampler "$1"; tbv_stop_sampler; tbv_report 1200 "$2" ) || true; echo reached' \
+      _ "${TMP}/${mode}.out" "${TMP}/junk.txt"
+    if [ "${status}" -ne 0 ]; then
+      echo "mode=${mode}: || true form exited ${status}: ${output}" >&2
+      return 1
+    fi
+    assert_line "reached"
+  done
+}
