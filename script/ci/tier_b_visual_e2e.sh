@@ -496,7 +496,7 @@ _reap_orphans
 _drop "${VIEWER_NAME}"
 _drop "${PRODUCER_NAME}"
 
-# No --network=host and no published port (owv#167): Kit listens inside the
+# No host network and no published port (owv#167): Kit listens inside the
 # producer's own namespace, invisible to every other job on this host. The
 # browser container joins that namespace (--network container:<producer>) so it
 # reaches Kit on 127.0.0.1.
