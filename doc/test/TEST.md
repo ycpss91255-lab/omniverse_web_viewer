@@ -299,7 +299,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `a phase that was not seen is n/a and the next one spans it` | A point the log never showed (the stream server line, say) is `n/a`, and the durations still add up to the total |
 | `a phase is overdue once its budget has elapsed since its start` | Budgets are whole seconds from the phase's own start; the boundary counts as used up |
 
-## test/bats/smoke/devel-test/tier_b_vram.bats (5)
+## test/bats/smoke/devel-test/tier_b_vram.bats (6)
 
 `script/ci/tier_b_vram.sh`, the library the Tier B driver uses to measure how much GPU memory a run takes (#175), so the two self-hosted runners can be capacity-planned. A fake `nvidia-smi` on PATH answers with the real `--format=csv,noheader,nounits` shapes; the expected deltas are worked literals, not output of the parser under test.
 
@@ -310,6 +310,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `a broken or missing nvidia-smi only warns and returns 0` | Measuring never decides the Tier B gate. With nvidia-smi erroring out, printing `N/A` / `[Not Supported]`, or absent, start, stop and report each return 0 and warn, and no VRAM-peak number is printed (an unparsable sample is not 0 MiB) |
 | `sampler is nvidia-smi -l 1 in the background, stop takes a final sample and kills it` | The sampler is exactly `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 1` in the background (not a shell polling loop), already running when `tbv_start_sampler` returns. `tbv_stop_sampler` takes one more one-shot sample after the loop and the process is gone afterwards (a leaked `-l 1` child would hang the CI step). `--query-compute-apps` is never used |
 | `sampler writes after the final sample do not overwrite it (O_APPEND)` | The fake sampler writes once more in its TERM handler, after `tbv_stop_sampler` appended the final one-shot sample. The file must read `5555`, `2222`, `7777` in that order: a sampler opened with `>` (own offset) would overwrite the final line and leave `5555`, `7777` (#176) |
+| `a CRLF memory.used baseline is trimmed, then stop and report return 0` | `nvidia-smi` answering `1200\r\n` or `1200 \r\n` (`$(...)` strips only the LF) is still 1200: start prints `VRAM baseline: 1200 MiB` with no warning, then stop and report return 0 and report `VRAM peak: 300 MiB` from a CRLF sample file. Guards the whitespace strip at `tier_b_vram.sh:56` (owv#228, Refs #176) |
 
 ## test/bats/smoke/devel-test/tier_b_producer.bats (13)
 
