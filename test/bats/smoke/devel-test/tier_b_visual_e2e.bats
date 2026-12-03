@@ -817,6 +817,53 @@ _write_attestation() {
   done
 }
 
+# why: the driver must take the tolerance from the limits file it is pointed at
+# (TIER_B_LOSS_LIMITS, for tests only), not from a constant of its own. A file
+# with poll 500 ms x 4 samples + 1000 ms grace backs 3000 ms, so a result
+# claiming 3000 ms passes at 120000 + 3000 = 123000 ms and fails at 123001 ms
+# (a driver hard-wiring 7000 ms would reject the claim as a mismatch). A
+# pointed-at file that does not exist must fail with a message naming it as
+# missing, not with an arithmetic error (owv#237).
+@test "tier_b: the driver reads the tolerance from the limits file it is pointed at" {
+  local row want
+  local -a rows=(
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":123000,"toleranceMs":3000,"ok":true}'
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":123001,"toleranceMs":3000,"ok":true}'
+  )
+  local -a wants=(pass fail)
+  local i
+  printf '%s\n' '{ "frameStallPollMs": 500, "frameStallSamples": 4, "stopGraceMs": 1000 }' \
+    >"${TMP}/limits-other.json"
+  for i in "${!rows[@]}"; do
+    row="${rows[${i}]}"
+    want="${wants[${i}]}"
+    _write_passing_docker_stub
+    _write_attestation
+    printf '%s\n' "${row}" >"${TMP}/loss-other.json"
+
+    run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-other.json" \
+      "TIER_B_LOSS_LIMITS=${TMP}/limits-other.json"
+    if [ "${want}" = pass ]; then
+      [ "${status}" -eq 0 ]
+      grep -q 'PASS' "${DRIVER_LOG}"
+    else
+      [ "${status}" -ne 0 ]
+      ! grep -q 'PASS' "${DRIVER_LOG}"
+    fi
+  done
+
+  _write_passing_docker_stub
+  _write_attestation
+  printf '%s\n' \
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":41800,"toleranceMs":7000,"ok":true}' \
+    >"${TMP}/loss-nolimits.json"
+  run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-nolimits.json" \
+    "TIER_B_LOSS_LIMITS=${TMP}/does-not-exist.json"
+  [ "${status}" -ne 0 ]
+  ! grep -q 'PASS' "${DRIVER_LOG}"
+  grep -q 'does-not-exist.json is missing' "${DRIVER_LOG}"
+}
+
 # why: the producer-loss result (status sequence and elapsed time to the
 # terminal state) must be readable from the Tier B log and from the GitHub step
 # summary, not only from a file in the artifact dir (owv#198). The expected

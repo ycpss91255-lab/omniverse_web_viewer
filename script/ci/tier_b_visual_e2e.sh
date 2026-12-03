@@ -804,7 +804,13 @@ LOSS_TOLERANCE_MS="${LOSS_TOLERANCE_MS:-0}"
 # shared limits file allows (poll x samples + stop grace), or the spec could
 # launder any lateness (owv#237).
 if [ "${LOSS_TOLERANCE_MS}" -gt 0 ]; then
-  LOSS_LIMITS="${SCRIPT_DIR}/producer-loss-limits.json"
+  # TIER_B_LOSS_LIMITS is for tests only, so a test can point the driver at
+  # another or a missing file (owv#237).
+  LOSS_LIMITS="${TIER_B_LOSS_LIMITS:-${SCRIPT_DIR}/producer-loss-limits.json}"
+  if [ ! -f "${LOSS_LIMITS}" ]; then
+    fail "the producer-loss result claims a ${LOSS_TOLERANCE_MS} ms detection tolerance but ${LOSS_LIMITS} is missing"
+    exit 1
+  fi
   LOSS_LIMITS_JSON="$(tr -d ' \t\r\n' <"${LOSS_LIMITS}" 2>/dev/null || true)"
   LIMIT_POLL_MS="$(printf '%s' "${LOSS_LIMITS_JSON}" \
     | sed -n 's/.*"frameStallPollMs":\([0-9][0-9]*\)[,}].*/\1/p')"

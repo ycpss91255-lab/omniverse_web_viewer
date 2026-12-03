@@ -12,6 +12,7 @@
 - test：Tier B producer-loss 新增 `detectionToleranceMs({frameStallPollMs, frameStallSamples, stopGraceMs})`，容忍值 = poll x samples + stop 寬限（1000x5+2000 = 7000 ms），供 spec 與 driver 取用（owv#237 第 2 項）。
 - test：Tier B driver 複查 producer-loss 時，結果宣稱的 `toleranceMs` 必須等於 `producer-loss-limits.json` 的 poll x samples + stop 寬限，否則以 `tolerance mismatch` 失敗，spec 不能自行放寬容忍（owv#237 第 2 項）。
 - test：Tier B driver 複查 producer-loss 時，結果的 `toleranceMs` 若存在但不是非負整數（字串、負數），以 `malformed toleranceMs` 失敗，不再當成 0 放行（owv#237 第 2 項）。
+- test：Tier B driver 複查 producer-loss 時，limits 檔路徑可由 `TIER_B_LOSS_LIMITS` 指定（僅供測試），容忍值從該檔推得而非 driver 自帶常數；指到的檔不存在時以 `is missing` 明確失敗，不再出現算術錯誤（owv#237 第 2 項）。
 - test：新增 `script/ci/producer-loss-limits.json`（`frameStallPollMs` / `frameStallSamples` / `stopGraceMs`），作為 spec 與 driver 共用的偵測容忍來源；node 測試把它釘在 app 的 `FRAME_STALL_*` 匯出值上，app 常數改動會讓測試失敗；`devel-test` 與 `e2e-test` image 都帶入此檔（owv#237 第 2 項）。
 - test：Tier B driver（`script/ci/tier_b_visual_e2e.sh`）的 producer-loss 複查讀取結果中的 `toleranceMs`（缺少視為 0），以 `elapsedMs - toleranceMs > 120000` 判失敗，報告行於容忍值大於 0 時附上 ` + detection tolerance N ms`（owv#237）
 - test：Tier B producer 場景（`test/e2e/producer/tier_b_producer.py`）新增一塊自發光洋紅色塊 `/World/ColorPatch`（`PATCH_RGB`，與 `visual_thresholds.json` 的 `patchColor` 同值），保留原棋盤格（維持已驗證的亮度基準，並作為色塊要區分的灰畫面）(owv#143)
