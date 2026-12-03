@@ -45,10 +45,9 @@ TBV_SAMPLE_INTERVAL_S=1
 # tbv_start_sampler OUTFILE
 #   Takes the baseline with one one-shot memory.used query, then starts
 #   `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l N`
-#   (N = TBV_SAMPLE_INTERVAL_S, 1 s) in
-#   the background, appending to OUTFILE. When nvidia-smi is missing, fails or
-#   prints something that is not a number, warns and returns 0 without a
-#   sampler: measuring never decides the gate.
+#   (N = TBV_SAMPLE_INTERVAL_S, 1 s) in the background, appending to OUTFILE.
+#   When nvidia-smi is missing, fails or prints something that is not a number,
+#   warns and returns 0 without a sampler: measuring never decides the gate.
 tbv_start_sampler() {
   local outfile="${1:?tbv_start_sampler: output file required}"
   local out
