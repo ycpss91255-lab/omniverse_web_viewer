@@ -143,3 +143,28 @@ FAKE
   assert_output --partial "| 2 | 30 | 9500 |"
   assert_output --partial "| 0 | 0 | 0 |"
 }
+
+# why: a driver wedged in Xid 79 / GSP timeout can ignore SIGTERM, so a plain
+# `timeout N` only sends TERM and then waits forever in waitpid; the EXIT-trap
+# snapshot would hold the `--gpus all` producer until the job timeout. The fake
+# ignores SIGTERM (an ignored disposition is inherited by its sleep child), so
+# only a follow-up SIGKILL (`timeout -k`) frees the snapshot. The time limit is
+# derived from the env var the test sets plus a fixed grace far below the
+# fake's 60 s sleep, so a missing -k fails by running the full sleep.
+@test "tier_b_gpu_diag: a nvidia-smi that ignores SIGTERM is still cut off, returns 0" {
+  cat >"${TMP}/bin/nvidia-smi" <<'FAKE'
+#!/usr/bin/env bash
+trap '' TERM
+sleep 60
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+  export TIER_B_GPU_DIAG_TIMEOUT_S=1
+  # shellcheck source=/dev/null
+  source "${LIB}"
+  local start="${SECONDS}"
+  run tbg_snapshot "at failure"
+  local elapsed=$((SECONDS - start))
+  assert_success
+  [ "${elapsed}" -lt $((TIER_B_GPU_DIAG_TIMEOUT_S + 20)) ]
+  assert_output --partial "warning: GPU diag 'at failure' not recorded"
+}
