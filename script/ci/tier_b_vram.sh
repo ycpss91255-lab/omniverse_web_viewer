@@ -38,10 +38,14 @@ tbv_parse_peak() {
 TBV_SAMPLER_PID=""
 TBV_SAMPLE_FILE=""
 TBV_BASELINE=""
+# Sampling interval in seconds. Single source for the nvidia-smi `-l` argument
+# and the "sampled every N s" note in tbv_report (owv#229), so they cannot drift.
+TBV_SAMPLE_INTERVAL_S=1
 
 # tbv_start_sampler OUTFILE
 #   Takes the baseline with one one-shot memory.used query, then starts
-#   `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 1` in
+#   `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l N`
+#   (N = TBV_SAMPLE_INTERVAL_S, 1 s) in
 #   the background, appending to OUTFILE. When nvidia-smi is missing, fails or
 #   prints something that is not a number, warns and returns 0 without a
 #   sampler: measuring never decides the gate.
@@ -60,7 +64,8 @@ tbv_start_sampler() {
   printf '[tier-b] VRAM baseline: %s MiB\n' "${out}"
   TBV_SAMPLE_FILE="${outfile}"
   TBV_BASELINE="${out}"
-  nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 1 \
+  nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits \
+    -l "${TBV_SAMPLE_INTERVAL_S}" \
     >>"${outfile}" 2>/dev/null &
   TBV_SAMPLER_PID=$!
   return 0
@@ -81,7 +86,8 @@ tbv_stop_sampler() {
 }
 
 # tbv_report [BASELINE] FILE   (BASELINE defaults to the one tbv_start_sampler took)
-#   Prints the one-line VRAM report and, when $GITHUB_STEP_SUMMARY is set,
+#   Prints the one-line VRAM report, suffixed with a note that the peak is a
+#   lower bound because it is sampled every TBV_SAMPLE_INTERVAL_S s (owv#229), and, when $GITHUB_STEP_SUMMARY is set,
 #   appends a markdown table with the same fields to it. Always returns 0.
 tbv_report() {
   local baseline="${1:-${TBV_BASELINE}}"
@@ -96,8 +102,9 @@ tbv_report() {
     --format=csv,noheader,nounits 2>/dev/null | head -n 1)" || info=""
   name="${info%,*}"
   total="${info##*, }"
-  printf '[tier-b] VRAM peak: %s MiB (baseline %s MiB, max %s MiB, %s, total %s MiB)\n' \
-    "$((peak - baseline))" "${baseline}" "${peak}" "${name}" "${total}"
+  printf '[tier-b] VRAM peak: %s MiB (baseline %s MiB, max %s MiB, %s, total %s MiB) [sampled every %s s, lower bound]\n' \
+    "$((peak - baseline))" "${baseline}" "${peak}" "${name}" "${total}" \
+    "${TBV_SAMPLE_INTERVAL_S}"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
       printf '\n### Tier B VRAM peak\n\n'
