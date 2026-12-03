@@ -42,12 +42,12 @@ FAKE
   printf '%s\n' 1200 9876 15420 15310 1210 >"${TMP}/a.txt"
   run tbv_report 1200 "${TMP}/a.txt"
   assert_success
-  assert_output "[tier-b] VRAM peak: 14220 MiB (baseline 1200 MiB, max 15420 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB)"
+  assert_output "[tier-b] VRAM peak: 14220 MiB (baseline 1200 MiB, max 15420 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB) [sampled every 1 s, lower bound]"
 
   printf '%s\r\n' 4000 "21000 " 5000 >"${TMP}/b.txt"
   run tbv_report 3000 "${TMP}/b.txt"
   assert_success
-  assert_output "[tier-b] VRAM peak: 18000 MiB (baseline 3000 MiB, max 21000 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB)"
+  assert_output "[tier-b] VRAM peak: 18000 MiB (baseline 3000 MiB, max 21000 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB) [sampled every 1 s, lower bound]"
 }
 
 # why: the job summary page is where people look for the number, not the raw
@@ -69,6 +69,11 @@ FAKE
   assert_output --partial "15420"
   assert_output --partial "NVIDIA GeForce RTX 5090"
   assert_output --partial "32607"
+  # owv#229: the summary must say the peak is a 1 s sampling lower bound, as a
+  # heading note and as a sentence, with a blank line before the table.
+  assert_output --partial "### Tier B VRAM peak (sampled every 1 s; lower bound)"
+  assert_output --partial "nvidia-smi sampled at 1 s intervals, so the peak is a lower bound."
+  assert_output --partial "lower bound."$'\n\n'"| Peak (MiB)"
 
   unset GITHUB_STEP_SUMMARY
   run tbv_report 1200 "${TMP}/a.txt"
