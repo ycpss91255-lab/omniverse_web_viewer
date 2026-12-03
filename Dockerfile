@@ -373,6 +373,9 @@ CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${EXAMPLE_PORT}"]
 # owv#156: records the TOP-LEVEL entries of the build context so devel-test can
 # assert file-level facts (no `src` gitlink checkout, no `overlay/`, no
 # `.gitmodules`) that bats cannot otherwise see. Nothing from this stage ships.
+# This stage only sees working-tree top-level names; the git index (tracked
+# gitlink / overlay / .gitmodules) is guarded by the CI step
+# script/ci/check_no_gitlink_overlay.sh (owv#221).
 FROM busybox:1.36.1 AS ctx-listing
 COPY . /ctx
 RUN ls -A /ctx > /ctx-top-level.txt

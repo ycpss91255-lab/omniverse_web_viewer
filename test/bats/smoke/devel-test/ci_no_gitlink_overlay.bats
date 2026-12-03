@@ -126,3 +126,17 @@ PY
   assert_success
   assert_output --partial "OK job="
 }
+
+# why: ctx-listing stage 只看工作樹頂層名稱，no_upstream_submodule.bats 的註解
+# 又曾宣稱 git tree 由「CI commands」檢查，但沒有任何步驟存在。這兩處註解必須
+# 點名真正把守 git index 的腳本；這是註解指標，所以對檔案內容 grep 是合理的斷言對象。
+# 預期值是腳本檔名本身（也是 CHECK 指向的檔案），不是由註解重算。
+@test "註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)" {
+  local name
+  name="$(basename "${CHECK}")"
+  [ -f "${CHECK}" ]
+  run grep -c -F "${name}" /lint/Dockerfile
+  assert_success
+  run grep -c -F "${name}" "${BATS_TEST_DIRNAME}/no_upstream_submodule.bats"
+  assert_success
+}
