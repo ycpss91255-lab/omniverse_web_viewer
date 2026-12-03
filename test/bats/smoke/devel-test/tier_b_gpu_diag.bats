@@ -1,0 +1,57 @@
+#!/usr/bin/env bats
+#
+# Tier B GPU encoder diagnostics (owv#254): script/ci/tier_b_gpu_diag.sh, the
+# library the Tier B driver uses to record the GPU encoder state (session
+# count, average FPS, average latency) and the GPU process list, once before
+# the producer starts and once when a run fails, so an NVST_R_BUSY flake leaves
+# evidence behind.
+#
+# Nothing here is a GPU. A fake `nvidia-smi` on PATH answers only the exact
+# query argument strings the library is specified to send (and exits 1 for any
+# other, so a wrong column list fails the test). The answers and the expected
+# output below are worked literals taken from the documented
+# `--format=csv,noheader,nounits` shape, not output of the code under test.
+#
+# The library is copied into the image at /ci/ by the `devel-test` stage.
+
+LIB="/ci/tier_b_gpu_diag.sh"
+
+setup() {
+  load "${BATS_TEST_DIRNAME}/test_helper"
+  TMP="${BATS_TEST_TMPDIR:-$(mktemp -d)}"
+  mkdir -p "${TMP}/bin"
+  cat >"${TMP}/bin/nvidia-smi" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  "--query-gpu=encoder.stats.sessionCount,encoder.stats.averageFps,encoder.stats.averageLatency --format=csv,noheader,nounits")
+    echo "2, 30, 9500" ;;
+  "--query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits")
+    echo "1234, python, 5120" ;;
+  *) exit 1 ;;
+esac
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+  export PATH="${TMP}/bin:${PATH}"
+  unset GITHUB_STEP_SUMMARY
+  # shellcheck source=/dev/null
+  source "${LIB}"
+}
+
+# why: the record has to reach BOTH places people look: the job log (stdout)
+# and $GITHUB_STEP_SUMMARY (AC1). The log line carries the three encoder
+# columns and the label; the process list follows. The summary is appended to,
+# not truncated (other steps write to it too). Each destination is checked on
+# its own, so logging to only one of them fails.
+@test "tier_b_gpu_diag: snapshot writes labelled encoder and process data to the log and the step summary" {
+  printf 'earlier step\n' >"${TMP}/summary.md"
+  export GITHUB_STEP_SUMMARY="${TMP}/summary.md"
+  run tbg_snapshot "before producer start"
+  assert_success
+  assert_output --partial "[tier-b] GPU encoder (before producer start): sessions=2 avgFps=30 avgLatency=9500"
+  assert_output --partial "1234, python, 5120"
+
+  run cat "${TMP}/summary.md"
+  assert_line --index 0 "earlier step"
+  assert_output --partial "### Tier B GPU encoder (before producer start)"
+  assert_output --partial "1234, python, 5120"
+}
