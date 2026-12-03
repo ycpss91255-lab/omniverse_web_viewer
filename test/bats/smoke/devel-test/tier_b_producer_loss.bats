@@ -137,3 +137,15 @@ setup() {
   run grep -cF "toleranceMs: lossVerdict.toleranceMs" "${spec}"
   assert_output "1"
 }
+
+# why: The spec samples for 120000 ms + the detection tolerance after the
+# stop (sampleBudgetMs), after waiting up to 60000 ms for the stop. A test
+# timeout sized without the tolerance is shorter than that worst case and
+# kills the run mid-phase, which reads as a producer-loss failure (owv#237
+# review round 1). Text check only (the live run is GPU-only).
+@test "tier_b_producer_loss: the spec timeout covers the stop wait plus the tolerance-extended sampling budget" {
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  # The tolerance term is part of the setTimeout expression itself.
+  run bash -c "sed -n '/test.setTimeout(/,/^  );/p' '${spec}' | grep -cF '+ LOSS_TOLERANCE_MS'"
+  assert_output "1"
+}
