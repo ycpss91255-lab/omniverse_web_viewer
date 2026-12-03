@@ -33,7 +33,7 @@
 - build：移除 `src` submodule（NVIDIA `web-viewer-sample` 1.5.2）、`.gitmodules`、`overlay/stream.config.json` 與 Dockerfile devel 階段的 upstream 安裝（`COPY src/`、無 lockfile 的 `npm install`）（owv#156，Refs #37）。Dockerfile 現在只剩 `npm ci` 與鎖定版本的 `npm install -g`，新增 `no_upstream_submodule.bats` 釘住（Dockerfile 文字，以及由新的 `ctx-listing` stage 列出的 build context 頂層不得有 `src` / `overlay` / `.gitmodules`）。`package.json` description 與相關註解、ADR 0001 一併對齊。
 
 ### Changed
-- CI：`check_release_gates` 在 Tier B `runs-on` 缺少 `gpu` 時的違規訊息改為「至少含 self-hosted 與 gpu」（`at least self-hosted and gpu`），與實際的超集合檢查一致，不再寫成恰好 `[self-hosted, gpu]`（owv#232，另有兩處敘述於後續 commit 同步）
+- CI：`check_release_gates` 在 Tier B `runs-on` 缺少 `gpu` 時的違規訊息改為「至少含 self-hosted 與 gpu」（`at least self-hosted and gpu`），與實際的超集合檢查一致，不再寫成恰好 `[self-hosted, gpu]`（owv#232，docstring 於後續 commit 同步；runs-on 無法解析的訊息同步改寫）
 - test：`no_upstream_submodule.bats` 的 Dockerfile 掃描先正規化再比對，涵蓋 `ADD`、`./src/`、`./overlay/` 前綴、JSON array 與整個 context 的 `COPY . /app`（僅非出貨的 `ctx-listing` stage 豁免）（owv#191，Refs #156），以及未鎖版 npm 的 `npm i` / `npm add` / 多空白 `npm  install` 別名。
 - test：移除 e2e 驅動（`run-in-image.sh`、`run-tier-b.sh`）與 `config-dial.spec.ts` 中無人消費的 `OWV_MODE` 接線，以及該 spec 恆為假的 `test.skip`（前提已不存在，只剩 stream-only 一個 app）；新增 `no_usd_viewer_dist.bats` 守衛防止再長回來（owv#194，註解清理另見 owv#206）
 - test：移除 owv#155 之後 `runtime_boot_smoke.bats` 殘留的 usd-viewer stub 目錄與過時註解，改用中性的 decoy app 當「錯的頁面」；新增檢查假容器 app 目錄集合的案例（owv#188，Refs #188；同層 #199、#200）。

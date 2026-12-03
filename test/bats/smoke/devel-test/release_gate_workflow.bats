@@ -3342,3 +3342,14 @@ PY
   assert_output --partial "at least self-hosted and gpu"
   refute_output --partial "must run on [self-hosted, gpu]"
 }
+
+# why: owv#232 -- 同上，這條走 runs-on 無法解析（沒有 labels 的 runner group）
+# 的路徑；兩條路徑的訊息是分開的，必須各自斷言。
+@test "gates: an unresolved runs-on says at least self-hosted and gpu" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: {group: gpu-hosts}|"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[tier-b-runs-on-the-gpu-runner]"
+  assert_output --partial "at least self-hosted and gpu"
+  refute_output --partial "must run on [self-hosted, gpu]"
+}

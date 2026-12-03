@@ -2472,7 +2472,8 @@ def check(wf):
     if problem is not None:
         violation(
             "tier-b-runs-on-the-gpu-runner",
-            "%s must run on [self-hosted, gpu], and this file cannot tell "
+            "%s must run on a runner whose labels include at least "
+            "self-hosted and gpu, and this file cannot tell "
             "that it does: %s. It boots a real Kit producer and asserts a "
             "real browser renders a real frame, and no hosted runner has "
             "NVENC -- moving it off the GPU does not slow the gate down, it "
