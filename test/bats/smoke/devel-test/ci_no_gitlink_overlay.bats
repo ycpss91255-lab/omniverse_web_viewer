@@ -1,0 +1,37 @@
+#!/usr/bin/env bats
+#
+# owv#221：git index 不得再追蹤 gitlink（mode 160000）、overlay/ 與 .gitmodules
+# （owv#156 移除 src submodule 後的守門，Refs #191 項目 2）。
+#
+# 這裡直接執行 /ci/check_no_gitlink_overlay.sh，對象是真的暫存 git repo，
+# 不是只檢查 yaml 有沒有那一行。腳本由 devel-test stage 的 `COPY script/ci/ /ci/`
+# 帶到 /ci/。
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  load "${BATS_TEST_DIRNAME}/test_helper"
+
+  CHECK="/ci/check_no_gitlink_overlay.sh"
+
+  REPO="${BATS_TEST_TMPDIR}/repo"
+  git init -q -b main "${REPO}"
+  git -C "${REPO}" config user.email t@example.com
+  git -C "${REPO}" config user.name t
+  git -C "${REPO}" commit -q --allow-empty -m "base"
+}
+
+# why: 這是 #221 要擋的核心情境：index 內有 mode 160000 的 gitlink。
+# 在沒有 checkout submodule 的工作樹中，gitlink 不會留下任何目錄項，
+# 既有的 ctx-listing 檢查看不到；永遠 exit 0 的 stub 或腳本不存在都會讓本案失敗。
+# gitlink 的 sha 取自該 repo 真的 HEAD，不是測試手寫。
+@test "check_no_gitlink_overlay.sh: index 內有 mode 160000 的 gitlink 會失敗並指名路徑 (#221)" {
+  local _sha
+  _sha="$(git -C "${REPO}" rev-parse HEAD)"
+  git -C "${REPO}" update-index --add --cacheinfo "160000,${_sha},x"
+
+  run "${CHECK}" "${REPO}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "::error::tracked gitlink: x"
+}
