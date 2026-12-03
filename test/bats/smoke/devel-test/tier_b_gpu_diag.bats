@@ -168,3 +168,25 @@ FAKE
   [ "${elapsed}" -lt $((TIER_B_GPU_DIAG_TIMEOUT_S + 20)) ]
   assert_output --partial "warning: GPU diag 'at failure' not recorded"
 }
+
+# why: a failed query must say WHY it was not recorded, not just that it was
+# not. When nvidia-smi exits non-zero (e.g. 3) the warning names the label and
+# that exit status, so a reader of the job log can tell a driver error from a
+# timeout. The flow is not interrupted (returns 0) and no summary section is
+# written for an unrecorded snapshot. The fake's exit status 3 is a literal
+# chosen by the test, distinct from 1 (the generic failure) and 124 (timeout).
+@test "tier_b_gpu_diag: a nvidia-smi that exits non-zero warns with label and exit status, returns 0, writes no section" {
+  cat >"${TMP}/bin/nvidia-smi" <<'FAKE'
+#!/usr/bin/env bash
+exit 3
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+  local summary="${TMP}/step-summary.md"
+  : >"${summary}"
+  export GITHUB_STEP_SUMMARY="${summary}"
+  run --separate-stderr tbg_snapshot "before producer start"
+  assert_success
+  [[ "${stderr}" == *"warning: GPU diag 'before producer start' not recorded"* ]]
+  [[ "${stderr}" == *"exit 3"* ]]
+  [ ! -s "${summary}" ]
+}

@@ -40,7 +40,7 @@ tbg_snapshot() {
     if [ "${rc}" -eq 124 ]; then
       echo "warning: GPU diag '${label}' not recorded (nvidia-smi timed out after ${TBG_TIMEOUT_S}s)" >&2
     else
-      echo "warning: GPU diag '${label}' not recorded (nvidia-smi failed)" >&2
+      echo "warning: GPU diag '${label}' not recorded (nvidia-smi failed, exit ${rc})" >&2
     fi
     return 0
   fi

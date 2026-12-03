@@ -305,7 +305,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `tier_b: the driver records the GPU encoder state before the producer starts, in the log and the step summary` | owv#254: a `docker` wrapper and a fake `nvidia-smi` append `DOCKER <sub>` / `SMI <argv>` to one events file as they execute; the first encoder query must precede the first `docker run`, the driver log carries `[tier-b] GPU encoder (before producer start): sessions=2 avgFps=30 avgLatency=9500` and `$GITHUB_STEP_SUMMARY` a `### Tier B GPU encoder (before producer start)` section |
 | `tier_b: a failed run records the GPU encoder state at failure, before teardown, in the log and the step summary` | owv#254: same events file; a failing run (exit 1) makes exactly two encoder queries, the second precedes both teardown `docker rm` events, the driver log carries `[tier-b] GPU encoder (at failure): sessions=2 avgFps=30 avgLatency=9500`, and the step summary has the `before producer start` section before the `at failure` one |
 
-## test/bats/smoke/devel-test/tier_b_gpu_diag.bats (5)
+## test/bats/smoke/devel-test/tier_b_gpu_diag.bats (6)
 
 `script/ci/tier_b_gpu_diag.sh`, the library the Tier B driver uses to record the GPU encoder state and the GPU process list (owv#254), so an NVST_R_BUSY flake leaves evidence behind. A fake `nvidia-smi` on PATH answers only the exact query argument strings the library is specified to send (and exits 1 for any other); the answers and expected output are worked literals, not output of the code under test.
 
@@ -316,6 +316,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `tier_b_gpu_diag: an empty GPU process list is recorded as 'no compute processes'` | The fake answers the encoder query `0, 0, 0` and prints nothing (exit 0) for the compute-apps query: the log carries the encoder line and `no compute processes`, no `not recorded` warning, and the step summary section holds `no compute processes`, so an idle GPU is not mistaken for a missing record |
 | `tier_b_gpu_diag: a two-GPU host records one encoder line per GPU, tagged with its row index` | The fake answers the encoder query with two differing rows (`2, 30, 9500` and `0, 0, 0`): the log carries one `[tier-b] GPU encoder (at failure): ...` line per row ending in `gpu=0` and `gpu=1`, and the step summary table has one row per GPU, so a second GPU's encoder state is not lost |
 | `tier_b_gpu_diag: a nvidia-smi that ignores SIGTERM is still cut off, returns 0` | A fake `nvidia-smi` that traps and ignores SIGTERM and sleeps 60 s, with `TIER_B_GPU_DIAG_TIMEOUT_S=1`: the snapshot still returns 0 well inside the fake's sleep (timeout + 20 s) and warns `not recorded`, because the query is bounded with `timeout -k` (SIGKILL after SIGTERM); a plain `timeout` would wait the full sleep and hold the EXIT-trap teardown of the `--gpus all` producer |
+| `tier_b_gpu_diag: a nvidia-smi that exits non-zero warns with label and exit status, returns 0, writes no section` | A fake `nvidia-smi` that exits 3: the snapshot returns 0, stderr carries `warning: GPU diag 'before producer start' not recorded` and `exit 3` (so a driver error is told apart from a timeout), and the step summary stays empty (no section for an unrecorded snapshot) |
 
 ## test/bats/smoke/devel-test/tier_b_vram.bats (5)
 
