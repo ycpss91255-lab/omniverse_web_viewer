@@ -734,7 +734,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `an [environment] value that is not a TOML string is refused` | 讀不懂就拒絕，不猜 |
 | `a setup.toml with no env_N entries is refused` | 沒有東西可比，不能當成一致 |
 | `an invalid project name is refused` | 不合法的 compose project 名稱不帶去 `down` |
-| `--print-expected-env reads the shipped setup.toml` | 從出貨的 `setup.toml` 讀出 README 寫的四個鍵 |
+| `--print-expected-env reads the shipped setup.toml` | 從出貨的 `setup.toml` 讀出 README 寫的三個鍵 |
 | `the fixture holds exactly the stream-only and decoy app dirs (owv#188)` | 假容器的 `app/` 只有 `stream-only` 與 decoy `other-app` 兩個目錄，不留 owv#155 已移除的 usd-viewer stub |
 
 <!-- generated: catalogue sections -->
