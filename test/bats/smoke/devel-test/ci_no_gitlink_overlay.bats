@@ -86,6 +86,18 @@ setup() {
   refute_output --partial "OK:"
 }
 
+# why: 追蹤一般檔案的乾淨 repo 應通過檢查，避免守門腳本誤擋正常的 index 項目。
+@test "check_no_gitlink_overlay.sh: 只追蹤一般檔案的乾淨 git repo 會成功 (#221)" {
+  echo data > "${REPO}/README"
+  git -C "${REPO}" add README
+  git -C "${REPO}" commit -q -m "add README"
+
+  run "${CHECK}" "${REPO}"
+
+  assert_equal "${status}" 0
+  assert_output --partial 'OK:'
+}
+
 # why: 腳本寫了沒接線就等於沒守門。這裡解析 main.yaml（devel-test 已裝 python3-yaml，
 # release_gate_workflow.bats 同樣用 yaml 解析，不用 regex 掃文字），要求：
 # 有一個 step 的 run 恰為 `bash ./script/ci/check_no_gitlink_overlay.sh`、沒有
