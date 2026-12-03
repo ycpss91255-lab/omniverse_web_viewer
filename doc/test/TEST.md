@@ -359,7 +359,7 @@ The contract of `test/e2e/producer/tier_b_producer.py`, the scene Tier B looks a
 | `--help works without Isaac Sim` | Cheapest proof the file parses and its top level imports nothing heavy |
 | `the scene's patch colour is the one the verdict counts (owv#143)` | `PATCH_RGB` (the emissive magenta panel the scene adds) must equal `patchColor` in `visual_thresholds.json`, the colour the spec's final assertion and the verifier count (the warm-up and the spec's picture poll deliberately stay luma-only: they judge session health, and reloading cannot fix a wrong scene); a scene painting the patch another colour would fail every real frame on the patch check with nothing hosted saying why |
 
-## test/bats/smoke/devel-test/tier_b_warmup.bats (4)
+## test/bats/smoke/devel-test/tier_b_warmup.bats (5)
 
 The Tier B session warm-up (#126): which session `tier-b-visual.spec.ts` accepts before it asserts a picture. The spec needs a GPU and a real Kit; the decision it makes about each session does not, so it lives in `test/e2e/tier-b-warmup.mjs` as a pure function of what the page reports. The `devel-test` stage copies the module, its test and the spec to `/tierb/` in the repo's own layout (plus `script/ci/visual_thresholds.json`), so the test reads the same thresholds the spec does.
 
@@ -368,7 +368,8 @@ The Tier B session warm-up (#126): which session `tier-b-visual.spec.ts` accepts
 | `unit tests pass (node --test)` | Runs `tier-b-warmup.test.mjs`, which replays run 46061434067: a first session with advancing BLACK frames was accepted, then the spec sampled it for 120 s after it died (`SERVER_DISCONNECTED`, `NVST_R_BUSY`) instead of opening a new one |
 | `the spec takes its warm-up from the module` | The unit tests only prove the module. The spec must import it, call it once, and open sessions nowhere else (one `page.goto(` call site) |
 | `the picture poll uses the same predicate as the warm-up` | Otherwise the warm-up could accept a session the picture assertion then rejects |
-| `the spec reduces with reduceFrame and attests patchFraction (owv#143)` | The spec must sample with the shared `reduceFrame` (injected into the page as source, not an inline copy), assert `isVerifiedPicture` once, and write `patchFraction` into the attestation the verifier re-checks |
+| `the spec reduces with reduceFrame and attests patchFraction (owv#143)` | The spec must sample with the shared `reduceFrame` (injected into the page as source, not an inline copy), assert `isVerifiedPicture` once, and build the attestation through `buildAttestation(stats, process.env)` once with `JSON.stringify(attestation, null, 2)` written out and no inline `patchFraction: stats.patchFraction` copy left (owv#242; the former text grep for that inline line is replaced, the contract itself is proven by the next test) |
+| `buildAttestation output passes the verifier (owv#242)` | Feeds the real `buildAttestation` output (worked literals, `GITHUB_SHA` / `GITHUB_RUN_ID` set, `OWV_MIN_*` overrides cleared) to the real `verify_tier_b_attestation.py`: exit 0 and the verifier's own summary line shows width, height, meanLuma and brightFraction arrived with the right values |
 
 ## test/bats/smoke/devel-test/tier_b_producer_loss.bats (10)
 

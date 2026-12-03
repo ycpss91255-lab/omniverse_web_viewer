@@ -224,3 +224,27 @@ export async function warmUpSession({
   }
   return null;
 }
+
+/**
+ * Builds the attestation document the spec writes and
+ * script/ci/verify_tier_b_attestation.py re-checks (owv#242). Pure: the
+ * environment is injected so a hosted test can run it without a GPU.
+ *
+ * @param {{width: number, height: number, meanLuma: number, maxLuma: number,
+ *     brightFraction: number, patchFraction: number}} stats Reduced frame.
+ * @param {Record<string, string | undefined>} env Environment, normally
+ *     process.env; supplies GITHUB_SHA and GITHUB_RUN_ID.
+ * @return {object} The attestation document.
+ */
+export function buildAttestation(stats, env) {
+  return {
+    commit: env.GITHUB_SHA ?? '',
+    run_id: env.GITHUB_RUN_ID ?? '',
+    width: stats.width,
+    height: stats.height,
+    meanLuma: stats.meanLuma,
+    maxLuma: stats.maxLuma,
+    brightFraction: stats.brightFraction,
+    patchFraction: stats.patchFraction,
+  };
+}
