@@ -3362,4 +3362,7 @@ PY
     "${CHECKER_PY}"
   assert_success
   assert_output --partial 'at least `self-hosted` and `gpu`'
+  # 舊敘述（把標籤集寫成恰好兩個）不得與新敘述並存。
+  refute_output --partial 'is asserted as a label set'
+  refute_output --partial '`[self-hosted, gpu]` is asserted'
 }
