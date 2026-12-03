@@ -222,7 +222,7 @@ Guards `script/ci/derive_image_tag.sh`, which decides the GHCR image tag for the
 | `a truncated version tag is refused` | `v0.3` is not MAJOR.MINOR.PATCH |
 | `a dispatch input that is not a version is refused` | Same validation on the escape-hatch path |
 
-## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (61)
+## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (62)
 
 Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. Its header says `Exit 0 = a real browser saw a real, non-black frame`, and the workflow's picture gate believes exactly that -- so exiting 0 without having asserted a picture is the one failure this script may never have. It could: `cleanup()` took `local rc=$?` and ended `exit "${rc}"` while trapped on `EXIT INT TERM`, and on a signal path `$?` is the last COMPLETED command (the boot-wait `sleep 5`, i.e. 0). No GPU, Kit or docker daemon is involved -- a stub `docker` on `PATH` answers just enough for the driver to reach its boot-wait loop and stay there, which is the state under test. The script is copied into the image at `/ci/`.
 
@@ -303,6 +303,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `a phase that was not seen is n/a and the next one spans it` | A point the log never showed (the stream server line, say) is `n/a`, and the durations still add up to the total |
 | `a phase is overdue once its budget has elapsed since its start` | Budgets are whole seconds from the phase's own start; the boundary counts as used up |
 | `tier_b: the driver records the GPU encoder state before the producer starts, in the log and the step summary` | owv#254: a `docker` wrapper and a fake `nvidia-smi` append `DOCKER <sub>` / `SMI <argv>` to one events file as they execute; the first encoder query must precede the first `docker run`, the driver log carries `[tier-b] GPU encoder (before producer start): sessions=2 avgFps=30 avgLatency=9500` and `$GITHUB_STEP_SUMMARY` a `### Tier B GPU encoder (before producer start)` section |
+| `tier_b: a failed run records the GPU encoder state at failure, before teardown, in the log and the step summary` | owv#254: same events file; a failing run (exit 1) makes exactly two encoder queries, the second precedes both teardown `docker rm` events, the driver log carries `[tier-b] GPU encoder (at failure): sessions=2 avgFps=30 avgLatency=9500`, and the step summary has the `before producer start` section before the `at failure` one |
 
 ## test/bats/smoke/devel-test/tier_b_gpu_diag.bats (2)
 

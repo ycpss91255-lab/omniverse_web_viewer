@@ -342,6 +342,10 @@ _report_boot_phases() {
 # them, and the signal paths get an EXPLICIT non-zero of their own (128+signo,
 # the shell convention) so a killed run can never be read as a pass.
 cleanup() {
+  # owv#254: capture the exit status FIRST, before any other command. This is
+  # the same status contract as the #147 header: every failure path reaches
+  # here through the EXIT trap with the status that says what happened.
+  local status=$?
   if [ -n "${LOSS_WATCHER_PID:-}" ]; then
     kill "${LOSS_WATCHER_PID}" 2>/dev/null || true
   fi
@@ -360,6 +364,9 @@ cleanup() {
       printf '::endgroup::\n'
     fi
   fi
+  # owv#254: encoder state at failure, taken while the producer still holds its
+  # encoder session (before _drop) and after the producer log is saved.
+  [ "${status}" -eq 0 ] || tbg_snapshot "at failure" || true
   rm -f "${PRODUCER_SNAPSHOT:-}" "${PRODUCER_SNAPSHOT:-}.next"
   log "teardown: dropping ${VIEWER_NAME} + ${PRODUCER_NAME}"
   _drop "${VIEWER_NAME}"

@@ -1978,3 +1978,41 @@ FAKE
   run grep -F "### Tier B GPU encoder (before producer start)" "${summary}"
   assert_success
 }
+
+# why: owv#254 -- a failed run has to leave the encoder state AT failure, taken
+# while the producer still holds its encoder session (before teardown removes
+# it), and recording must not change the exit status. The boot-phase timeout
+# exits 1; the driver's own pre-run `docker rm` happens before the baseline, so
+# the teardown's two removals are the ones counted after the second query.
+@test "tier_b: a failed run records the GPU encoder state at failure, before teardown, in the log and the step summary" {
+  _write_passing_docker_stub
+  _write_attestation
+  _install_gpu_diag_fakes
+  local summary="${TMP}/step-summary.md"
+  : >"${summary}"
+  local script
+  script="$(_log_script)"
+
+  run _run_driver_to_completion OWV_STUB_LOG_SCRIPT="${script}" \
+    GITHUB_STEP_SUMMARY="${summary}" \
+    TIER_B_POLL_SECONDS=1 TIER_B_KIT_START_TIMEOUT=2 \
+    TIER_B_SCENE_READY_TIMEOUT=60 TIER_B_BOOT_TIMEOUT=60
+  assert_equal "${status}" 1
+
+  run grep -c '^SMI --query-gpu=encoder' "${GPU_EVENTS}"
+  assert_output "2"
+  local second_line
+  second_line="$(grep -n '^SMI --query-gpu=encoder' "${GPU_EVENTS}" | sed -n 2p)"
+  second_line="${second_line%%:*}"
+  run awk -v n="${second_line}" 'NR > n && /^DOCKER rm/ { c++ } END { print c + 0 }' "${GPU_EVENTS}"
+  assert_output "2"
+
+  run grep -cF "[tier-b] GPU encoder (at failure): sessions=2 avgFps=30 avgLatency=9500" "${DRIVER_LOG}"
+  assert_output "1"
+  local before_line fail_line
+  before_line="$(grep -nF '### Tier B GPU encoder (before producer start)' "${summary}" | head -n1)"
+  fail_line="$(grep -nF '### Tier B GPU encoder (at failure)' "${summary}" | head -n1)"
+  [ -n "${before_line}" ]
+  [ -n "${fail_line}" ]
+  [ "${before_line%%:*}" -lt "${fail_line%%:*}" ]
+}
