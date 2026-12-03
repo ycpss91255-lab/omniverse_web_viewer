@@ -46,10 +46,9 @@ import visualThresholds from '../../script/ci/visual_thresholds.json' with { typ
 import producerLossLimits from '../../script/ci/producer-loss-limits.json' with { type: 'json' };
 // 哪一個 session 算可用，由 tier-b-warmup.mjs 決定，並由 tier-b-warmup.test.mjs
 // 以實際 run 的讀數驗證（#126）。
-import { isPicture, warmUpSession } from './tier-b-warmup.mjs';
-// owv#242: the attestation is built by a pure function so a hosted test can feed
-// it to the verifier.
-import { buildAttestation } from './tier-b-warmup.mjs';
+// owv#242: buildAttestation is a pure function so a hosted test can feed its
+// output to the verifier.
+import { buildAttestation, isPicture, warmUpSession } from './tier-b-warmup.mjs';
 // owv#143: the verdict also needs the known-colour patch; the reducer is the
 // shared one, injected into the page as source so browser and unit test run
 // the same code.
