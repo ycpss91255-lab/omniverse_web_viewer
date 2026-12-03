@@ -8,6 +8,7 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
+- ci：Tier B VRAM 量測在多 GPU runner 不再回報混合不同張卡的數字（baseline 取 GPU 0、peak 取任一張），改為警告 `nvidia-smi reported N GPUs` 並略過量測，只支援單 GPU runner（owv#226，Refs #176）
 - test：Tier B producer-loss 判定 `judgeProducerLoss` 新增 `toleranceMs` 選項（預設 0，行為不變），期限為 `deadlineMs + toleranceMs`，回傳值帶 `toleranceMs`，逾期原因附註偵測容忍；app 的 120000 ms 升級計時從 loss 判定（5 個 1 s 取樣）起算，而非從 stop 起算（owv#237 第 2 項，spec 與 driver 接線另見後續 commit）。
 - test：Tier B producer-loss 新增 `detectionToleranceMs({frameStallPollMs, frameStallSamples, stopGraceMs})`，容忍值 = poll x samples + stop 寬限（1000x5+2000 = 7000 ms），供 spec 與 driver 取用（owv#237 第 2 項）。
 - test：Tier B driver 複查 producer-loss 時，結果宣稱的 `toleranceMs` 必須等於 `producer-loss-limits.json` 的 poll x samples + stop 寬限，否則以 `tolerance mismatch` 失敗，spec 不能自行放寬容忍（owv#237 第 2 項）。
