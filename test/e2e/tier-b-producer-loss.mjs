@@ -37,6 +37,20 @@ export function toObservation({text, hidden, error}, t) {
 }
 
 /**
+ * Loss-detection tolerance (owv#237): the app arms its escalation timer at the
+ * loss verdict (poll x samples of frozen frames), and the stop itself takes up
+ * to the docker stop grace, so the stop-anchored elapsed time can exceed the
+ * app's own 120000 ms by this much.
+ *
+ * @param {{frameStallPollMs: number, frameStallSamples: number,
+ *     stopGraceMs: number}} limits
+ * @return {number} ms
+ */
+export function detectionToleranceMs({frameStallPollMs, frameStallSamples, stopGraceMs}) {
+  return frameStallPollMs * frameStallSamples + stopGraceMs;
+}
+
+/**
  * Judges the ordered observations taken after the producer was stopped.
  *
  * @param {Array<{t: number, text: string, error: boolean}>} observations t is

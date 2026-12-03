@@ -9,6 +9,7 @@
 
 ### Added
 - test：Tier B producer-loss 判定 `judgeProducerLoss` 新增 `toleranceMs` 選項（預設 0，行為不變），期限為 `deadlineMs + toleranceMs`，回傳值帶 `toleranceMs`，逾期原因附註偵測容忍；app 的 120000 ms 升級計時從 loss 判定（5 個 1 s 取樣）起算，而非從 stop 起算（owv#237 第 2 項，spec 與 driver 接線另見後續 commit）。
+- test：Tier B producer-loss 新增 `detectionToleranceMs({frameStallPollMs, frameStallSamples, stopGraceMs})`，容忍值 = poll x samples + stop 寬限（1000x5+2000 = 7000 ms），供 spec 與 driver 取用（owv#237 第 2 項）。
 - test：Tier B producer 場景（`test/e2e/producer/tier_b_producer.py`）新增一塊自發光洋紅色塊 `/World/ColorPatch`（`PATCH_RGB`，與 `visual_thresholds.json` 的 `patchColor` 同值），保留原棋盤格（維持已驗證的亮度基準，並作為色塊要區分的灰畫面）(owv#143)
 - test：`verify_tier_b_attestation.py` 新增必要欄位 `patchFraction`，低於 `visual_thresholds.json` 的 `minPatchFraction`（可用 `OWV_MIN_PATCH_FRACTION` 覆寫）即 exit 1，訊息為 `attested frame has no known-color patch`；亮度過關但缺色塊的 attestation 不再被放行（owv#143，Refs #143）。
 - test：補強 Tier B 色塊判定的測試（owv#143 review round 1）：`hasPatch` / `isVerifiedPicture` 的下界含邊界（剛好 `minPatchFraction` 通過、略低拒絕）、只有色塊沒有亮度仍不算驗證畫面；verifier 缺 `patchFraction` 被拒、剛好等於門檻通過、`OWV_MIN_PATCH_FRACTION` 覆寫生效。同時明確 warm-up 與 spec 的 picture poll 刻意維持只看亮度（判斷 session 是否健康；錯的場景 reload 也修不好），色塊由 spec 最後斷言與 verifier 把關，修正先前註解說 warm-up 也數色塊的錯誤說法

@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { classify, judgeProducerLoss, pollUntil, producerLossBudgetMs, toObservation } from './tier-b-producer-loss.mjs';
+import { classify, detectionToleranceMs, judgeProducerLoss, pollUntil, producerLossBudgetMs, toObservation } from './tier-b-producer-loss.mjs';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -157,4 +157,10 @@ test('judgeProducerLoss: a detection tolerance extends the deadline by exactly t
   assert.equal(pastLimit.ok, false);
   assert.match(pastLimit.reason, /120000/);
   assert.match(pastLimit.reason, /7000/);
+});
+
+test('detectionToleranceMs: poll x samples + stop grace, from the given limits (owv#237)', () => {
+  // Hand-written worked literals: 1000*5+2000 and 500*4+1000.
+  assert.equal(detectionToleranceMs({ frameStallPollMs: 1000, frameStallSamples: 5, stopGraceMs: 2000 }), 7000);
+  assert.equal(detectionToleranceMs({ frameStallPollMs: 500, frameStallSamples: 4, stopGraceMs: 1000 }), 3000);
 });
