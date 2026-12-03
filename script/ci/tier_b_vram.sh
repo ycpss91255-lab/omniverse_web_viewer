@@ -87,8 +87,10 @@ tbv_stop_sampler() {
 
 # tbv_report [BASELINE] FILE   (BASELINE defaults to the one tbv_start_sampler took)
 #   Prints the one-line VRAM report, suffixed with a note that the peak is a
-#   lower bound because it is sampled every TBV_SAMPLE_INTERVAL_S s (owv#229), and, when $GITHUB_STEP_SUMMARY is set,
-#   appends a markdown table with the same fields to it. Always returns 0.
+#   lower bound because it is sampled every TBV_SAMPLE_INTERVAL_S s (owv#229),
+#   and, when $GITHUB_STEP_SUMMARY is set, appends a heading carrying the same
+#   note, a one-sentence explanation and a markdown table with the same
+#   fields. Always returns 0.
 tbv_report() {
   local baseline="${1:-${TBV_BASELINE}}"
   local file="${2:-}"
@@ -107,7 +109,10 @@ tbv_report() {
     "${TBV_SAMPLE_INTERVAL_S}"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
-      printf '\n### Tier B VRAM peak\n\n'
+      printf '\n### Tier B VRAM peak (sampled every %s s; lower bound)\n\n' \
+        "${TBV_SAMPLE_INTERVAL_S}"
+      printf 'nvidia-smi sampled at %s s intervals, so the peak is a lower bound.\n\n' \
+        "${TBV_SAMPLE_INTERVAL_S}"
       printf '| Peak (MiB) | Baseline (MiB) | Max (MiB) | GPU | Total (MiB) |\n'
       printf '|---|---|---|---|---|\n'
       printf '| %s | %s | %s | %s | %s |\n' \
