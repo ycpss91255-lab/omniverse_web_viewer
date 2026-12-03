@@ -172,18 +172,19 @@ people looking.
  6. REPO SETTINGS. Branch protection, required status checks, environment
     approval rules, and who may dispatch a workflow live in GitHub, not in
     this file. They are checked nowhere in this repo.
- 7. WHAT THE RUNNER LABELS MEAN. `[self-hosted, gpu]` is asserted as a label
-    set, matched case-INSENSITIVELY (GitHub matches labels that way; this
-    file did not, and reported `[Self-Hosted, GPU]` as a gate that had left
-    the GPU -- fail-closed noise, but the same inconsistency the expression
-    change argued against). Whether the machine answering to `gpu` actually has an NVENC-capable
-    GPU is not knowable from here. The four shapes of `runs-on` that CAN be
-    resolved are a sequence, a scalar, a `{group:, labels:}` mapping and
-    `${{ matrix.<name> }}` against this job's own `strategy.matrix`; a runner
-    GROUP with no labels, and any other expression, are reported as
-    unresolved rather than guessed -- which is a violation the day someone
-    writes one legitimately, and the fix is to state the labels in the
-    workflow.
+ 7. WHAT THE RUNNER LABELS MEAN. What is asserted is a label set that
+    contains at least `self-hosted` and `gpu` (extra labels are fine),
+    matched case-INSENSITIVELY (GitHub matches labels that way; this file
+    did not, and reported `[Self-Hosted, GPU]` as a gate that had left the
+    GPU -- fail-closed noise, but the same inconsistency the expression
+    change argued against). Whether the machine answering to `gpu`
+    actually has an NVENC-capable GPU is not knowable from here. The four
+    shapes of `runs-on` that CAN be resolved are a sequence, a scalar, a
+    `{group:, labels:}` mapping and `${{ matrix.<name> }}` against this
+    job's own `strategy.matrix`; a runner GROUP with no labels, and any
+    other expression, are reported as unresolved rather than guessed --
+    which is a violation the day someone writes one legitimately, and the
+    fix is to state the labels in the workflow.
  8. PyYAML IS NOT GITHUB'S PARSER. Anchors and aliases are expanded here and
     rejected by GitHub, so a workflow read through one would fail loudly at
     GitHub before it could publish -- the difference cannot hide a bypass,
@@ -2472,7 +2473,8 @@ def check(wf):
     if problem is not None:
         violation(
             "tier-b-runs-on-the-gpu-runner",
-            "%s must run on [self-hosted, gpu], and this file cannot tell "
+            "%s must run on a runner whose labels include at least "
+            "self-hosted and gpu, and this file cannot tell "
             "that it does: %s. It boots a real Kit producer and asserts a "
             "real browser renders a real frame, and no hosted runner has "
             "NVENC -- moving it off the GPU does not slow the gate down, it "
@@ -2495,7 +2497,8 @@ def check(wf):
                 continue
             violation(
                 "tier-b-runs-on-the-gpu-runner",
-                "%s must run on [self-hosted, gpu]: it boots a real Kit "
+                "%s must run on a runner whose labels include at least "
+                "self-hosted and gpu: it boots a real Kit "
                 "producer and asserts a real browser renders a real frame, "
                 "and no hosted runner has NVENC. Moving it off the GPU does "
                 "not slow the gate down, it removes it. runs-on resolves to: "

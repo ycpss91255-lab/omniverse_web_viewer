@@ -53,6 +53,7 @@
 - build：移除 `src` submodule（NVIDIA `web-viewer-sample` 1.5.2）、`.gitmodules`、`overlay/stream.config.json` 與 Dockerfile devel 階段的 upstream 安裝（`COPY src/`、無 lockfile 的 `npm install`）（owv#156，Refs #37）。Dockerfile 現在只剩 `npm ci` 與鎖定版本的 `npm install -g`，新增 `no_upstream_submodule.bats` 釘住（Dockerfile 文字，以及由新的 `ctx-listing` stage 列出的 build context 頂層不得有 `src` / `overlay` / `.gitmodules`）。`package.json` description 與相關註解、ADR 0001 一併對齊。
 
 ### Changed
+- CI：`check_release_gates` 在 Tier B `runs-on` 缺少 `gpu` 時的違規訊息改為「至少含 self-hosted 與 gpu」（`at least self-hosted and gpu`），與實際的超集合檢查一致，不再寫成恰好 `[self-hosted, gpu]`（owv#232，runs-on 無法解析的訊息與模組 docstring 第 7 項同步改寫）
 - Tier B VRAM 報告的 log 行尾註明 `[sampled every 1 s, lower bound]`：峰值來自 `nvidia-smi -l 1` 每秒取樣，短於 1 s 的尖峰會漏掉，所以是下限不是精確值；取樣間隔由 `TBV_SAMPLE_INTERVAL_S` 單一來源同時決定 `-l` 參數與註記；step summary 的標題改為 `Tier B VRAM peak (sampled every 1 s; lower bound)`，並在表格前加一句 `nvidia-smi sampled at 1 s intervals, so the peak is a lower bound.`（owv#229，Refs #176 項目 7）。
 - test：`no_upstream_submodule.bats` 的 Dockerfile 掃描先正規化再比對，涵蓋 `ADD`、`./src/`、`./overlay/` 前綴、JSON array 與整個 context 的 `COPY . /app`（僅非出貨的 `ctx-listing` stage 豁免）（owv#191，Refs #156），以及未鎖版 npm 的 `npm i` / `npm add` / 多空白 `npm  install` 別名。
 - test：移除 e2e 驅動（`run-in-image.sh`、`run-tier-b.sh`）與 `config-dial.spec.ts` 中無人消費的 `OWV_MODE` 接線，以及該 spec 恆為假的 `test.skip`（前提已不存在，只剩 stream-only 一個 app）；新增 `no_usd_viewer_dist.bats` 守衛防止再長回來（owv#194，註解清理另見 owv#206）
