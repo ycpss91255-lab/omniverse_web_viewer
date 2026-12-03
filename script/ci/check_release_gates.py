@@ -172,8 +172,8 @@ people looking.
  6. REPO SETTINGS. Branch protection, required status checks, environment
     approval rules, and who may dispatch a workflow live in GitHub, not in
     this file. They are checked nowhere in this repo.
- 7. WHAT THE RUNNER LABELS MEAN. `[self-hosted, gpu]` is asserted as a label
-    set, matched case-INSENSITIVELY (GitHub matches labels that way; this
+ 7. WHAT THE RUNNER LABELS MEAN. A label set that contains at least `self-hosted` and `gpu`
+    is what is asserted (extra labels are fine), matched case-INSENSITIVELY (GitHub matches labels that way; this
     file did not, and reported `[Self-Hosted, GPU]` as a gate that had left
     the GPU -- fail-closed noise, but the same inconsistency the expression
     change argued against). Whether the machine answering to `gpu` actually has an NVENC-capable

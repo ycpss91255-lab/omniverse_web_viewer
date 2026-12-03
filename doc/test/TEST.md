@@ -522,7 +522,7 @@ PR / merge queue 的 commit 署名檢查（#162）。直接執行 base subtree �
 | `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
 | `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
 
-## test/bats/smoke/devel-test/release_gate_workflow.bats (217)
+## test/bats/smoke/devel-test/release_gate_workflow.bats (218)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
 
@@ -698,6 +698,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `gates: tier-b VRAM check rejects a null runs-on with a readable message` | owv#182 -- 把 `runs-on` 留空（YAML null）的 workflow 變體（先斷言變體真的含該行），VRAM 檢查必須失敗，訊息要點名 `NoneType`，且不得出現 `for l in None` 的 Python Traceback；非 sequence / string / mapping 的型別一律走具名訊息 |
 | `gates: a label set that lost the GPU says at least self-hosted and gpu` | owv#232 -- 把 `runs-on` 改成 `[self-hosted, ubuntu-latest]`（缺 gpu）的變體，Tier B runs-on 檢查必須失敗，訊息要說「至少含 self-hosted 與 gpu」（`at least self-hosted and gpu`），且不得再寫成恰好 `must run on [self-hosted, gpu]`；實際判斷是超集合檢查（出貨的 `[self-hosted, gpu, vram-gb-2]` 會通過） |
 | `gates: an unresolved runs-on says at least self-hosted and gpu` | owv#232 -- `runs-on` 是沒有 labels 的 runner group（`{group: gpu-hosts}`）而無法解析時，另一條違規訊息也要說「至少含 self-hosted 與 gpu」（`at least self-hosted and gpu`），且不得再寫成恰好 `must run on [self-hosted, gpu]`；兩條路徑的訊息是分開的，必須各自斷言 |
+| `gates: the module docstring says the runner labels are at least self-hosted and gpu` | owv#232 -- 以 `ast.get_docstring` 讀 checker 模組 docstring（不 import 執行、不 regex 掃原始碼），第 7 項要寫成「至少含 `self-hosted` 與 `gpu`」（`at least `self-hosted` and `gpu``），不再寫成恰好 `[self-hosted, gpu]` |
 
 `script/ci/check_release_gates.sh` and `script/ci/check_release_gates.py` are the checker, not counted specs.
 

@@ -3353,3 +3353,13 @@ PY
   assert_output --partial "at least self-hosted and gpu"
   refute_output --partial "must run on [self-hosted, gpu]"
 }
+
+# why: owv#232 -- 模組 docstring 第 7 項也把標籤集寫成恰好
+# [self-hosted, gpu]；要寫成「至少含 self-hosted 與 gpu」。以 ast 讀 docstring
+# （不 import 執行 checker、不 regex 掃原始碼）。
+@test "gates: the module docstring says the runner labels are at least self-hosted and gpu" {
+  run python3 -c 'import ast,sys; print(ast.get_docstring(ast.parse(open(sys.argv[1]).read())))' \
+    "${CHECKER_PY}"
+  assert_success
+  assert_output --partial 'at least `self-hosted` and `gpu`'
+}
