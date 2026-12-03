@@ -1911,3 +1911,70 @@ FAKE
   run grep -cF -- "| 14220 | 1200 | 15420 | NVIDIA GeForce RTX 5090 | 32607 |" "${summary}"
   assert_output "1"
 }
+
+# _install_gpu_diag_fakes -- owv#254 driver seam. Puts a `docker` wrapper in
+# front of the stub docker and a fake `nvidia-smi` on STUB_BIN. Both append one
+# line to the same append-only ${TMP}/gpu-events.log as they are EXECUTED
+# (`DOCKER <subcommand>` / `SMI <argv>`), so ordering is read from what ran, not
+# from the driver's source text. The fake answers only the two exact queries
+# the diagnostics are specified to send (worked literals 2,30,9500 and
+# 1234,python,5120) and exits 1 for anything else, including the VRAM
+# library's queries.
+_install_gpu_diag_fakes() {
+  GPU_EVENTS="${TMP}/gpu-events.log"
+  : >"${GPU_EVENTS}"
+  mv "${STUB_BIN}/docker" "${STUB_BIN}/docker.real"
+  cat >"${STUB_BIN}/docker" <<WRAP
+#!/usr/bin/env bash
+echo "DOCKER \${1:-}" >>"${GPU_EVENTS}"
+exec "${STUB_BIN}/docker.real" "\$@"
+WRAP
+  chmod 0755 "${STUB_BIN}/docker"
+  cat >"${STUB_BIN}/nvidia-smi" <<FAKE
+#!/usr/bin/env bash
+echo "SMI \$*" >>"${GPU_EVENTS}"
+case "\$*" in
+  "--query-gpu=encoder.stats.sessionCount,encoder.stats.averageFps,encoder.stats.averageLatency --format=csv,noheader,nounits")
+    echo "2, 30, 9500" ;;
+  "--query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits")
+    echo "1234, python, 5120" ;;
+  *) exit 1 ;;
+esac
+FAKE
+  chmod 0755 "${STUB_BIN}/nvidia-smi"
+}
+
+# why: owv#254 -- the baseline is only evidence if it is taken before the
+# producer's `docker run` (the producer is what takes an encoder session), and
+# it has to reach the job log and $GITHUB_STEP_SUMMARY. A run that fails in the
+# boot phase (Kit never starts) still records the baseline. Ordering comes
+# from the events file written by the executed docker wrapper and fake
+# nvidia-smi.
+@test "tier_b: the driver records the GPU encoder state before the producer starts, in the log and the step summary" {
+  _write_passing_docker_stub
+  _write_attestation
+  _install_gpu_diag_fakes
+  local summary="${TMP}/step-summary.md"
+  : >"${summary}"
+  local script
+  script="$(_log_script)"
+
+  run _run_driver_to_completion OWV_STUB_LOG_SCRIPT="${script}" \
+    GITHUB_STEP_SUMMARY="${summary}" \
+    TIER_B_POLL_SECONDS=1 TIER_B_KIT_START_TIMEOUT=2 \
+    TIER_B_SCENE_READY_TIMEOUT=60 TIER_B_BOOT_TIMEOUT=60
+  [ "${status}" -ne 0 ]
+
+  run grep -n -m1 '^SMI --query-gpu=encoder' "${GPU_EVENTS}"
+  assert_success
+  local smi_line="${output%%:*}"
+  run grep -n -m1 '^DOCKER run' "${GPU_EVENTS}"
+  assert_success
+  local run_line="${output%%:*}"
+  [ "${smi_line}" -lt "${run_line}" ]
+
+  run grep -F "[tier-b] GPU encoder (before producer start): sessions=2 avgFps=30 avgLatency=9500" "${DRIVER_LOG}"
+  assert_success
+  run grep -F "### Tier B GPU encoder (before producer start)" "${summary}"
+  assert_success
+}

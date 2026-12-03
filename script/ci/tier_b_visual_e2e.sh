@@ -87,6 +87,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 . "${SCRIPT_DIR}/tier_b_boot_phases.sh"
 # shellcheck source=script/ci/tier_b_vram.sh
 . "${SCRIPT_DIR}/tier_b_vram.sh"
+# GPU encoder state (owv#254): recorded before the producer starts.
+# shellcheck source=script/ci/tier_b_gpu_diag.sh
+. "${SCRIPT_DIR}/tier_b_gpu_diag.sh"
 
 # PINNED BY DIGEST, not by the mutable `:6.2.0.1` tag.
 #
@@ -545,6 +548,9 @@ producer_args=(-d --name "${PRODUCER_NAME}" --shm-size=2g --gpus all
 if [ -n "${PRODUCER_USER}" ]; then
   producer_args+=(--user "${PRODUCER_USER}")
 fi
+# Baseline GPU encoder state (owv#254), taken before the first producer
+# `docker run`. Recording never decides the gate, hence `|| true`.
+tbg_snapshot "before producer start" || true
 tbv_start_sampler "${ARTIFACT_DIR}/vram-samples.txt" || true
 LAUNCH_MS="$(tbp_now_ms)"
 docker run "${producer_args[@]}" \
