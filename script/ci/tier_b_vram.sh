@@ -4,14 +4,14 @@
 # script/ci/tier_b_visual_e2e.sh, and by tier_b_vram.bats.
 #
 # Tier B runs the real Isaac Sim producer on one of two self-hosted GPU
-# runners. How much GPU memory a run takes was never measured, so the runners
-# could not be capacity-planned. These helpers turn the samples
-# `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits` took
-# during a run into one number: the highest sample minus the baseline taken
-# before the producer started, in MiB (the baseline carries whatever other
-# tenants of the shared runner already hold).
-#
-# Measuring never decides the gate: every function here returns 0.
+# runners. These helpers turn the samples `nvidia-smi --query-gpu=memory.used
+# --format=csv,noheader,nounits` took during a run into one number: the
+# highest sample minus the baseline taken before the producer started, in MiB
+# (the baseline carries what other tenants of the shared runner already hold).
+# Multi-GPU (owv#226): single-GPU only. Samples carry no GPU identity, so with
+# more than one GPU the baseline and the peak would be different devices; the
+# sampler then warns and measures nothing. Measuring never decides the gate:
+# every function here returns 0.
 
 # tbv_parse_peak FILE
 #   Prints the highest integer line of FILE. Lines are trimmed of CR and
@@ -46,14 +46,29 @@ TBV_SAMPLE_INTERVAL_S=1
 #   Takes the baseline with one one-shot memory.used query, then starts
 #   `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l N`
 #   (N = TBV_SAMPLE_INTERVAL_S, 1 s) in the background, appending to OUTFILE.
-#   When nvidia-smi is missing, fails or prints something that is not a number,
-#   warns and returns 0 without a sampler: measuring never decides the gate.
+#   When nvidia-smi is missing, fails, prints something that is not a number or
+#   reports more than one GPU (owv#226), warns and returns 0 without a
+#   sampler: measuring never decides the gate.
 tbv_start_sampler() {
   local outfile="${1:?tbv_start_sampler: output file required}"
-  local out
+  local out line gpus=0
   out="$(nvidia-smi --query-gpu=memory.used \
-    --format=csv,noheader,nounits 2>/dev/null | head -n 1)" || out=""
-  out="${out//[[:space:]]/}"
+    --format=csv,noheader,nounits 2>/dev/null)" || out=""
+  # Count the plain-integer lines (CR and blanks trimmed): one per GPU. Lines
+  # that are not numeric (`N/A`, errors) are not counted, so they stay on the
+  # "no usable memory.used" path below (owv#226).
+  while IFS= read -r line || [ -n "${line}" ]; do
+    line="${line//[[:space:]]/}"
+    case "${line}" in
+      '' | *[!0-9]*) ;;
+      *) gpus=$((gpus + 1)); out="${line}" ;;
+    esac
+  done <<<"${out}"
+  if [ "${gpus}" -gt 1 ]; then
+    echo "warning: VRAM not measured (nvidia-smi reported ${gpus} GPUs; only single-GPU runners are supported, owv#226)" >&2
+    return 0
+  fi
+  [ "${gpus}" -eq 1 ] || out=""
   case "${out}" in
     '' | *[!0-9]*)
       echo "warning: VRAM baseline not measured (nvidia-smi gave no usable memory.used)" >&2
@@ -85,6 +100,8 @@ tbv_stop_sampler() {
 }
 
 # tbv_report [BASELINE] FILE   (BASELINE defaults to the one tbv_start_sampler took)
+#   Single-GPU only (owv#226): name/total take the first line; a multi-GPU run
+#   never gets here with a peak because tbv_start_sampler refused it.
 #   Prints the one-line VRAM report, suffixed with a note that the peak is a
 #   lower bound because it is sampled every TBV_SAMPLE_INTERVAL_S s (owv#229),
 #   and, when $GITHUB_STEP_SUMMARY is set, appends a heading carrying the same

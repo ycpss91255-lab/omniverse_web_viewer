@@ -218,7 +218,7 @@ FAKE
 
 # why: a Windows-style or padded nvidia-smi answer (`1200\r\n`, `1200 \r\n`) is
 # still the number 1200. `$(...)` strips only the trailing LF, so the CR must
-# be trimmed by the library (script/ci/tier_b_vram.sh:56, owv#228, Refs #176);
+# be trimmed by the library (script/ci/tier_b_vram.sh:61, owv#228, Refs #176);
 # otherwise a valid baseline is discarded as "not measured". Two spellings.
 # tbv_start_sampler sets library globals, so it is not run under `run`: its
 # stdout goes to a file. The fake exits at once, so no `-l 1` child lingers.
@@ -323,5 +323,51 @@ FAKE
       return 1
     fi
     assert_line "reached"
+  done
+}
+
+# why: the library has no GPU identity (owv#226, Refs #176). With more than one
+# GPU, nvidia-smi prints one memory.used line per GPU; the baseline would be
+# GPU 0 while the peak is the max over every GPU, so the delta compares two
+# different devices (1000 vs 24000 would report 23000 MiB for a card that never
+# held more than 1000). Decision: single-GPU runners only. When the baseline
+# query returns more than one numeric line, tbv_start_sampler must warn with the
+# GPU count, print NO baseline line, start NO sampler and return 0; stop and
+# report (also on a file that was never created) then return 0 and print no
+# VRAM-peak number. Three spellings: 2 GPUs, 2 GPUs with CRLF and trailing
+# spaces, 3 GPUs. Counts are worked literals. tbv_start_sampler sets library
+# globals, so it is not run under `run`: stdout and stderr go to files.
+@test "tier_b_vram: more than one GPU warns and measures nothing, returns 0" {
+  local spelling answer count
+  for spelling in two-gpus two-gpus-crlf three-gpus; do
+    case "${spelling}" in
+      two-gpus) answer='1000\n24000\n'; count="2 GPUs" ;;
+      two-gpus-crlf) answer='1000 \r\n24000\r\n'; count="2 GPUs" ;;
+      three-gpus) answer='1000\n24000\n500\n'; count="3 GPUs" ;;
+    esac
+    printf '#!/usr/bin/env bash\ncase "$*" in\n  *name,memory.total*) echo "NVIDIA GeForce RTX 5090, 32607" ;;\n  *) printf "%s" ;;\nesac\n' "${answer}" >"${TMP}/bin/nvidia-smi"
+    chmod +x "${TMP}/bin/nvidia-smi"
+    TBV_SAMPLER_PID=""
+    TBV_BASELINE=""
+
+    tbv_start_sampler "${TMP}/${spelling}.out" >"${TMP}/${spelling}.stdout" 2>"${TMP}/${spelling}.stderr"
+    run cat "${TMP}/${spelling}.stdout"
+    refute_output --partial "VRAM baseline:"
+    run cat "${TMP}/${spelling}.stderr"
+    assert_output --partial "warning"
+    assert_output --partial "${count}"
+    assert_output --partial "owv#226"
+    [ -z "${TBV_SAMPLER_PID}" ]
+    [ -z "${TBV_BASELINE}" ]
+    [ ! -s "${TMP}/${spelling}.out" ]
+
+    run tbv_stop_sampler
+    assert_success
+
+    run tbv_report "${TMP}/${spelling}.out"
+    assert_success
+    assert_output --partial "warning"
+    refute_output --partial "VRAM peak:"
+    refute_output --partial "No such file"
   done
 }
