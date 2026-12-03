@@ -11,6 +11,11 @@
 #
 # Recording never decides the gate: every function here returns 0.
 
+# The single bound on one nvidia-smi query, in seconds. A wedged driver (Xid 79
+# / GSP timeout) makes nvidia-smi hang; the snapshot runs in the EXIT trap, so
+# an unbounded call would hold the GPU until the job timeout.
+TBG_TIMEOUT_S="${TIER_B_GPU_DIAG_TIMEOUT_S:-20}"
+
 # tbg_snapshot LABEL
 #   Queries `nvidia-smi --query-gpu=encoder.stats.sessionCount,
 #   encoder.stats.averageFps,encoder.stats.averageLatency` and
@@ -21,14 +26,20 @@
 #   returns 0. Always returns 0.
 tbg_snapshot() {
   local label="${1:?tbg_snapshot: label required}"
-  local enc procs sessions fps latency
-  enc="$(nvidia-smi \
+  local enc procs sessions fps latency rc
+  rc=0
+  enc="$(timeout "${TBG_TIMEOUT_S}" nvidia-smi \
     --query-gpu=encoder.stats.sessionCount,encoder.stats.averageFps,encoder.stats.averageLatency \
-    --format=csv,noheader,nounits 2>/dev/null)" || {
-    echo "warning: GPU diag '${label}' not recorded (nvidia-smi failed)" >&2
+    --format=csv,noheader,nounits 2>/dev/null)" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    if [ "${rc}" -eq 124 ]; then
+      echo "warning: GPU diag '${label}' not recorded (nvidia-smi timed out after ${TBG_TIMEOUT_S}s)" >&2
+    else
+      echo "warning: GPU diag '${label}' not recorded (nvidia-smi failed)" >&2
+    fi
     return 0
-  }
-  procs="$(nvidia-smi --query-compute-apps=pid,process_name,used_memory \
+  fi
+  procs="$(timeout "${TBG_TIMEOUT_S}" nvidia-smi --query-compute-apps=pid,process_name,used_memory \
     --format=csv,noheader,nounits 2>/dev/null)" || procs=""
   IFS=',' read -r sessions fps latency <<<"${enc}"
   sessions="${sessions//[[:space:]]/}"

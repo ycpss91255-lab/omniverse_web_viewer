@@ -55,3 +55,30 @@ FAKE
   assert_output --partial "### Tier B GPU encoder (before producer start)"
   assert_output --partial "1234, python, 5120"
 }
+
+# why: a wedged driver (Xid 79 / GSP timeout) makes nvidia-smi hang. The
+# snapshot runs in the EXIT trap, before the producer container is dropped, so
+# an unbounded call would hold the GPU until the job timeout. The bound is the
+# one env var the library reads (TIER_B_GPU_DIAG_TIMEOUT_S); the test sets it
+# and derives its time limit from the same value. When the first query times
+# out the second is skipped (worst case one bound, not two), and the warning
+# names the label and the reason.
+@test "tier_b_gpu_diag: a hanging nvidia-smi is cut off at the timeout, warns with label and reason, returns 0" {
+  cat >"${TMP}/bin/nvidia-smi" <<FAKE
+#!/usr/bin/env bash
+echo "\$*" >>"${TMP}/smi.calls"
+sleep 30
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+  export TIER_B_GPU_DIAG_TIMEOUT_S=1
+  # shellcheck source=/dev/null
+  source "${LIB}"
+  local start="${SECONDS}"
+  run tbg_snapshot "at failure"
+  local elapsed=$((SECONDS - start))
+  assert_success
+  [ "${elapsed}" -lt $((TIER_B_GPU_DIAG_TIMEOUT_S + 2)) ]
+  assert_output --partial "warning: GPU diag 'at failure' not recorded"
+  assert_output --partial "timed out"
+  [ "$(wc -l <"${TMP}/smi.calls")" -eq 1 ]
+}

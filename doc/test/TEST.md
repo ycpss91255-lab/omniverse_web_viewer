@@ -303,13 +303,14 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `a phase that was not seen is n/a and the next one spans it` | A point the log never showed (the stream server line, say) is `n/a`, and the durations still add up to the total |
 | `a phase is overdue once its budget has elapsed since its start` | Budgets are whole seconds from the phase's own start; the boundary counts as used up |
 
-## test/bats/smoke/devel-test/tier_b_gpu_diag.bats (1)
+## test/bats/smoke/devel-test/tier_b_gpu_diag.bats (2)
 
 `script/ci/tier_b_gpu_diag.sh`, the library the Tier B driver uses to record the GPU encoder state and the GPU process list (owv#254), so an NVST_R_BUSY flake leaves evidence behind. A fake `nvidia-smi` on PATH answers only the exact query argument strings the library is specified to send (and exits 1 for any other); the answers and expected output are worked literals, not output of the code under test.
 
 | Test | Description |
 |------|-------------|
 | `tier_b_gpu_diag: snapshot writes labelled encoder and process data to the log and the step summary` | With the fake answering `2, 30, 9500` and `1234, python, 5120`, the log carries `[tier-b] GPU encoder (before producer start): sessions=2 avgFps=30 avgLatency=9500` and the process line; `$GITHUB_STEP_SUMMARY` is appended to (earlier lines survive) with a `### Tier B GPU encoder (before producer start)` section holding the process line |
+| `tier_b_gpu_diag: a hanging nvidia-smi is cut off at the timeout, warns with label and reason, returns 0` | A fake `nvidia-smi` that sleeps 30 s with `TIER_B_GPU_DIAG_TIMEOUT_S=1`: the snapshot returns 0 in under timeout + 2 s, the warning names the label and says `timed out`, and the second query is skipped (one fake call). |
 
 ## test/bats/smoke/devel-test/tier_b_vram.bats (5)
 
