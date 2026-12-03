@@ -183,3 +183,20 @@ _unreleased_added() {
   run bash -c "printf '%s\n' \"\$1\" | grep -iE '第 *([0-9]+|一|二|三|四|五|六|七|八|九|十|百|兩|两)+ *步|後續.{0,3}commit|review[ -]*round'" _ "${scoped}"
   assert_output ""
 }
+
+# why: owv#239 acceptance: the Added section carries exactly ONE entry about
+# producer-loss. Count entries structurally (a bullet plus its indented
+# continuation lines), not physical lines, so a bullet wrapped over several
+# lines or a second bullet that only repeats the topic is judged as entries.
+# Spelling variants (producer loss, producer_loss) count too.
+@test "changelog: exactly one Added entry mentions producer-loss" {
+  run _unreleased_added
+  assert_success
+  run bash -c "printf '%s\n' \"\$1\" | awk '
+    function flush() { if (e != \"\" && tolower(e) ~ /producer[- _]loss/) n++; e = \"\" }
+    /^- / { flush(); e = \$0; next }
+    /^[ \t]*\$/ { next }
+    { e = e \" \" \$0 }
+    END { flush(); print n + 0 }'" _ "${output}"
+  assert_output "1"
+}
