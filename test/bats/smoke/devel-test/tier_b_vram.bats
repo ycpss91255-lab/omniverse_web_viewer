@@ -173,14 +173,17 @@ FAKE
 # tbv_stop_sampler's kill + wait). Expected file, from the fake's script and
 # not from the library: 5555 (stream start), 2222 (final one-shot), 7777
 # (written while being stopped). A `>` open would leave `5555` then `7777`.
+# owv#230: the fake publishes its pid file LAST, after the TERM handler and the
+# first sample are in place, so "pid file present" means "ready to be stopped";
+# no sleep is needed to wait for the handler.
 @test "tier_b_vram: sampler writes after the final sample do not overwrite it (O_APPEND)" {
   cat >"${TMP}/bin/nvidia-smi" <<FAKE
 #!/usr/bin/env bash
 case "\$*" in
   *-l\ 1*)
-    echo "\$\$" >"${TMP}/sampler.pid"
-    echo 5555
     trap 'echo 7777; exit 0' TERM
+    echo 5555
+    echo "\$\$" >"${TMP}/sampler.pid"
     while true; do sleep 1 & wait \$!; done
     ;;
   *memory.used*)
@@ -201,8 +204,6 @@ FAKE
     sleep 0.5
   done
   [ -s "${TMP}/sampler.pid" ]
-  # let the fake install its TERM trap after it wrote the pid file
-  sleep 0.5
 
   tbv_stop_sampler >/dev/null 2>&1 </dev/null
 

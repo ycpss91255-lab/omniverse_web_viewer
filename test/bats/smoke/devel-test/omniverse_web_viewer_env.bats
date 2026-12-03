@@ -432,19 +432,18 @@ teardown() {
 # exit code 0. Every `just stop`, every `docker stop` and isaac's teardown
 # paid the ten seconds, and serve was killed uncleanly each time.
 #
-# This asserts the MECHANISM, in the Dockerfile that /lint already carries for
-# hadolint, because the behaviour itself needs a container lifecycle and
-# nothing in this repo runs one: bats runs INSIDE an image, and `runtime-test`
-# smoke-tests with `RUN`, which is build time. The trade is stated rather than
-# skipped -- a spec that starts and stops a real container belongs with the
-# host-side runners (script/ci/), and there is no home for it there today.
+# This Bats case runs inside an image and checks only the Dockerfile text
+# that /lint already carries for hadolint. The `runtime-test` stage runs its
+# smoke test at build time. The `runtime-boot` CI job (#136) covers the real
+# container lifecycle. Its host-side driver, `script/ci/runtime_boot_smoke.sh`,
+# deploys with Compose, checks the process tree with `script/ci/serve_parentage.sh`,
+# and checks that the container exits within the SIGTERM deadline.
 # why: MEASURED on the published `0.3.0` image: `docker top` shows `sh -c
 # serve ...` as PID 1, `docker kill -s TERM` leaves the container running,
 # and `docker stop` takes 10.2 s ending in SIGKILL. With `exec` the same
 # image stops in 0.24 s, exit 0. Asserts the MECHANISM in `/lint/Dockerfile`
-# (counted both ways, so a fourth CMD without `exec` is red) because the
-# behaviour needs a container lifecycle and nothing in this repo runs one --
-# bats runs inside an image, `runtime-test` smoke-tests at build time
+# (counted both ways, so a fourth CMD without `exec` is red). The real
+# container lifecycle is covered by `runtime-boot`.
 @test "env: every CMD that serves the bundle execs it (PID 1 gets SIGTERM)" {
   run grep -cE '^CMD \["sh", "-c", "exec serve ' /lint/Dockerfile
   assert_success
