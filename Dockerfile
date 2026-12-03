@@ -543,6 +543,8 @@ COPY .github/workflows/ /workflows/
 # that, when wrong, silently misconfigures the product.
 COPY README.md /doc/README.md
 COPY doc/README.zh-TW.md doc/README.zh-CN.md doc/README.ja.md /doc/
+# The changelog too: owv#239 locks its producer-loss wording and the single-entry rule (tier_b_producer_loss.bats).
+COPY doc/changelog/CHANGELOG.md /doc/CHANGELOG.md
 COPY setup.toml /doc/setup.toml
 COPY config/host.yaml.example /doc/host.yaml.example
 
