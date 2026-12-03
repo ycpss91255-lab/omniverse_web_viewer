@@ -30,6 +30,7 @@ DRIVER="/ci/tier_b_visual_e2e.sh"
 # from it, and its teardown refuses any name outside the owv-tierb-* prefix.
 STUB_INSTANCE="batsstub"
 STUB_PRODUCER="owv-tierb-${STUB_INSTANCE}-producer"
+STUB_VIEWER="owv-tierb-${STUB_INSTANCE}-viewer"
 
 setup() {
   load "${BATS_TEST_DIRNAME}/test_helper"
@@ -2015,4 +2016,122 @@ FAKE
   [ -n "${before_line}" ]
   [ -n "${fail_line}" ]
   [ "${before_line%%:*}" -lt "${fail_line%%:*}" ]
+}
+
+# A docker whose producer disappears early (owv#214, #168 item 5). It wraps the
+# passing stub (moved to docker-base) and only adds what that stub cannot say:
+# it logs every `docker rm` and the producer / viewer starts to
+# ${OWV_STUB_EVENTS} when the driver really calls them, and it lists the
+# producer as gone from a point in the run on. OWV_STUB_GONE_AFTER names that
+# point: "boot" = right after the producer `docker run`; "viewer" = after the
+# viewer `docker run`, which then fails the way the daemon refuses to join the
+# network of a container that is not running. Only the daemon is imitated; no
+# assertion relies on the stub's stderr text.
+_write_early_death_docker_stub() {
+  _write_passing_docker_stub
+  mv "${STUB_BIN}/docker" "${STUB_BIN}/docker-base"
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'base="$(dirname "$0")/docker-base"' \
+    'ev="${OWV_STUB_EVENTS:?}"' \
+    'sub="${1:-}"' \
+    'case "${sub}" in' \
+    '  rm)' \
+    '    printf "RM %s\\n" "${!#}" >>"${ev}"' \
+    '    exit 0' \
+    '    ;;' \
+    '  run)' \
+    '    for a in "$@"; do' \
+    '      case "${a}" in' \
+    '        */producer:*) printf "PRODUCER_RUN\\n" >>"${ev}" ;;' \
+    '        */viewer:*)' \
+    '          if [ "${OWV_STUB_GONE_AFTER:-}" = viewer ]; then' \
+    '            printf "VIEWER_RUN\\n" >>"${ev}"' \
+    '            echo "docker: Error response from daemon: cannot join network of a non running container" >&2' \
+    '            exit 125' \
+    '          fi' \
+    '          ;;' \
+    '      esac' \
+    '    done' \
+    '    ;;' \
+    '  ps)' \
+    '    # `ps --filter` is the orphan reaper: leave it to the base stub.' \
+    '    filtered=0' \
+    '    for a in "$@"; do [ "${a}" = "--filter" ] && filtered=1; done' \
+    '    if [ "${filtered}" = 0 ]; then' \
+    '      case "${OWV_STUB_GONE_AFTER:-}" in' \
+    '        boot) grep -q "^PRODUCER_RUN\$" "${ev}" 2>/dev/null && exit 0 ;;' \
+    '        viewer) grep -q "^VIEWER_RUN\$" "${ev}" 2>/dev/null && exit 0 ;;' \
+    '      esac' \
+    '    fi' \
+    '    ;;' \
+    'esac' \
+    'exec "${base}" "${sub}" "$@"' \
+    > "${STUB_BIN}/docker"
+  chmod 0755 "${STUB_BIN}/docker"
+}
+
+# why: a producer that dies while the driver waits for it to boot must fail the
+# run with a readable reason, and the cleanup must remove the viewer before the
+# producer, because the viewer shares the producer's network namespace
+# (owv#214, #168 item 5). The order comes from the stub's own event log, taken
+# only after PRODUCER_RUN so the pre-start clean-up removals do not count. The
+# producer name in the output comes from the driver's teardown line, not from
+# the "exited before..." line, which does not carry it.
+@test "tier_b: a producer that dies during the boot wait fails with its name and a readable reason" {
+  _write_early_death_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_GONE_AFTER=boot
+  [ "${status}" -ne 0 ]
+  [ "${status}" -eq 1 ]
+  grep -q 'exited before the streaming server started' "${DRIVER_LOG}"
+  grep -q "${STUB_PRODUCER}" "${DRIVER_LOG}"
+
+  [ -f "${EVENTS_LOG}" ]
+  local p v r
+  p="$(grep -n '^PRODUCER_RUN$' "${EVENTS_LOG}" | head -n1 | cut -d: -f1)"
+  v="$(grep -n "^RM ${STUB_VIEWER}\$" "${EVENTS_LOG}" | tail -n1 | cut -d: -f1)"
+  r="$(grep -n "^RM ${STUB_PRODUCER}\$" "${EVENTS_LOG}" | tail -n1 | cut -d: -f1)"
+  [ -n "${p}" ]
+  [ -n "${v}" ]
+  [ -n "${r}" ]
+  [ "${v}" -gt "${p}" ]
+  [ "${r}" -gt "${p}" ]
+  [ "${v}" -lt "${r}" ]
+}
+
+# why: the second place the driver learns the producer is gone is the viewer
+# `docker run --network container:<producer>` failing (owv#214, #168 item 5).
+# The driver must surface that exit status as its own, name the producer in its
+# own output, and still tear down viewer before producer. The producer name is
+# asserted from driver-authored lines (the teardown line), not from the stub's
+# stderr text.
+@test "tier_b: a producer gone before the viewer starts fails with its name and the viewer is removed before the producer" {
+  _write_early_death_docker_stub
+  _write_attestation
+
+  run _run_driver_to_completion OWV_STUB_GONE_AFTER=viewer
+  [ "${status}" -ne 0 ]
+  [ "${status}" -eq 125 ]
+  grep -q 'visual acceptance failed (exit 125)' "${DRIVER_LOG}"
+  grep -q "${STUB_PRODUCER}" "${DRIVER_LOG}"
+
+  [ -f "${EVENTS_LOG}" ]
+  local p vr
+  p="$(grep -n '^PRODUCER_RUN$' "${EVENTS_LOG}" | head -n1 | cut -d: -f1)"
+  vr="$(grep -n '^VIEWER_RUN$' "${EVENTS_LOG}" | head -n1 | cut -d: -f1)"
+  [ -n "${p}" ]
+  [ -n "${vr}" ]
+  [ "${p}" -lt "${vr}" ]
+
+  local -a lines
+  mapfile -t lines < <(awk 'f;/^PRODUCER_RUN$/{f=1}' "${EVENTS_LOG}" | grep '^RM ')
+  [ "${#lines[@]}" -ge 2 ]
+  [ "${lines[0]}" = "RM ${STUB_VIEWER}" ]
+  [ "${lines[1]}" = "RM ${STUB_PRODUCER}" ]
+  # The viewer start precedes every teardown removal.
+  local first_rm
+  first_rm="$(awk 'f&&/^RM /{print NR;exit} /^PRODUCER_RUN$/{f=1}' "${EVENTS_LOG}")"
+  [ "${vr}" -lt "${first_rm}" ]
 }
