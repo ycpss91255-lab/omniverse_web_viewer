@@ -172,12 +172,14 @@ people looking.
  6. REPO SETTINGS. Branch protection, required status checks, environment
     approval rules, and who may dispatch a workflow live in GitHub, not in
     this file. They are checked nowhere in this repo.
- 7. WHAT THE RUNNER LABELS MEAN. A label set that contains at least `self-hosted` and `gpu`
-    is what is asserted (extra labels are fine), matched case-INSENSITIVELY (GitHub matches labels that way; this
+ 7. WHAT THE RUNNER LABELS MEAN. What is asserted is a label set that
+    contains at least `self-hosted` and `gpu` (extra labels are fine),
+    matched
+    case-INSENSITIVELY (GitHub matches labels that way; this
     file did not, and reported `[Self-Hosted, GPU]` as a gate that had left
     the GPU -- fail-closed noise, but the same inconsistency the expression
-    change argued against). Whether the machine answering to `gpu` actually has an NVENC-capable
-    GPU is not knowable from here. The four shapes of `runs-on` that CAN be
+    change argued against). Whether the machine answering to `gpu` actually
+    has an NVENC-capable GPU is not knowable from here. The four shapes of `runs-on` that CAN be
     resolved are a sequence, a scalar, a `{group:, labels:}` mapping and
     `${{ matrix.<name> }}` against this job's own `strategy.matrix`; a runner
     GROUP with no labels, and any other expression, are reported as
