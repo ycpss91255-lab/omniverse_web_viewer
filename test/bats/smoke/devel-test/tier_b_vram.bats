@@ -247,3 +247,37 @@ FAKE
     assert_output --partial "VRAM peak: 300 MiB"
   done
 }
+
+# why: "no usable output" is not 0 MiB (owv#228, Refs #176). When nvidia-smi
+# exits 0 but prints nothing for memory.used, tbv_start_sampler must warn,
+# print NO baseline line (an empty answer taken as 0 would later inflate the
+# peak by the whole of memory.used) and return 0; stop and report then return 0
+# too, and report prints no VRAM-peak number for a file with no numeric
+# sample. Two spellings of empty: a bare newline (`echo ""`) and no output at
+# all. tbv_start_sampler sets library globals, so its stdout and stderr go to
+# files instead of `run`.
+@test "tier_b_vram: an empty memory.used answer warns and returns 0" {
+  local spelling
+  for spelling in bare-newline no-output; do
+    case "${spelling}" in
+      bare-newline) printf '#!/usr/bin/env bash\necho ""\n' >"${TMP}/bin/nvidia-smi" ;;
+      no-output) printf '#!/usr/bin/env bash\nexit 0\n' >"${TMP}/bin/nvidia-smi" ;;
+    esac
+    chmod +x "${TMP}/bin/nvidia-smi"
+    printf '\n\n' >"${TMP}/empty.txt"
+
+    tbv_start_sampler "${TMP}/${spelling}.out" >"${TMP}/${spelling}.stdout" 2>"${TMP}/${spelling}.stderr"
+    run cat "${TMP}/${spelling}.stdout"
+    refute_output --partial "VRAM baseline:"
+    run cat "${TMP}/${spelling}.stderr"
+    assert_output --partial "warning"
+
+    run tbv_stop_sampler
+    assert_success
+
+    run tbv_report 1200 "${TMP}/empty.txt"
+    assert_success
+    assert_output --partial "warning"
+    refute_output --partial "VRAM peak:"
+  done
+}
