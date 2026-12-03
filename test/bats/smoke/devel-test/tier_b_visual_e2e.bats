@@ -744,6 +744,39 @@ _write_attestation() {
   done
 }
 
+# why: the app arms its 120000 ms terminal timer at the loss verdict, which
+# needs 5 frozen samples x 1000 ms, while the spec measures from the stop. A
+# result that carries the shared detection tolerance (5 x 1000 + 2000 = 7000 ms,
+# script/ci/producer-loss-limits.json) must pass the driver at exactly
+# 120000 + 7000 = 127000 ms and fail at 127001 ms. The expected bounds are the
+# worked literals, in two spellings (compact / spaced) (owv#237).
+@test "tier_b: the driver allows the detection tolerance past 120000 ms and no further" {
+  local row want
+  local -a rows=(
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":127000,"toleranceMs":7000,"ok":true}'
+    '{ "ok": true, "toleranceMs": 7000, "elapsedMs": 127000, "sequence": ["reconnecting", "terminal"] }'
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":127001,"toleranceMs":7000,"ok":true}'
+  )
+  local -a wants=(pass pass fail)
+  local i
+  for i in "${!rows[@]}"; do
+    row="${rows[${i}]}"
+    want="${wants[${i}]}"
+    _write_passing_docker_stub
+    _write_attestation
+    printf '%s\n' "${row}" >"${TMP}/loss-tol.json"
+
+    run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-tol.json"
+    if [ "${want}" = pass ]; then
+      [ "${status}" -eq 0 ]
+      grep -q 'PASS' "${DRIVER_LOG}"
+    else
+      [ "${status}" -ne 0 ]
+      ! grep -q 'PASS' "${DRIVER_LOG}"
+    fi
+  done
+}
+
 # why: the producer-loss result (status sequence and elapsed time to the
 # terminal state) must be readable from the Tier B log and from the GitHub step
 # summary, not only from a file in the artifact dir (owv#198). The expected
