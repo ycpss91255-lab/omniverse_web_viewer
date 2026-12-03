@@ -777,6 +777,24 @@ _write_attestation() {
   done
 }
 
+# why: the result is written by the spec, so the driver must not trust a
+# tolerance the shared limits file (script/ci/producer-loss-limits.json, 7000 ms
+# = 5 x 1000 + 2000) does not back; otherwise the spec could launder any
+# lateness. 130000 ms with a claimed 99999 ms tolerance would pass a driver that
+# only subtracts the claim, and must fail with a mismatch (owv#237).
+@test "tier_b: the driver rejects a producer-loss tolerance the limits file does not back" {
+  _write_passing_docker_stub
+  _write_attestation
+  printf '%s\n' \
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":130000,"toleranceMs":99999,"ok":true}' \
+    >"${TMP}/loss-forged.json"
+
+  run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-forged.json"
+  [ "${status}" -ne 0 ]
+  ! grep -q 'PASS' "${DRIVER_LOG}"
+  grep -q 'tolerance mismatch' "${DRIVER_LOG}"
+}
+
 # why: the producer-loss result (status sequence and elapsed time to the
 # terminal state) must be readable from the Tier B log and from the GitHub step
 # summary, not only from a file in the artifact dir (owv#198). The expected

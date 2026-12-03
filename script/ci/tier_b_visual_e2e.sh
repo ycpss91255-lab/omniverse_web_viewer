@@ -793,6 +793,26 @@ LOSS_ELAPSED_MS="$(printf '%s' "${LOSS_JSON}" \
 LOSS_TOLERANCE_MS="$(printf '%s' "${LOSS_JSON}" \
   | sed -n 's/.*"toleranceMs":\([0-9][0-9]*\)[,}].*/\1/p')"
 LOSS_TOLERANCE_MS="${LOSS_TOLERANCE_MS:-0}"
+# The result is written by the spec, so a claimed tolerance must equal what the
+# shared limits file allows (poll x samples + stop grace), or the spec could
+# launder any lateness (owv#237).
+if [ "${LOSS_TOLERANCE_MS}" -gt 0 ]; then
+  LOSS_LIMITS="${SCRIPT_DIR}/producer-loss-limits.json"
+  LOSS_LIMITS_JSON="$(tr -d ' \t\r\n' <"${LOSS_LIMITS}" 2>/dev/null || true)"
+  LIMIT_POLL_MS="$(printf '%s' "${LOSS_LIMITS_JSON}" \
+    | sed -n 's/.*"frameStallPollMs":\([0-9][0-9]*\)[,}].*/\1/p')"
+  LIMIT_SAMPLES="$(printf '%s' "${LOSS_LIMITS_JSON}" \
+    | sed -n 's/.*"frameStallSamples":\([0-9][0-9]*\)[,}].*/\1/p')"
+  LIMIT_GRACE_MS="$(printf '%s' "${LOSS_LIMITS_JSON}" \
+    | sed -n 's/.*"stopGraceMs":\([0-9][0-9]*\)[,}].*/\1/p')"
+  if [ -z "${LIMIT_POLL_MS}" ] || [ -z "${LIMIT_SAMPLES}" ] \
+    || [ -z "${LIMIT_GRACE_MS}" ] \
+    || [ $((LIMIT_POLL_MS * LIMIT_SAMPLES + LIMIT_GRACE_MS)) \
+      -ne "${LOSS_TOLERANCE_MS}" ]; then
+    fail "producer-loss tolerance mismatch: the result claims ${LOSS_TOLERANCE_MS} ms, ${LOSS_LIMITS} does not back it"
+    exit 1
+  fi
+fi
 if ! printf '%s' "${LOSS_JSON}" | grep -q '"ok":true' \
   || ! printf '%s' "${LOSS_JSON}" \
     | grep -q '"sequence":\["reconnecting","terminal"\]' \
