@@ -112,3 +112,34 @@ FAKE
   assert_output --partial "### Tier B GPU encoder (at failure)"
   assert_output --partial "no compute processes"
 }
+
+# why: a multi-GPU host prints one CSV row per GPU for the encoder query. Only
+# the first row used to be read, so the second GPU's encoder state was lost
+# (or smeared into the last column). Every row is recorded on its own log line,
+# tagged with its zero-based row index (`gpuN`, the order nvidia-smi printed
+# them), and each gets its own table row in the step summary. The two answers
+# differ in every column so a swapped or merged row fails the assertions.
+@test "tier_b_gpu_diag: a two-GPU host records one encoder line per GPU, tagged with its row index" {
+  cat >"${TMP}/bin/nvidia-smi" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  "--query-gpu=encoder.stats.sessionCount,encoder.stats.averageFps,encoder.stats.averageLatency --format=csv,noheader,nounits")
+    echo "2, 30, 9500"
+    echo "0, 0, 0" ;;
+  "--query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits")
+    echo "1234, python, 5120" ;;
+  *) exit 1 ;;
+esac
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+  export GITHUB_STEP_SUMMARY="${TMP}/summary.md"
+  : >"${GITHUB_STEP_SUMMARY}"
+  run tbg_snapshot "at failure"
+  assert_success
+  assert_output --partial "[tier-b] GPU encoder (at failure): sessions=2 avgFps=30 avgLatency=9500 gpu=0"
+  assert_output --partial "[tier-b] GPU encoder (at failure): sessions=0 avgFps=0 avgLatency=0 gpu=1"
+
+  run cat "${GITHUB_STEP_SUMMARY}"
+  assert_output --partial "| 2 | 30 | 9500 |"
+  assert_output --partial "| 0 | 0 | 0 |"
+}

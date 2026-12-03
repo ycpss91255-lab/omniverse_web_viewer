@@ -26,7 +26,7 @@ TBG_TIMEOUT_S="${TIER_B_GPU_DIAG_TIMEOUT_S:-20}"
 #   returns 0. Always returns 0.
 tbg_snapshot() {
   local label="${1:?tbg_snapshot: label required}"
-  local enc procs sessions fps latency rc
+  local enc procs sessions fps latency rc idx line rows
   rc=0
   enc="$(timeout "${TBG_TIMEOUT_S}" nvidia-smi \
     --query-gpu=encoder.stats.sessionCount,encoder.stats.averageFps,encoder.stats.averageLatency \
@@ -41,22 +41,30 @@ tbg_snapshot() {
   fi
   procs="$(timeout "${TBG_TIMEOUT_S}" nvidia-smi --query-compute-apps=pid,process_name,used_memory \
     --format=csv,noheader,nounits 2>/dev/null)" || procs=""
-  IFS=',' read -r sessions fps latency <<<"${enc}"
-  sessions="${sessions//[[:space:]]/}"
-  fps="${fps//[[:space:]]/}"
-  latency="${latency//[[:space:]]/}"
   # An empty compute-apps answer (exit 0) means no process is on the GPU; say
   # so, so an empty list is not mistaken for "not recorded".
   [ -n "${procs}" ] || procs="no compute processes"
-  printf '[tier-b] GPU encoder (%s): sessions=%s avgFps=%s avgLatency=%s\n' \
-    "${label}" "${sessions}" "${fps}" "${latency}"
+  # A multi-GPU host prints one row per GPU: record each, tagged gpuN.
+  idx=0
+  rows=""
+  while IFS= read -r line; do
+    [ -n "${line}" ] || continue
+    IFS=',' read -r sessions fps latency <<<"${line}"
+    sessions="${sessions//[[:space:]]/}"
+    fps="${fps//[[:space:]]/}"
+    latency="${latency//[[:space:]]/}"
+    printf '[tier-b] GPU encoder (%s): sessions=%s avgFps=%s avgLatency=%s gpu=%s\n' \
+      "${label}" "${sessions}" "${fps}" "${latency}" "${idx}"
+    rows+="$(printf '| %s | %s | %s |' "${sessions}" "${fps}" "${latency}")"$'\n'
+    idx=$((idx + 1))
+  done <<<"${enc}"
   printf '%s\n' "${procs}"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
       printf '\n### Tier B GPU encoder (%s)\n\n' "${label}"
       printf '| Sessions | Avg FPS | Avg latency |\n'
       printf '|---|---|---|\n'
-      printf '| %s | %s | %s |\n\n' "${sessions}" "${fps}" "${latency}"
+      printf '%s\n\n' "${rows%$'\n'}"
       printf '```\n%s\n```\n' "${procs}"
     } >>"${GITHUB_STEP_SUMMARY}" 2>/dev/null || true
   fi
