@@ -35,3 +35,17 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "::error::tracked gitlink: x"
 }
+
+# why: overlay/ 在 #156 已移除，不得再被追蹤。檢查讀的是 index，所以只 `git add`
+# 沒 commit 的檔案也要被抓到（只看 HEAD tree 或只看 gitlink 的實作會漏）。
+# 預期的路徑 overlay/x 是測試自設的 fixture 名稱，錯誤格式取自腳本約定的 annotation。
+@test "check_no_gitlink_overlay.sh: index 內追蹤 overlay/ 下的檔案（僅 staged）會失敗並指名路徑 (#221)" {
+  mkdir -p "${REPO}/overlay"
+  echo data > "${REPO}/overlay/x"
+  git -C "${REPO}" add overlay/x
+
+  run "${CHECK}" "${REPO}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "::error::tracked overlay: overlay/x"
+}

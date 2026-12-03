@@ -8,7 +8,7 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
-- CI：新增 `script/ci/check_no_gitlink_overlay.sh`，git index 內有 mode 160000 的 gitlink 即以 exit 1 失敗並印出 `::error::tracked gitlink: <path>`（owv#221，Refs #191 項目 2；`overlay/`、`.gitmodules` 與 workflow 接線另見後續 commit）。
+- CI：新增 `script/ci/check_no_gitlink_overlay.sh`，git index 內有 mode 160000 的 gitlink 即以 exit 1 失敗並印出 `::error::tracked gitlink: <path>`；index 內追蹤 `overlay/` 下的檔案也以 exit 1 失敗並印出 `::error::tracked overlay: <path>`（owv#221，Refs #191 項目 2；`.gitmodules` 與 workflow 接線另見後續 commit）。
 - CI：Tier B driver 在 spec 回報畫面穩定（`producer-loss-ready`）之後，才由 host 端 `docker stop` producer，且停在畫面通過之後而非固定延遲或 viewer 啟動時（owv#198 第二步；producer-loss 的 spec 階段與 fail-closed 檢查另見後續 commit）。
 - CI：Tier B driver 在 attestation 驗證通過後，若 spec 從未寫出 `producer-loss-ready`（略過 producer-loss 階段）即 fail-closed 並印出 `never reached the producer-loss phase`，不再讓缺少證據的 run 保持綠燈（owv#198 第三步；其餘 fail-closed 檢查另見後續 commit）。
 - CI：Tier B driver 在 spec 已宣告 `producer-loss-ready` 卻沒有寫出 `producer-loss.json`（取樣中途丟例外或被終止）時 fail-closed，不再以 PASS 結束（owv#198 第四步）。

@@ -4,7 +4,7 @@
 #
 # owv#156 移除 src submodule 後，這裡讀 git index（不是工作樹）確認沒有任何
 # mode 160000 的 gitlink 被追蹤。ctx-listing stage 只看工作樹頂層名稱，
-# 看不到未 checkout 的 gitlink。
+# 看不到未 checkout 的 gitlink。同樣檢查 overlay/ 下是否有被追蹤的檔案。
 #
 # 用法：check_no_gitlink_overlay.sh [repo]    （repo 預設為目前目錄）
 #
@@ -24,10 +24,15 @@ main() {
     violations=$((violations + 1))
   done < <(git -C "${repo}" ls-files -s | awk -F'\t' '{ split($1, f, " "); if (f[1] == "160000") print $2 }')
 
+  while IFS= read -r path; do
+    echo "::error::tracked overlay: ${path}" >&2
+    violations=$((violations + 1))
+  done < <(git -C "${repo}" ls-files -- overlay)
+
   if (( violations > 0 )); then
     return 1
   fi
-  echo "OK: no tracked gitlink"
+  echo "OK: no tracked gitlink or overlay"
 }
 
 main "$@"
