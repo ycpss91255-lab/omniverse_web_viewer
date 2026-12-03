@@ -792,6 +792,13 @@ LOSS_ELAPSED_MS="$(printf '%s' "${LOSS_JSON}" \
 # (absent means none) and the 120000 ms limit applies after it (owv#237).
 LOSS_TOLERANCE_MS="$(printf '%s' "${LOSS_JSON}" \
   | sed -n 's/.*"toleranceMs":\([0-9][0-9]*\)[,}].*/\1/p')"
+# A toleranceMs that is present but not a non-negative integer (a string, a
+# negative number) matches no pattern above; it must fail, not read as 0.
+if [ -z "${LOSS_TOLERANCE_MS}" ] \
+  && printf '%s' "${LOSS_JSON}" | grep -q '"toleranceMs"'; then
+  fail "the producer-loss result has a malformed toleranceMs: ${LOSS_JSON}"
+  exit 1
+fi
 LOSS_TOLERANCE_MS="${LOSS_TOLERANCE_MS:-0}"
 # The result is written by the spec, so a claimed tolerance must equal what the
 # shared limits file allows (poll x samples + stop grace), or the spec could

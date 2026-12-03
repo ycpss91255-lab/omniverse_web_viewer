@@ -795,6 +795,28 @@ _write_attestation() {
   grep -q 'tolerance mismatch' "${DRIVER_LOG}"
 }
 
+# why: a toleranceMs that is present but not a non-negative integer (a string,
+# a negative number) matches no number pattern; reading that as "absent" (0)
+# would pass a result the spec wrote in an unknown shape. elapsedMs is a plain
+# 41800 ms, inside the 120000 ms limit, so only a driver that fails closed on
+# the malformed field rejects these rows (owv#237).
+@test "tier_b: the driver fails closed on a malformed toleranceMs in the producer-loss result" {
+  local row
+  local -a rows=(
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":41800,"toleranceMs":"7000","ok":true}'
+    '{ "ok": true, "toleranceMs": -5, "elapsedMs": 41800, "sequence": ["reconnecting", "terminal"] }'
+  )
+  for row in "${rows[@]}"; do
+    _write_passing_docker_stub
+    _write_attestation
+    printf '%s\n' "${row}" >"${TMP}/loss-malformed.json"
+
+    run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-malformed.json"
+    [ "${status}" -ne 0 ]
+    ! grep -q 'PASS' "${DRIVER_LOG}"
+  done
+}
+
 # why: the producer-loss result (status sequence and elapsed time to the
 # terminal state) must be readable from the Tier B log and from the GitHub step
 # summary, not only from a file in the artifact dir (owv#198). The expected
