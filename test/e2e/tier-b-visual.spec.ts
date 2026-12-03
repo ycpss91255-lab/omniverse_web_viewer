@@ -314,10 +314,10 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
   browser,
 }) => {
   test.setTimeout(
+    // The sampling after the stop runs to 120_000 + tolerance (sampleBudgetMs below).
     MAX_SESSION_ATTEMPTS * SESSION_ATTEMPT_TIMEOUT_MS + FRAME_TIMEOUT_MS + 120_000 +
-      producerLossBudgetMs({ deadlineMs: 120_000, stopWaitMs: 60_000, marginMs: 30_000 }) +
-      // The sampling after the stop runs to 120_000 + tolerance (sampleBudgetMs below).
-      LOSS_TOLERANCE_MS,
+      producerLossBudgetMs({ deadlineMs: 120_000, stopWaitMs: 60_000, marginMs: 30_000 })
+      + LOSS_TOLERANCE_MS,
   );
 
   const page = await browser.newPage();
