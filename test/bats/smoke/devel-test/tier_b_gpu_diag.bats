@@ -190,3 +190,24 @@ FAKE
   [[ "${stderr}" == *"exit 3"* ]]
   [ ! -s "${summary}" ]
 }
+
+# why: nvidia-smi can exit 0 and still print no encoder row (no GPU visible to
+# the query). Recording nothing without a word would look like a recorded
+# snapshot with an empty table. It is "not recorded": the warning names the
+# label and says the answer was empty, no summary section is written, and the
+# flow goes on (returns 0).
+@test "tier_b_gpu_diag: an empty encoder answer with exit 0 warns with label and reason, writes no section" {
+  cat >"${TMP}/bin/nvidia-smi" <<'FAKE'
+#!/usr/bin/env bash
+exit 0
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+  local summary="${TMP}/step-summary.md"
+  : >"${summary}"
+  export GITHUB_STEP_SUMMARY="${summary}"
+  run --separate-stderr tbg_snapshot "at failure"
+  assert_success
+  [[ "${stderr}" == *"warning: GPU diag 'at failure' not recorded"* ]]
+  [[ "${stderr}" == *"no output"* ]]
+  [ ! -s "${summary}" ]
+}

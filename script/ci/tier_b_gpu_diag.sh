@@ -44,6 +44,12 @@ tbg_snapshot() {
     fi
     return 0
   fi
+  # Exit 0 with no encoder row (no GPU visible to the query) is "not
+  # recorded" too, not an empty snapshot.
+  if [ -z "${enc//[[:space:]]/}" ]; then
+    echo "warning: GPU diag '${label}' not recorded (nvidia-smi printed no output)" >&2
+    return 0
+  fi
   procs="$(timeout -k "${TBG_KILL_GRACE_S}" "${TBG_TIMEOUT_S}" nvidia-smi --query-compute-apps=pid,process_name,used_memory \
     --format=csv,noheader,nounits 2>/dev/null)" || procs=""
   # An empty compute-apps answer (exit 0) means no process is on the GPU; say
