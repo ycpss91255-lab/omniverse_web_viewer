@@ -49,3 +49,26 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "::error::tracked overlay: overlay/x"
 }
+
+# why: .gitmodules 在 #156 已移除，任何深度的 .gitmodules 都不得再被追蹤。
+# 根目錄與子目錄各自獨立斷言（先 git rm --cached 根目錄那份再測子目錄），
+# 避免「只擋根目錄」或「只比對檔名開頭」的實作漏掉巢狀情況。
+@test "check_no_gitlink_overlay.sh: 追蹤根目錄與子目錄的 .gitmodules 都會失敗並指名路徑 (#221)" {
+  echo "[submodule \"s\"]" > "${REPO}/.gitmodules"
+  git -C "${REPO}" add .gitmodules
+
+  run "${CHECK}" "${REPO}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "::error::tracked .gitmodules: .gitmodules"
+
+  git -C "${REPO}" rm -q --cached .gitmodules
+  mkdir -p "${REPO}/a"
+  echo "[submodule \"s\"]" > "${REPO}/a/.gitmodules"
+  git -C "${REPO}" add a/.gitmodules
+
+  run "${CHECK}" "${REPO}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "::error::tracked .gitmodules: a/.gitmodules"
+}
