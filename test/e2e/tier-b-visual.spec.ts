@@ -529,6 +529,9 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
       timeoutMs: 60_000,
       intervalMs: 500,
     });
+    // owv#260: the origin of every elapsed figure below is the moment this spec
+    // first observed the producer-stopped marker, up to one 500 ms poll after
+    // the driver created it (which itself follows docker stop returning).
     const stoppedAt = Date.now();
     const observations: Array<{ t: number; text: string; error: boolean }> = [];
     const sampleBudgetMs = 120_000 + LOSS_TOLERANCE_MS + 30_000;
@@ -560,7 +563,7 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
       }),
     );
     // eslint-disable-next-line no-console
-    console.log(`[tier-b] producer-loss: ${JSON.stringify(lossVerdict)}`);
+    console.log(`[tier-b] producer-loss (elapsedMs since producer-stopped): ${JSON.stringify(lossVerdict)}`);
     expect(lossVerdict.ok, lossVerdict.reason).toBe(true);
   } finally {
     await page.close();
