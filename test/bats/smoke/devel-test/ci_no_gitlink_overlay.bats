@@ -85,3 +85,44 @@ setup() {
   assert_equal "${status}" 2
   refute_output --partial "OK:"
 }
+
+# why: 腳本寫了沒接線就等於沒守門。這裡解析 main.yaml（devel-test 已裝 python3-yaml，
+# release_gate_workflow.bats 同樣用 yaml 解析，不用 regex 掃文字），要求：
+# 有一個 step 的 run 恰為 `bash ./script/ci/check_no_gitlink_overlay.sh`、沒有
+# `|| true` / continue-on-error / if:，所在 job 跑在 ubuntu-latest（hosted、無 GPU），
+# 且該 job 在 gate.needs 內（失敗才會讓 gate 變紅）。「在 gate.needs」經由 `changes` job
+# 滿足：release_gate_workflow.bats 寫死整行 gate needs，不能在本 PR 動它。
+@test "main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)" {
+  run python3 - <<'PY'
+import sys
+import yaml
+
+with open("/workflows/main.yaml", encoding="utf-8") as f:
+    wf = yaml.safe_load(f)
+
+want = "bash ./script/ci/check_no_gitlink_overlay.sh"
+jobs = wf["jobs"]
+hits = [
+    (name, step)
+    for name, job in jobs.items()
+    for step in job.get("steps", [])
+    if isinstance(step.get("run"), str) and step["run"].strip() == want
+]
+if len(hits) != 1:
+    sys.exit("expected exactly one step running %r, found %d" % (want, len(hits)))
+name, step = hits[0]
+job = jobs[name]
+assert "if" not in step, "step must be unconditional"
+assert not step.get("continue-on-error"), "step must not continue-on-error"
+assert "|| true" not in step["run"], "step must not swallow failure"
+assert "if" not in job, "job must be unconditional"
+assert not job.get("continue-on-error"), "job must not continue-on-error"
+assert job["runs-on"] == "ubuntu-latest", "job must be hosted"
+needs = jobs["gate"]["needs"]
+needs = [needs] if isinstance(needs, str) else needs
+assert name in needs, "job %s is not in gate.needs %s" % (name, needs)
+print("OK job=%s" % name)
+PY
+  assert_success
+  assert_output --partial "OK job="
+}
