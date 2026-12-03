@@ -583,6 +583,7 @@ _write_attestation() {
   local mean_luma="151.99"
   local max_luma="255"
   local bright="0.99988"
+  local patch="0.05"
   local width="1920"
   local height="1080"
   local kv key value
@@ -596,6 +597,7 @@ _write_attestation() {
       meanLuma) mean_luma="${value}" ;;
       maxLuma) max_luma="${value}" ;;
       brightFraction) bright="${value}" ;;
+      patchFraction) patch="${value}" ;;
       width) width="${value}" ;;
       height) height="${value}" ;;
     esac
@@ -610,7 +612,8 @@ _write_attestation() {
     "  \"height\": ${height}," \
     "  \"meanLuma\": ${mean_luma}," \
     "  \"maxLuma\": ${max_luma}," \
-    "  \"brightFraction\": ${bright}" \
+    "  \"brightFraction\": ${bright}," \
+    "  \"patchFraction\": ${patch}" \
     '}' \
     > "${ATT_SRC}"
 }
@@ -739,6 +742,126 @@ _write_attestation() {
     grep -q 'producer-loss' "${DRIVER_LOG}"
     ! grep -q 'PASS' "${DRIVER_LOG}"
   done
+}
+
+# why: the app arms its 120000 ms terminal timer at the loss verdict, which
+# needs 5 frozen samples x 1000 ms, while the spec measures from the stop. A
+# result that carries the shared detection tolerance (5 x 1000 + 2000 = 7000 ms,
+# script/ci/producer-loss-limits.json) must pass the driver at exactly
+# 120000 + 7000 = 127000 ms and fail at 127001 ms. The expected bounds are the
+# worked literals, in two spellings (compact / spaced) (owv#237).
+@test "tier_b: the driver allows the detection tolerance past 120000 ms and no further" {
+  local row want
+  local -a rows=(
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":127000,"toleranceMs":7000,"ok":true}'
+    '{ "ok": true, "toleranceMs": 7000, "elapsedMs": 127000, "sequence": ["reconnecting", "terminal"] }'
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":127001,"toleranceMs":7000,"ok":true}'
+  )
+  local -a wants=(pass pass fail)
+  local i
+  for i in "${!rows[@]}"; do
+    row="${rows[${i}]}"
+    want="${wants[${i}]}"
+    _write_passing_docker_stub
+    _write_attestation
+    printf '%s\n' "${row}" >"${TMP}/loss-tol.json"
+
+    run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-tol.json"
+    if [ "${want}" = pass ]; then
+      [ "${status}" -eq 0 ]
+      grep -q 'PASS' "${DRIVER_LOG}"
+    else
+      [ "${status}" -ne 0 ]
+      ! grep -q 'PASS' "${DRIVER_LOG}"
+    fi
+  done
+}
+
+# why: the result is written by the spec, so the driver must not trust a
+# tolerance the shared limits file (script/ci/producer-loss-limits.json, 7000 ms
+# = 5 x 1000 + 2000) does not back; otherwise the spec could launder any
+# lateness. 130000 ms with a claimed 99999 ms tolerance would pass a driver that
+# only subtracts the claim, and must fail with a mismatch (owv#237).
+@test "tier_b: the driver rejects a producer-loss tolerance the limits file does not back" {
+  _write_passing_docker_stub
+  _write_attestation
+  printf '%s\n' \
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":130000,"toleranceMs":99999,"ok":true}' \
+    >"${TMP}/loss-forged.json"
+
+  run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-forged.json"
+  [ "${status}" -ne 0 ]
+  ! grep -q 'PASS' "${DRIVER_LOG}"
+  grep -q 'tolerance mismatch' "${DRIVER_LOG}"
+}
+
+# why: a toleranceMs that is present but not a non-negative integer (a string,
+# a negative number) matches no number pattern; reading that as "absent" (0)
+# would pass a result the spec wrote in an unknown shape. elapsedMs is a plain
+# 41800 ms, inside the 120000 ms limit, so only a driver that fails closed on
+# the malformed field rejects these rows (owv#237).
+@test "tier_b: the driver fails closed on a malformed toleranceMs in the producer-loss result" {
+  local row
+  local -a rows=(
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":41800,"toleranceMs":"7000","ok":true}'
+    '{ "ok": true, "toleranceMs": -5, "elapsedMs": 41800, "sequence": ["reconnecting", "terminal"] }'
+  )
+  for row in "${rows[@]}"; do
+    _write_passing_docker_stub
+    _write_attestation
+    printf '%s\n' "${row}" >"${TMP}/loss-malformed.json"
+
+    run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-malformed.json"
+    [ "${status}" -ne 0 ]
+    ! grep -q 'PASS' "${DRIVER_LOG}"
+  done
+}
+
+# why: the driver must take the tolerance from the limits file it is pointed at
+# (TIER_B_LOSS_LIMITS, for tests only), not from a constant of its own. A file
+# with poll 500 ms x 4 samples + 1000 ms grace backs 3000 ms, so a result
+# claiming 3000 ms passes at 120000 + 3000 = 123000 ms and fails at 123001 ms
+# (a driver hard-wiring 7000 ms would reject the claim as a mismatch). A
+# pointed-at file that does not exist must fail with a message naming it as
+# missing, not with an arithmetic error (owv#237).
+@test "tier_b: the driver reads the tolerance from the limits file it is pointed at" {
+  local row want
+  local -a rows=(
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":123000,"toleranceMs":3000,"ok":true}'
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":123001,"toleranceMs":3000,"ok":true}'
+  )
+  local -a wants=(pass fail)
+  local i
+  printf '%s\n' '{ "frameStallPollMs": 500, "frameStallSamples": 4, "stopGraceMs": 1000 }' \
+    >"${TMP}/limits-other.json"
+  for i in "${!rows[@]}"; do
+    row="${rows[${i}]}"
+    want="${wants[${i}]}"
+    _write_passing_docker_stub
+    _write_attestation
+    printf '%s\n' "${row}" >"${TMP}/loss-other.json"
+
+    run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-other.json" \
+      "TIER_B_LOSS_LIMITS=${TMP}/limits-other.json"
+    if [ "${want}" = pass ]; then
+      [ "${status}" -eq 0 ]
+      grep -q 'PASS' "${DRIVER_LOG}"
+    else
+      [ "${status}" -ne 0 ]
+      ! grep -q 'PASS' "${DRIVER_LOG}"
+    fi
+  done
+
+  _write_passing_docker_stub
+  _write_attestation
+  printf '%s\n' \
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":41800,"toleranceMs":7000,"ok":true}' \
+    >"${TMP}/loss-nolimits.json"
+  run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-nolimits.json" \
+    "TIER_B_LOSS_LIMITS=${TMP}/does-not-exist.json"
+  [ "${status}" -ne 0 ]
+  ! grep -q 'PASS' "${DRIVER_LOG}"
+  grep -q 'does-not-exist.json is missing' "${DRIVER_LOG}"
 }
 
 # why: the producer-loss result (status sequence and elapsed time to the

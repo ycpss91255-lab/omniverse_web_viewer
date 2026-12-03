@@ -496,7 +496,7 @@ _reap_orphans
 _drop "${VIEWER_NAME}"
 _drop "${PRODUCER_NAME}"
 
-# No --network=host and no published port (owv#167): Kit listens inside the
+# No host network and no published port (owv#167): Kit listens inside the
 # producer's own namespace, invisible to every other job on this host. The
 # browser container joins that namespace (--network container:<producer>) so it
 # reaches Kit on 127.0.0.1.
@@ -787,11 +787,50 @@ fi
 LOSS_JSON="$(tr -d ' \t\r\n' <"${LOSS_RESULT}")"
 LOSS_ELAPSED_MS="$(printf '%s' "${LOSS_JSON}" \
   | sed -n 's/.*"elapsedMs":\([0-9][0-9]*\)[,}].*/\1/p')"
+# The spec measures from the stop, the app arms its timer at the loss verdict
+# a few frozen samples later; the result carries that detection tolerance
+# (absent means none) and the 120000 ms limit applies after it (owv#237).
+LOSS_TOLERANCE_MS="$(printf '%s' "${LOSS_JSON}" \
+  | sed -n 's/.*"toleranceMs":\([0-9][0-9]*\)[,}].*/\1/p')"
+# A toleranceMs that is present but not a non-negative integer (a string, a
+# negative number) matches no pattern above; it must fail, not read as 0.
+if [ -z "${LOSS_TOLERANCE_MS}" ] \
+  && printf '%s' "${LOSS_JSON}" | grep -q '"toleranceMs"'; then
+  fail "the producer-loss result has a malformed toleranceMs: ${LOSS_JSON}"
+  exit 1
+fi
+LOSS_TOLERANCE_MS="${LOSS_TOLERANCE_MS:-0}"
+# The result is written by the spec, so a claimed tolerance must equal what the
+# shared limits file allows (poll x samples + stop grace), or the spec could
+# launder any lateness (owv#237).
+if [ "${LOSS_TOLERANCE_MS}" -gt 0 ]; then
+  # TIER_B_LOSS_LIMITS is for tests only, so a test can point the driver at
+  # another or a missing file (owv#237).
+  LOSS_LIMITS="${TIER_B_LOSS_LIMITS:-${SCRIPT_DIR}/producer-loss-limits.json}"
+  if [ ! -f "${LOSS_LIMITS}" ]; then
+    fail "the producer-loss result claims a ${LOSS_TOLERANCE_MS} ms detection tolerance but ${LOSS_LIMITS} is missing"
+    exit 1
+  fi
+  LOSS_LIMITS_JSON="$(tr -d ' \t\r\n' <"${LOSS_LIMITS}" 2>/dev/null || true)"
+  LIMIT_POLL_MS="$(printf '%s' "${LOSS_LIMITS_JSON}" \
+    | sed -n 's/.*"frameStallPollMs":\([0-9][0-9]*\)[,}].*/\1/p')"
+  LIMIT_SAMPLES="$(printf '%s' "${LOSS_LIMITS_JSON}" \
+    | sed -n 's/.*"frameStallSamples":\([0-9][0-9]*\)[,}].*/\1/p')"
+  LIMIT_GRACE_MS="$(printf '%s' "${LOSS_LIMITS_JSON}" \
+    | sed -n 's/.*"stopGraceMs":\([0-9][0-9]*\)[,}].*/\1/p')"
+  if [ -z "${LIMIT_POLL_MS}" ] || [ -z "${LIMIT_SAMPLES}" ] \
+    || [ -z "${LIMIT_GRACE_MS}" ] \
+    || [ $((LIMIT_POLL_MS * LIMIT_SAMPLES + LIMIT_GRACE_MS)) \
+      -ne "${LOSS_TOLERANCE_MS}" ]; then
+    fail "producer-loss tolerance mismatch: the result claims ${LOSS_TOLERANCE_MS} ms, ${LOSS_LIMITS} does not back it"
+    exit 1
+  fi
+fi
 if ! printf '%s' "${LOSS_JSON}" | grep -q '"ok":true' \
   || ! printf '%s' "${LOSS_JSON}" \
     | grep -q '"sequence":\["reconnecting","terminal"\]' \
   || [ -z "${LOSS_ELAPSED_MS}" ] \
-  || [ "${LOSS_ELAPSED_MS}" -gt 120000 ]; then
+  || [ $((LOSS_ELAPSED_MS - LOSS_TOLERANCE_MS)) -gt 120000 ]; then
   fail "the producer-loss result is not reconnecting -> terminal within 120000 ms: ${LOSS_JSON}"
   exit 1
 fi
@@ -799,6 +838,9 @@ fi
 # Report the result where a reader looks: the Tier B log and the step summary
 # (owv#198). The sequence is fixed by the check above, so it is spelled out.
 LOSS_REPORT="producer-loss: reconnecting -> terminal after ${LOSS_ELAPSED_MS} ms (limit 120000)"
+if [ "${LOSS_TOLERANCE_MS}" -gt 0 ]; then
+  LOSS_REPORT="${LOSS_REPORT} + detection tolerance ${LOSS_TOLERANCE_MS} ms"
+fi
 log "${LOSS_REPORT}"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {

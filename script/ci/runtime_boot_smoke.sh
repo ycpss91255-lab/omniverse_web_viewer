@@ -33,6 +33,7 @@
 # 用法：
 #   bash script/ci/runtime_boot_smoke.sh
 #   bash script/ci/runtime_boot_smoke.sh --print-expected-env
+# `--print-expected-env` 印的是出貨值（出貨 setup.toml 的值），不是覆寫值；CI 實際比對的是下方暫時覆寫後的值。
 #
 # 環境變數：
 #   RUNTIME_BOOT_PROJECT       compose project 名稱（預設
