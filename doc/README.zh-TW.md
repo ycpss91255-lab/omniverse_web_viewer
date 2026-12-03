@@ -146,7 +146,7 @@ docker run --rm -d --name owv \
 
 同一個 job 現在**每次推 tag 也會跑**，而且 GitHub Release 與 GHCR image 都以它為前置關卡：沒有替該 commit 驗證過畫面，就不會發佈任何版本。這裡刻意沒有留任何強制放行的開關 — GPU runner 不可用時，release 會被擋下來，而不是在未驗證的情況下發佈。
 
-另外還有一個 `runtime-boot` job（hosted runner，不需要 GPU，執行範圍與 build 相同：改到文件以外內容的 PR、merge queue 的每一筆、push 到 `main`、每個 tag），照部署方式啟動 `runtime`：用 repo 出貨的 `setup.toml` 跑 `setup.sh`，再以這次專屬的 compose project 執行 `run.sh -t runtime -d`（#136）。它要求容器維持 `running` 且 `RestartCount` 為 0、`SERVE_PORT` 回所選 app 的 `index.html`、`[environment]` 的每個值原樣出現在容器內、送 `SIGTERM` 後會結束，最後一律收掉。build 階段的 smoke 從不啟動 compose service，所以像 `SERVE_PORT=` 空值這種 `setup.toml` 寫錯，以前 CI 照樣綠、部署出去的容器卻一直重啟。Release 與 image 也以這個 job 為前提。本機執行：`bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` 上已經有服務在回應時會拒絕啟動）。 `script/ci/serve_parentage.sh` 檢查 `serve` 是 init 的直接子行程（掉了 `exec` 會多一層 shell，HTTP 卻照樣回 200）。
+另外還有一個 `runtime-boot` job（hosted runner，不需要 GPU，執行範圍與 build 相同：改到文件以外內容的 PR、merge queue 的每一筆、push 到 `main`、每個 tag），照部署方式啟動 `runtime`：用 repo 出貨的 `setup.toml` 跑 `setup.sh`，再以這次專屬的 compose project 執行 `run.sh -t runtime -d`（#136）。它要求容器維持 `running` 且 `RestartCount` 為 0、`SERVE_PORT` 回所選 app 的 `index.html`、`[environment]` 的每個值原樣出現在容器內、送 `SIGTERM` 後會結束，最後一律收掉。build 階段的 smoke 從不啟動 compose service，所以像 `SERVE_PORT=` 空值這種 `setup.toml` 寫錯，以前 CI 照樣綠、部署出去的容器卻一直重啟。Release 與 image 也以這個 job 為前提。本機執行：`bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` 上已經有服務在回應時會拒絕啟動）。`--print-expected-env` 旗標印出的是 repo 出貨的 `setup.toml` 的值，CI 比對的則是暫時覆寫後的值。`script/ci/serve_parentage.sh` 檢查 `serve` 是 init 的直接子行程（掉了 `exec` 會多一層 shell，HTTP 卻照樣回 200）。
 
 在有 GPU 的主機上也可以在本機跑同一套驗收：
 

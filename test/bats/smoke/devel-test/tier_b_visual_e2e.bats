@@ -583,6 +583,7 @@ _write_attestation() {
   local mean_luma="151.99"
   local max_luma="255"
   local bright="0.99988"
+  local patch="0.05"
   local width="1920"
   local height="1080"
   local kv key value
@@ -596,6 +597,7 @@ _write_attestation() {
       meanLuma) mean_luma="${value}" ;;
       maxLuma) max_luma="${value}" ;;
       brightFraction) bright="${value}" ;;
+      patchFraction) patch="${value}" ;;
       width) width="${value}" ;;
       height) height="${value}" ;;
     esac
@@ -610,7 +612,8 @@ _write_attestation() {
     "  \"height\": ${height}," \
     "  \"meanLuma\": ${mean_luma}," \
     "  \"maxLuma\": ${max_luma}," \
-    "  \"brightFraction\": ${bright}" \
+    "  \"brightFraction\": ${bright}," \
+    "  \"patchFraction\": ${patch}" \
     '}' \
     > "${ATT_SRC}"
 }

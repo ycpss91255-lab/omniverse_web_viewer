@@ -185,6 +185,9 @@ def main():
     min_bright_fraction = env_float(
         "OWV_MIN_BRIGHT_FRACTION", defaults["minBrightFraction"]
     )
+    min_patch_fraction = env_float(
+        "OWV_MIN_PATCH_FRACTION", defaults["minPatchFraction"]
+    )
 
     # maxLuma is asserted by the spec and was written into the attestation
     # from the beginning; not checking it meant a forged attestation did not
@@ -207,6 +210,15 @@ def main():
             "attested frame is black: brightFraction {} < {}".format(
                 bright_fraction, min_bright_fraction
             )
+        )
+
+    # owv#143: luma alone accepts any lit picture (isaac default grey grid);
+    # the known-colour patch is positive evidence of the producer's scene.
+    patch_fraction = require_number(doc, "patchFraction")
+    if patch_fraction < min_patch_fraction:
+        fail(
+            "attested frame has no known-color patch: "
+            "patchFraction {} < {}".format(patch_fraction, min_patch_fraction)
         )
 
     sys.stdout.write(

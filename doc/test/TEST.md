@@ -311,7 +311,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `sampler is nvidia-smi -l 1 in the background, stop takes a final sample and kills it` | The sampler is exactly `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 1` in the background (not a shell polling loop), already running when `tbv_start_sampler` returns. `tbv_stop_sampler` takes one more one-shot sample after the loop and the process is gone afterwards (a leaked `-l 1` child would hang the CI step). `--query-compute-apps` is never used |
 | `sampler writes after the final sample do not overwrite it (O_APPEND)` | The fake sampler writes once more in its TERM handler, after `tbv_stop_sampler` appended the final one-shot sample. The file must read `5555`, `2222`, `7777` in that order: a sampler opened with `>` (own offset) would overwrite the final line and leave `5555`, `7777` (#176) |
 
-## test/bats/smoke/devel-test/tier_b_producer.bats (12)
+## test/bats/smoke/devel-test/tier_b_producer.bats (13)
 
 The contract of `test/e2e/producer/tier_b_producer.py`, the scene Tier B looks at (#103). It used to be isaac's, baked into `isaac-stream-source` and tested there; moving it here moves the obligation, because the only other thing that runs it is Tier B -- nightly, on a GPU, where a wrong Kit setting is a 15-minute boot timeout. Checks what can be checked without Isaac Sim, in the devel-test image (copied to `/e2e-producer/`). The stage, camera and streaming need Kit and a GPU; Tier B's frame thresholds are their test.
 
@@ -329,8 +329,9 @@ The contract of `test/e2e/producer/tier_b_producer.py`, the scene Tier B looks a
 | `the boot lines the scene prints are the ones the driver reads` | `START_MARKER` and `APP_READY_MARKER` must equal the driver's `KIT_START_MARKER` and `APP_READY_MARKER` (#147); drift would leave a phase silently never seen |
 | `main prints the start line before Isaac Sim, the app line after it` | Runs `main()` against a stand-in `isaacsim` that announces its import and its construction: the start line comes before the import, the app line right after `SimulationApp()` returns, and the app is still closed when the scene then fails |
 | `--help works without Isaac Sim` | Cheapest proof the file parses and its top level imports nothing heavy |
+| `the scene's patch colour is the one the verdict counts (owv#143)` | `PATCH_RGB` (the emissive magenta panel the scene adds) must equal `patchColor` in `visual_thresholds.json`, the colour the spec's final assertion and the verifier count (the warm-up and the spec's picture poll deliberately stay luma-only: they judge session health, and reloading cannot fix a wrong scene); a scene painting the patch another colour would fail every real frame on the patch check with nothing hosted saying why |
 
-## test/bats/smoke/devel-test/tier_b_warmup.bats (3)
+## test/bats/smoke/devel-test/tier_b_warmup.bats (4)
 
 The Tier B session warm-up (#126): which session `tier-b-visual.spec.ts` accepts before it asserts a picture. The spec needs a GPU and a real Kit; the decision it makes about each session does not, so it lives in `test/e2e/tier-b-warmup.mjs` as a pure function of what the page reports. The `devel-test` stage copies the module, its test and the spec to `/tierb/` in the repo's own layout (plus `script/ci/visual_thresholds.json`), so the test reads the same thresholds the spec does.
 
@@ -339,6 +340,7 @@ The Tier B session warm-up (#126): which session `tier-b-visual.spec.ts` accepts
 | `unit tests pass (node --test)` | Runs `tier-b-warmup.test.mjs`, which replays run 46061434067: a first session with advancing BLACK frames was accepted, then the spec sampled it for 120 s after it died (`SERVER_DISCONNECTED`, `NVST_R_BUSY`) instead of opening a new one |
 | `the spec takes its warm-up from the module` | The unit tests only prove the module. The spec must import it, call it once, and open sessions nowhere else (one `page.goto(` call site) |
 | `the picture poll uses the same predicate as the warm-up` | Otherwise the warm-up could accept a session the picture assertion then rejects |
+| `the spec reduces with reduceFrame and attests patchFraction (owv#143)` | The spec must sample with the shared `reduceFrame` (injected into the page as source, not an inline copy), assert `isVerifiedPicture` once, and write `patchFraction` into the attestation the verifier re-checks |
 
 ## test/bats/smoke/devel-test/tier_b_producer_loss.bats (6)
 
@@ -396,7 +398,7 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | `a shell-form runtime CMD is refused rather than guessed at` | 只接受單行 exec form，其他 exit 2 |
 | `a SERVE_PORT that is already answering is refused, not passed` | port 已被佔用時 serve 會換 port，不能拿別人的 200 當通過 |
 
-## test/bats/smoke/devel-test/verify_tier_b_attestation.bats (30)
+## test/bats/smoke/devel-test/verify_tier_b_attestation.bats (34)
 
 Refusal-branch coverage for `script/ci/verify_tier_b_attestation.py`, the Python verifier that re-checks attestation numbers and binds them to the commit and run being published. The script exits 0 only when the attestation file contains valid JSON with every required field, correct bindings, and threshold-passing numbers. Missing file, unreadable file, malformed JSON, a missing or non-numeric field, a degenerate frame, a commit or run mismatch -- every one exits 1.
 
@@ -427,11 +429,15 @@ Refusal-branch coverage for `script/ci/verify_tier_b_attestation.py`, the Python
 | `meanLuma below threshold is refused` | Below `OWV_MIN_MEAN_LUMA` default (8) |
 | `maxLuma below threshold is refused` | Below `OWV_MIN_MAX_LUMA` default (32) |
 | `brightFraction below threshold is refused` | Below `OWV_MIN_BRIGHT_FRACTION` default (0.1) |
+| `luma ok but patchFraction below threshold is refused (owv#143)` | 亮度過關但 `patchFraction` 低於 `minPatchFraction`（0.01）：isaac 預設灰格情形，exit 1 |
 | `custom threshold raises the bar` | `OWV_MIN_MEAN_LUMA=100` makes a passing frame fail |
 | `non-numeric threshold env is refused` | `env_float` rejects junk |
 | `valid doc without binding is accepted` | No `GITHUB_SHA` / `GITHUB_RUN_ID` in env |
 | `valid doc with correct binding is accepted` | Both bindings match |
 | `boundary values at threshold are accepted` | Exactly at threshold passes (>=, not >) |
+| `missing patchFraction is refused (owv#143)` | 缺 `patchFraction` 欄位的 attestation 被拒（`no 'patchFraction' field`），偽造的 attestation 不能靠省略欄位跳過色塊檢查 |
+| `patchFraction exactly at the threshold is accepted (owv#143)` | `patchFraction` 剛好等於 `minPatchFraction`（0.01）通過，下界為含邊界 |
+| `OWV_MIN_PATCH_FRACTION override raises the bar (owv#143)` | 同一份 attestation 預設通過，`OWV_MIN_PATCH_FRACTION=0.5` 後被拒，證明 env 覆寫真的接線 |
 
 ## test/bats/smoke/devel-test/ci_scope.bats (17)
 
@@ -734,7 +740,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `an [environment] value that is not a TOML string is refused` | 讀不懂就拒絕，不猜 |
 | `a setup.toml with no env_N entries is refused` | 沒有東西可比，不能當成一致 |
 | `an invalid project name is refused` | 不合法的 compose project 名稱不帶去 `down` |
-| `--print-expected-env reads the shipped setup.toml` | 從出貨的 `setup.toml` 讀出 README 寫的四個鍵 |
+| `--print-expected-env reads the shipped setup.toml` | 從出貨的 `setup.toml` 讀出 README 寫的三個鍵 |
 | `the fixture holds exactly the stream-only and decoy app dirs (owv#188)` | 假容器的 `app/` 只有 `stream-only` 與 decoy `other-app` 兩個目錄，不留 owv#155 已移除的 usd-viewer stub |
 
 <!-- generated: catalogue sections -->
@@ -760,9 +766,9 @@ The kernel's contract -- the ONLY package touching the NVIDIA streaming library 
 
 `resolveTarget.test.js`: target fallback, query override (opt-in), `?media=` override (opt-in), unsubstituted media sentinel -> null, server sentinel pass-through, plus the two built-bundle cases -- the query override is ignored by default and an explicit `false` is the same as omitting it. (The example's `buildStreamConfig` tests moved to `stream-core` in S1/S3.)
 
-## test/e2e/tier-b-warmup.test.mjs (9, node --test)
+## test/e2e/tier-b-warmup.test.mjs (14, node --test)
 
-The Tier B session warm-up decision (#126), run in the `devel-test` image by `tier_b_warmup.bats`. The frame readings are copied from the log of run 46061434067 (attempt 1 failed, attempt 2 passed), and the thresholds are read from `script/ci/visual_thresholds.json`, not restated. Covers: a session with advancing black frames that then dies is rejected and the next session accepted (the #126 regression); a session with a picture is accepted on its first advancing reading, whether it is already decoding or starts from zero frames; a frozen picture is never accepted; a producer that is black on every session fails closed after the last attempt; each session gets exactly its window; `isPicture` passes the observed picture and fails the observed black and empty frames, with inclusive bounds and both luma bounds required; `classifyReading` never treats a session's first reading as advancing, and tells advancing black frames apart from a usable session.
+The Tier B session warm-up decision (#126), run in the `devel-test` image by `tier_b_warmup.bats`. The frame readings are copied from the log of run 46061434067 (attempt 1 failed, attempt 2 passed), and the thresholds are read from `script/ci/visual_thresholds.json`, not restated. Covers: a session with advancing black frames that then dies is rejected and the next session accepted (the #126 regression); a session with a picture is accepted on its first advancing reading, whether it is already decoding or starts from zero frames; a frozen picture is never accepted; a producer that is black on every session fails closed after the last attempt; each session gets exactly its window; `isPicture` passes the observed picture and fails the observed black and empty frames, with inclusive bounds and both luma bounds required; `classifyReading` never treats a session's first reading as advancing, and tells advancing black frames apart from a usable session. Also: a frame whose luma passes every threshold but whose known-colour patch fraction is absent is not a verified picture (`isVerifiedPicture`, owv#143, the isaac default-grey-grid case of isaac#173); `reduceFrame` counts patch-coloured pixels within `patchTolerance` (exact, inside, just outside) at the given stride and reports 0 for the producer's grey checkerboard (owv#143).
 
 ## test/e2e/tier-b-producer-loss.test.mjs (9, node --test)
 

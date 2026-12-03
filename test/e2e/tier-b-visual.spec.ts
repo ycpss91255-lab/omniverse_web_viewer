@@ -45,6 +45,10 @@ import visualThresholds from '../../script/ci/visual_thresholds.json' with { typ
 // 哪一個 session 算可用，由 tier-b-warmup.mjs 決定，並由 tier-b-warmup.test.mjs
 // 以實際 run 的讀數驗證（#126）。
 import { isPicture, warmUpSession } from './tier-b-warmup.mjs';
+// owv#143: the verdict also needs the known-colour patch; the reducer is the
+// shared one, injected into the page as source so browser and unit test run
+// the same code.
+import { isPatchPixel, isVerifiedPicture, reduceFrame } from './tier-b-warmup.mjs';
 // producer 消失階段的判定與逾時預算 (owv#198)。
 import { judgeProducerLoss, pollUntil, producerLossBudgetMs, toObservation } from './tier-b-producer-loss.mjs';
 
@@ -107,6 +111,7 @@ const FRAME_PROGRESS_SAMPLE_MS = 1_000;
 const MIN_MEAN_LUMA = visualThresholds.minMeanLuma;
 const MIN_MAX_LUMA = visualThresholds.minMaxLuma;
 const MIN_BRIGHT_FRACTION = visualThresholds.minBrightFraction;
+const MIN_PATCH_FRACTION = visualThresholds.minPatchFraction;
 const BRIGHT_PIXEL_LUMA = 16;
 // Width the frame is downscaled to before it is read back. See sampleFrame:
 // reading a full 1080p frame back on the main thread is enough to break the
@@ -130,6 +135,7 @@ interface FrameStats {
   meanLuma: number;
   maxLuma: number;
   brightFraction: number;
+  patchFraction: number;
   sampled: number;
 }
 
@@ -228,7 +234,7 @@ function framesRendered(page: Page): Promise<number> {
  */
 function sampleFrame(page: Page): Promise<FrameStats> {
   return page.evaluate(
-    ({ brightPixelLuma, sampleWidth }) => {
+    ({ brightPixelLuma, sampleWidth, thresholds, reduceSource }) => {
       const video = document.getElementById('remote-video') as HTMLVideoElement;
       const empty = {
         width: video.videoWidth,
@@ -236,6 +242,7 @@ function sampleFrame(page: Page): Promise<FrameStats> {
         meanLuma: 0,
         maxLuma: 0,
         brightFraction: 0,
+        patchFraction: 0,
         sampled: 0,
       };
       if (video.videoWidth === 0 || video.videoHeight === 0) {
@@ -253,33 +260,21 @@ function sampleFrame(page: Page): Promise<FrameStats> {
       }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      let sum = 0;
-      let bright = 0;
-      let max = 0;
-      let sampled = 0;
       // Every 7th pixel: prime, so a checkerboard cannot alias onto only its
       // dark squares, and still thousands of samples at this size.
-      for (let i = 0; i < data.length; i += 4 * 7) {
-        const luma = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-        sum += luma;
-        sampled += 1;
-        if (luma > brightPixelLuma) {
-          bright += 1;
-        }
-        if (luma > max) {
-          max = luma;
-        }
-      }
+      const reduce = new Function(`${reduceSource}\nreturn reduceFrame;`)() as typeof reduceFrame;
       return {
+        ...reduce(data, thresholds, brightPixelLuma, 7),
         width: video.videoWidth,
         height: video.videoHeight,
-        meanLuma: sampled === 0 ? 0 : sum / sampled,
-        maxLuma: max,
-        brightFraction: sampled === 0 ? 0 : bright / sampled,
-        sampled,
       };
     },
-    { brightPixelLuma: BRIGHT_PIXEL_LUMA, sampleWidth: SAMPLE_WIDTH },
+    {
+      brightPixelLuma: BRIGHT_PIXEL_LUMA,
+      sampleWidth: SAMPLE_WIDTH,
+      thresholds: visualThresholds,
+      reduceSource: `${isPatchPixel.toString()}\n${reduceFrame.toString()}`,
+    },
   );
 }
 
@@ -410,6 +405,7 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
       meanLuma: 0,
       maxLuma: 0,
       brightFraction: 0,
+      patchFraction: 0,
       sampled: 0,
     };
     // Poll rather than sample once: a decoded frame can legitimately land
@@ -456,6 +452,15 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
       stats.brightFraction,
       'fraction of sampled pixels above the black floor',
     ).toBeGreaterThanOrEqual(MIN_BRIGHT_FRACTION);
+    // owv#143: a lit picture is not enough, it must be THIS scene (patch).
+    expect(
+      stats.patchFraction,
+      'fraction of sampled pixels in the known-colour patch',
+    ).toBeGreaterThanOrEqual(MIN_PATCH_FRACTION);
+    expect(
+      isVerifiedPicture(stats, visualThresholds),
+      'lit picture with the known-colour patch',
+    ).toBe(true);
 
     // --- 5. the readout cleared because a REAL picture rendered (#53) ------
     const status = page.locator('#stream-status');
@@ -494,6 +499,7 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
       meanLuma: stats.meanLuma,
       maxLuma: stats.maxLuma,
       brightFraction: stats.brightFraction,
+      patchFraction: stats.patchFraction,
     };
     if (!ARTIFACT_DIR) {
       throw new Error(

@@ -48,3 +48,16 @@ setup() {
   run grep -cF "return isPicture(stats, visualThresholds);" "${E2E}/tier-b-visual.spec.ts"
   assert_output "1"
 }
+
+# why: owv#143 -- the spec must reach the same verdict as the module: the
+# sampled frame is reduced by the shared reduceFrame (not an inline copy), the
+# final assertion needs the known-colour patch, and the attestation carries
+# the patch fraction the verifier re-checks
+@test "tier_b_warmup: the spec reduces with reduceFrame and attests patchFraction (owv#143)" {
+  run grep -cF "reduceFrame" "${E2E}/tier-b-visual.spec.ts"
+  assert_success
+  run grep -cF "isVerifiedPicture(stats, visualThresholds)" "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run grep -cF "patchFraction: stats.patchFraction," "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+}
