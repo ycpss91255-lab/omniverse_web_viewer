@@ -50,11 +50,19 @@ tbg_snapshot() {
     echo "warning: GPU diag '${label}' not recorded (nvidia-smi printed no output)" >&2
     return 0
   fi
+  rc=0
   procs="$(timeout -k "${TBG_KILL_GRACE_S}" "${TBG_TIMEOUT_S}" nvidia-smi --query-compute-apps=pid,process_name,used_memory \
-    --format=csv,noheader,nounits 2>/dev/null)" || procs=""
-  # An empty compute-apps answer (exit 0) means no process is on the GPU; say
-  # so, so an empty list is not mistaken for "not recorded".
-  [ -n "${procs}" ] || procs="no compute processes"
+    --format=csv,noheader,nounits 2>/dev/null)" || rc=$?
+  if [ "${rc}" -eq 124 ]; then
+    procs="process list not recorded (nvidia-smi timed out after ${TBG_TIMEOUT_S}s)"
+  elif [ "${rc}" -ne 0 ]; then
+    # A failed query is not "no processes": say it was not recorded.
+    procs="process list not recorded (nvidia-smi failed, exit ${rc})"
+  elif [ -z "${procs//[[:space:]]/}" ]; then
+    # An empty answer with exit 0 means no process is on the GPU; say so, so
+    # an empty list is not mistaken for "not recorded".
+    procs="no compute processes"
+  fi
   # A multi-GPU host prints one row per GPU: record each, tagged gpuN.
   idx=0
   rows=""

@@ -211,3 +211,61 @@ FAKE
   [[ "${stderr}" == *"no output"* ]]
   [ ! -s "${summary}" ]
 }
+
+# why: acceptance criterion 3 names two cases: nvidia-smi exits non-zero (the
+# test above) and nvidia-smi MISSING. A runner without the NVIDIA tools makes
+# `timeout` fail to exec it (exit 127). PATH is a curated directory holding
+# only a symlink to `timeout`, so nvidia-smi is certainly absent while the
+# bound itself still works (an empty PATH would pass for the wrong reason).
+# The snapshot still returns 0, warns with the label and `exit 127`, and
+# writes no summary section.
+@test "tier_b_gpu_diag: a missing nvidia-smi warns with label and exit 127, returns 0, writes no section" {
+  mkdir -p "${TMP}/only"
+  ln -s "$(command -v timeout)" "${TMP}/only/timeout"
+  local summary="${TMP}/step-summary.md"
+  : >"${summary}"
+  export GITHUB_STEP_SUMMARY="${summary}"
+  # PATH is narrowed inside the called function only: bats' own `run` needs
+  # the normal PATH (mktemp, cat).
+  _snapshot_without_nvidia_smi() {
+    local PATH="${TMP}/only"
+    tbg_snapshot "$@"
+  }
+  run --separate-stderr _snapshot_without_nvidia_smi "before producer start"
+  assert_success
+  [[ "${stderr}" == *"warning: GPU diag 'before producer start' not recorded"* ]]
+  [[ "${stderr}" == *"exit 127"* ]]
+  [ ! -s "${summary}" ]
+}
+
+# why: the process list is the data used to judge a stale encoder session. An
+# EMPTY compute-apps answer with exit 0 means "no process" (test above), but a
+# compute-apps query that FAILS must not be recorded as "no compute
+# processes": that would be false evidence. The fake answers the encoder query
+# and exits 4 for compute-apps: the encoder line is still recorded, the
+# process list is reported as not recorded with the exit status, in the log
+# and in the step summary, and the false claim is absent from both.
+@test "tier_b_gpu_diag: a failing process query is recorded as not recorded, never as 'no compute processes'" {
+  cat >"${TMP}/bin/nvidia-smi" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  "--query-gpu=encoder.stats.sessionCount,encoder.stats.averageFps,encoder.stats.averageLatency --format=csv,noheader,nounits")
+    echo "2, 30, 9500" ;;
+  *) exit 4 ;;
+esac
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+  local summary="${TMP}/step-summary.md"
+  : >"${summary}"
+  export GITHUB_STEP_SUMMARY="${summary}"
+  run tbg_snapshot "at failure"
+  assert_success
+  assert_output --partial "sessions=2 avgFps=30 avgLatency=9500"
+  assert_output --partial "process list not recorded (nvidia-smi failed, exit 4)"
+  refute_output --partial "no compute processes"
+
+  run cat "${summary}"
+  assert_output --partial "### Tier B GPU encoder (at failure)"
+  assert_output --partial "process list not recorded (nvidia-smi failed, exit 4)"
+  refute_output --partial "no compute processes"
+}
