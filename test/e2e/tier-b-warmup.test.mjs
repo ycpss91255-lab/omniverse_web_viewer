@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { classifyReading, isPicture, warmUpSession } from './tier-b-warmup.mjs';
+import * as warmup from './tier-b-warmup.mjs';
 
 const THRESHOLDS = JSON.parse(
   readFileSync(new URL('../../script/ci/visual_thresholds.json', import.meta.url), 'utf8'),
@@ -189,4 +190,90 @@ test('classifyReading: a session\'s first reading is never advancing', () => {
 test('classifyReading: advancing black frames are told apart from a usable session', () => {
   const black = { frames: 500, stats: OBSERVED_ADVANCING_BLACK };
   assert.equal(classifyReading(440, black, THRESHOLDS), 'advancing-black');
+});
+
+test('owv#143: luma passes but the known-colour patch is absent => not a verified picture', () => {
+  // The isaac default-grey-grid case (isaac#173): a lit, bright frame of the
+  // wrong scene. OBSERVED_PICTURE passes every luma threshold (mean 151.9 >= 8,
+  // max 189.2 >= 32, bright 0.9998 >= 0.1) and has no patch-coloured pixel.
+  const frame = { ...OBSERVED_PICTURE, patchFraction: 0 };
+
+  assert.equal(isPicture(frame, THRESHOLDS), true, 'luma alone accepts this frame');
+  assert.equal(warmup.isVerifiedPicture(frame, THRESHOLDS), false);
+});
+
+test('owv#143: reduceFrame counts patch-coloured pixels within tolerance, at the given stride', () => {
+  // 100 RGBA pixels, worked by hand (patchColor 255,0,255; tolerance 64 per
+  // channel, both read from visual_thresholds.json):
+  //   idx 0,2,4,6,8   exactly (255,0,255)        in
+  //   idx 10,12,14    (230,20,225): diffs 25,20,30   in, inside tolerance
+  //   idx 16,18       (190,0,255): R diff 65     out, just past tolerance
+  //   idx 1,3         exactly (255,0,255)        in, but odd indices
+  //   all others      grey 128
+  const rgba = new Uint8ClampedArray(100 * 4);
+  const put = (i, r, g, b) => rgba.set([r, g, b, 255], i * 4);
+  for (let i = 0; i < 100; i += 1) {
+    put(i, 128, 128, 128);
+  }
+  for (const i of [0, 2, 4, 6, 8, 1, 3]) {
+    put(i, 255, 0, 255);
+  }
+  for (const i of [10, 12, 14]) {
+    put(i, 230, 20, 225);
+  }
+  for (const i of [16, 18]) {
+    put(i, 190, 0, 255);
+  }
+
+  // Stride 1 looks at all 100 pixels: 5 + 2 exact + 3 tolerated = 10.
+  const every = warmup.reduceFrame(rgba, THRESHOLDS, 40, 1);
+  assert.equal(every.sampled, 100);
+  assert.equal(every.patchFraction, 0.1);
+
+  // Stride 2 looks at the 50 even pixels: 5 exact + 3 tolerated = 8.
+  const evens = warmup.reduceFrame(rgba, THRESHOLDS, 40, 2);
+  assert.equal(evens.sampled, 50);
+  assert.equal(evens.patchFraction, 0.16);
+
+  // The producer's checkerboard tiles are grey (62 and 15): no patch pixel.
+  const board = new Uint8ClampedArray(100 * 4);
+  for (let i = 0; i < 100; i += 1) {
+    const v = i % 2 === 0 ? 62 : 15;
+    board.set([v, v, v, 255], i * 4);
+  }
+  assert.equal(warmup.reduceFrame(board, THRESHOLDS, 40, 1).patchFraction, 0);
+});
+
+test('owv#143: the patch threshold is inclusive, through hasPatch and isVerifiedPicture', () => {
+  // The threshold is read from visual_thresholds.json; the boundary values
+  // below are written out as literals against the 0.01 asserted here, so the
+  // test does not compute its own answer.
+  assert.equal(THRESHOLDS.minPatchFraction, 0.01);
+  const lit = { ...OBSERVED_PICTURE };
+
+  const atBound = { ...lit, patchFraction: 0.01 };
+  assert.equal(warmup.hasPatch(atBound, THRESHOLDS), true);
+  assert.equal(warmup.isVerifiedPicture(atBound, THRESHOLDS), true);
+
+  const justBelow = { ...lit, patchFraction: 0.0099 };
+  assert.equal(warmup.hasPatch(justBelow, THRESHOLDS), false);
+  assert.equal(warmup.isVerifiedPicture(justBelow, THRESHOLDS), false);
+
+  const above = { ...lit, patchFraction: 0.05 };
+  assert.equal(warmup.hasPatch(above, THRESHOLDS), true);
+  assert.equal(warmup.isVerifiedPicture(above, THRESHOLDS), true);
+});
+
+test('owv#143: a patch alone does not make a verified picture, luma is still required', () => {
+  const darkWithPatch = { ...OBSERVED_GONE, patchFraction: 0.5 };
+  assert.equal(warmup.hasPatch(darkWithPatch, THRESHOLDS), true);
+  assert.equal(warmup.isVerifiedPicture(darkWithPatch, THRESHOLDS), false);
+});
+
+test('owv#143: the warm-up stays luma-only, a patchless picture is a usable session', () => {
+  // Session health is not scene identity: reloading cannot fix a wrong scene,
+  // so the verdict on the scene is made by isVerifiedPicture at the final
+  // assertion (see the test above), not by the warm-up.
+  const reading = { frames: 500, stats: { ...OBSERVED_PICTURE, patchFraction: 0 } };
+  assert.equal(classifyReading(440, reading, THRESHOLDS), 'usable');
 });

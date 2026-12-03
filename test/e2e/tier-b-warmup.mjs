@@ -18,6 +18,7 @@
  * @property {number} meanLuma
  * @property {number} maxLuma
  * @property {number} brightFraction
+ * @property {number} patchFraction
  * @property {number} sampled
  */
 
@@ -26,6 +27,9 @@
  * @property {number} minMeanLuma
  * @property {number} minMaxLuma
  * @property {number} minBrightFraction
+ * @property {[number, number, number]} patchColor
+ * @property {number} patchTolerance
+ * @property {number} minPatchFraction
  */
 
 /**
@@ -40,12 +44,100 @@
  * The same predicate the spec's picture poll uses, so the warm-up and the
  * assertion cannot disagree about what a picture is.
  *
+ * Deliberately luma-only (owv#143): this judges whether a SESSION is healthy,
+ * and reloading cannot turn a wrong scene into the right one. The known-colour
+ * patch is required by `isVerifiedPicture`, which the spec's final assertion
+ * and the verifier apply; a session showing a picture without the patch passes
+ * the poll and then fails the final assertion, instead of being reloaded.
+ *
  * @param {FrameStats} stats
  * @param {Thresholds} thresholds
  * @return {boolean}
  */
 export function isPicture(stats, thresholds) {
   return stats.meanLuma >= thresholds.minMeanLuma && stats.maxLuma >= thresholds.minMaxLuma;
+}
+
+/**
+ * Whether one pixel is the known-colour patch: every channel within
+ * `patchTolerance` (Chebyshev distance) of `patchColor`, so stream-compression
+ * colour shift does not hide the patch (owv#143).
+ *
+ * @param {number} r
+ * @param {number} g
+ * @param {number} b
+ * @param {Thresholds} thresholds
+ * @return {boolean}
+ */
+export function isPatchPixel(r, g, b, thresholds) {
+  const [pr, pg, pb] = thresholds.patchColor;
+  const tol = thresholds.patchTolerance;
+  return Math.abs(r - pr) <= tol && Math.abs(g - pg) <= tol && Math.abs(b - pb) <= tol;
+}
+
+/**
+ * Reduce an RGBA buffer to FrameStats, looking at every `stride`-th pixel.
+ * Shared by the spec (injected into the page) and the unit tests, so the
+ * browser and the test run the same code (owv#143).
+ *
+ * @param {ArrayLike<number>} rgba
+ * @param {Thresholds} thresholds
+ * @param {number} brightPixelLuma  luma above which a pixel counts as bright
+ * @param {number} stride  pixel step between samples
+ * @return {FrameStats}  width/height are 0; the caller knows the source size
+ */
+export function reduceFrame(rgba, thresholds, brightPixelLuma, stride) {
+  let sum = 0;
+  let bright = 0;
+  let max = 0;
+  let patch = 0;
+  let sampled = 0;
+  for (let i = 0; i < rgba.length; i += 4 * stride) {
+    const r = rgba[i];
+    const g = rgba[i + 1];
+    const b = rgba[i + 2];
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    sum += luma;
+    sampled += 1;
+    if (luma > brightPixelLuma) {
+      bright += 1;
+    }
+    if (luma > max) {
+      max = luma;
+    }
+    if (isPatchPixel(r, g, b, thresholds)) {
+      patch += 1;
+    }
+  }
+  return {
+    width: 0,
+    height: 0,
+    meanLuma: sampled === 0 ? 0 : sum / sampled,
+    maxLuma: max,
+    brightFraction: sampled === 0 ? 0 : bright / sampled,
+    patchFraction: sampled === 0 ? 0 : patch / sampled,
+    sampled,
+  };
+}
+
+/**
+ * Whether the patch covers at least the minimum fraction of the sampled frame.
+ * @param {FrameStats} stats
+ * @param {Thresholds} thresholds
+ * @return {boolean}
+ */
+export function hasPatch(stats, thresholds) {
+  return stats.patchFraction >= thresholds.minPatchFraction;
+}
+
+/**
+ * Whether the sampled frame meets both the picture and patch thresholds.
+ * @param {FrameStats} stats
+ * @param {Thresholds} thresholds
+ * @return {boolean}
+ */
+export function isVerifiedPicture(stats, thresholds) {
+  return isPicture(stats, thresholds) && hasPatch(stats, thresholds);
 }
 
 /**
