@@ -222,7 +222,7 @@ Guards `script/ci/derive_image_tag.sh`, which decides the GHCR image tag for the
 | `a truncated version tag is refused` | `v0.3` is not MAJOR.MINOR.PATCH |
 | `a dispatch input that is not a version is refused` | Same validation on the escape-hatch path |
 
-## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (64)
+## test/bats/smoke/devel-test/tier_b_visual_e2e.bats (65)
 
 Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. Its header says `Exit 0 = a real browser saw a real, non-black frame`, and the workflow's picture gate believes exactly that -- so exiting 0 without having asserted a picture is the one failure this script may never have. It could: `cleanup()` took `local rc=$?` and ended `exit "${rc}"` while trapped on `EXIT INT TERM`, and on a signal path `$?` is the last COMPLETED command (the boot-wait `sleep 5`, i.e. 0). No GPU, Kit or docker daemon is involved -- a stub `docker` on `PATH` answers just enough for the driver to reach its boot-wait loop and stay there, which is the state under test. The script is copied into the image at `/ci/`.
 
@@ -281,6 +281,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `tier_b: the driver fails closed on a malformed toleranceMs in the producer-loss result` | owv#237: a `toleranceMs` that is present but not a non-negative integer (`"7000"` as a string, `-5`; compact and spaced spelling) matches no number pattern; the driver must fail with `malformed toleranceMs` instead of reading it as 0 and passing a 41800 ms result |
 | `tier_b: the driver reads the tolerance from the limits file it is pointed at` | owv#237: with `TIER_B_LOSS_LIMITS` pointing at a file of poll 500 x 4 samples + 1000 ms grace (3000 ms), a result claiming 3000 ms passes at 123000 ms and fails at 123001 ms (a driver hard-wiring 7000 ms would reject the claim as a mismatch); a pointed-at file that does not exist fails with a `... is missing` message naming it, not an arithmetic error |
 | `tier_b: a passing producer-loss result is reported in the log and the step summary` | owv#198: with the stub viewer writing a valid `reconnecting -> terminal` result (41800 ms), the driver logs `[tier-b] producer-loss: reconnecting -> terminal after 41800 ms (limit 120000)` and appends a `### Tier B producer-loss` section with the same line to `$GITHUB_STEP_SUMMARY`; the strings are hand-written, so a driver that only checks the file but never reports it fails |
+| `tier_b: the producer-loss report states its time origin (since producer-stopped)` | owv#260: the report line names where the figure is measured from. Run with the stubbed 41800 ms result, plain and with a 7000 ms detection tolerance, the driver log and the `$GITHUB_STEP_SUMMARY` file each carry `since producer-stopped` exactly once, on the line that also holds `after 41800 ms (limit 120000)` (and `detection tolerance 7000 ms` in the tolerance shape); the strings are hand-written literals |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 
