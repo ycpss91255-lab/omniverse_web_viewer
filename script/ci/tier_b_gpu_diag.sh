@@ -45,6 +45,9 @@ tbg_snapshot() {
   sessions="${sessions//[[:space:]]/}"
   fps="${fps//[[:space:]]/}"
   latency="${latency//[[:space:]]/}"
+  # An empty compute-apps answer (exit 0) means no process is on the GPU; say
+  # so, so an empty list is not mistaken for "not recorded".
+  [ -n "${procs}" ] || procs="no compute processes"
   printf '[tier-b] GPU encoder (%s): sessions=%s avgFps=%s avgLatency=%s\n' \
     "${label}" "${sessions}" "${fps}" "${latency}"
   printf '%s\n' "${procs}"

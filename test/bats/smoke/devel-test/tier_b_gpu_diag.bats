@@ -82,3 +82,33 @@ FAKE
   assert_output --partial "timed out"
   [ "$(wc -l <"${TMP}/smi.calls")" -eq 1 ]
 }
+
+# why: nvidia-smi prints NOTHING (exit 0) from the compute-apps query when no
+# process is on the GPU. That is itself evidence (an idle GPU at failure says
+# the encoder session is not held by a process), and an empty list must not be
+# readable as "not recorded". The snapshot says so explicitly, in the log and
+# in the step summary.
+@test "tier_b_gpu_diag: an empty GPU process list is recorded as 'no compute processes'" {
+  cat >"${TMP}/bin/nvidia-smi" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  "--query-gpu=encoder.stats.sessionCount,encoder.stats.averageFps,encoder.stats.averageLatency --format=csv,noheader,nounits")
+    echo "0, 0, 0" ;;
+  "--query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits")
+    : ;;
+  *) exit 1 ;;
+esac
+FAKE
+  chmod +x "${TMP}/bin/nvidia-smi"
+  export GITHUB_STEP_SUMMARY="${TMP}/summary.md"
+  : >"${GITHUB_STEP_SUMMARY}"
+  run tbg_snapshot "at failure"
+  assert_success
+  assert_output --partial "[tier-b] GPU encoder (at failure): sessions=0 avgFps=0 avgLatency=0"
+  assert_output --partial "no compute processes"
+  refute_output --partial "not recorded"
+
+  run cat "${GITHUB_STEP_SUMMARY}"
+  assert_output --partial "### Tier B GPU encoder (at failure)"
+  assert_output --partial "no compute processes"
+}
