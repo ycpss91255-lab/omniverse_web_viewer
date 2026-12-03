@@ -46,7 +46,9 @@ import visualThresholds from '../../script/ci/visual_thresholds.json' with { typ
 import producerLossLimits from '../../script/ci/producer-loss-limits.json' with { type: 'json' };
 // 哪一個 session 算可用，由 tier-b-warmup.mjs 決定，並由 tier-b-warmup.test.mjs
 // 以實際 run 的讀數驗證（#126）。
-import { isPicture, warmUpSession } from './tier-b-warmup.mjs';
+// owv#242: buildAttestation is a pure function so a hosted test can feed its
+// output to the verifier.
+import { buildAttestation, isPicture, warmUpSession } from './tier-b-warmup.mjs';
 // owv#143: the verdict also needs the known-colour patch; the reducer is the
 // shared one, injected into the page as source so browser and unit test run
 // the same code.
@@ -497,16 +499,7 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
     // cannot tell "no picture" from "could not record the picture", and the
     // whole point is that those two must never look alike -- so a failure to
     // write is a failure of the acceptance.
-    const attestation = {
-      commit: process.env.GITHUB_SHA ?? '',
-      run_id: process.env.GITHUB_RUN_ID ?? '',
-      width: stats.width,
-      height: stats.height,
-      meanLuma: stats.meanLuma,
-      maxLuma: stats.maxLuma,
-      brightFraction: stats.brightFraction,
-      patchFraction: stats.patchFraction,
-    };
+    const attestation = buildAttestation(stats, process.env);
     if (!ARTIFACT_DIR) {
       throw new Error(
         'OWV_ARTIFACT_DIR is unset: the acceptance cannot record the frame it saw, ' +
