@@ -3330,3 +3330,15 @@ PY
   assert_output --partial "NoneType"
   refute_output --partial "Traceback"
 }
+
+# why: owv#232 -- 實際判斷是超集合檢查（出貨的 runs-on 是
+# [self-hosted, gpu, vram-gb-2] 且通過），訊息不能寫成「恰好 [self-hosted, gpu]」。
+# 這條走 labels 缺 gpu 的路徑。
+@test "gates: a label set that lost the GPU says at least self-hosted and gpu" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: [self-hosted, ubuntu-latest]|"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[tier-b-runs-on-the-gpu-runner]"
+  assert_output --partial "at least self-hosted and gpu"
+  refute_output --partial "must run on [self-hosted, gpu]"
+}
