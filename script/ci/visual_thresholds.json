@@ -1,5 +1,8 @@
 {
   "minMeanLuma": 8,
   "minMaxLuma": 32,
-  "minBrightFraction": 0.1
+  "minBrightFraction": 0.1,
+  "patchColor": [255,0,255],
+  "patchTolerance": 64,
+  "minPatchFraction": 0.01
 }

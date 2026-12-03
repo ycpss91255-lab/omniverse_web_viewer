@@ -583,6 +583,7 @@ _write_attestation() {
   local mean_luma="151.99"
   local max_luma="255"
   local bright="0.99988"
+  local patch="0.05"
   local width="1920"
   local height="1080"
   local kv key value
@@ -596,6 +597,7 @@ _write_attestation() {
       meanLuma) mean_luma="${value}" ;;
       maxLuma) max_luma="${value}" ;;
       brightFraction) bright="${value}" ;;
+      patchFraction) patch="${value}" ;;
       width) width="${value}" ;;
       height) height="${value}" ;;
     esac
@@ -610,7 +612,8 @@ _write_attestation() {
     "  \"height\": ${height}," \
     "  \"meanLuma\": ${mean_luma}," \
     "  \"maxLuma\": ${max_luma}," \
-    "  \"brightFraction\": ${bright}" \
+    "  \"brightFraction\": ${bright}," \
+    "  \"patchFraction\": ${patch}" \
     '}' \
     > "${ATT_SRC}"
 }
@@ -739,6 +742,126 @@ _write_attestation() {
     grep -q 'producer-loss' "${DRIVER_LOG}"
     ! grep -q 'PASS' "${DRIVER_LOG}"
   done
+}
+
+# why: the app arms its 120000 ms terminal timer at the loss verdict, which
+# needs 5 frozen samples x 1000 ms, while the spec measures from the stop. A
+# result that carries the shared detection tolerance (5 x 1000 + 2000 = 7000 ms,
+# script/ci/producer-loss-limits.json) must pass the driver at exactly
+# 120000 + 7000 = 127000 ms and fail at 127001 ms. The expected bounds are the
+# worked literals, in two spellings (compact / spaced) (owv#237).
+@test "tier_b: the driver allows the detection tolerance past 120000 ms and no further" {
+  local row want
+  local -a rows=(
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":127000,"toleranceMs":7000,"ok":true}'
+    '{ "ok": true, "toleranceMs": 7000, "elapsedMs": 127000, "sequence": ["reconnecting", "terminal"] }'
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":127001,"toleranceMs":7000,"ok":true}'
+  )
+  local -a wants=(pass pass fail)
+  local i
+  for i in "${!rows[@]}"; do
+    row="${rows[${i}]}"
+    want="${wants[${i}]}"
+    _write_passing_docker_stub
+    _write_attestation
+    printf '%s\n' "${row}" >"${TMP}/loss-tol.json"
+
+    run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-tol.json"
+    if [ "${want}" = pass ]; then
+      [ "${status}" -eq 0 ]
+      grep -q 'PASS' "${DRIVER_LOG}"
+    else
+      [ "${status}" -ne 0 ]
+      ! grep -q 'PASS' "${DRIVER_LOG}"
+    fi
+  done
+}
+
+# why: the result is written by the spec, so the driver must not trust a
+# tolerance the shared limits file (script/ci/producer-loss-limits.json, 7000 ms
+# = 5 x 1000 + 2000) does not back; otherwise the spec could launder any
+# lateness. 130000 ms with a claimed 99999 ms tolerance would pass a driver that
+# only subtracts the claim, and must fail with a mismatch (owv#237).
+@test "tier_b: the driver rejects a producer-loss tolerance the limits file does not back" {
+  _write_passing_docker_stub
+  _write_attestation
+  printf '%s\n' \
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":130000,"toleranceMs":99999,"ok":true}' \
+    >"${TMP}/loss-forged.json"
+
+  run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-forged.json"
+  [ "${status}" -ne 0 ]
+  ! grep -q 'PASS' "${DRIVER_LOG}"
+  grep -q 'tolerance mismatch' "${DRIVER_LOG}"
+}
+
+# why: a toleranceMs that is present but not a non-negative integer (a string,
+# a negative number) matches no number pattern; reading that as "absent" (0)
+# would pass a result the spec wrote in an unknown shape. elapsedMs is a plain
+# 41800 ms, inside the 120000 ms limit, so only a driver that fails closed on
+# the malformed field rejects these rows (owv#237).
+@test "tier_b: the driver fails closed on a malformed toleranceMs in the producer-loss result" {
+  local row
+  local -a rows=(
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":41800,"toleranceMs":"7000","ok":true}'
+    '{ "ok": true, "toleranceMs": -5, "elapsedMs": 41800, "sequence": ["reconnecting", "terminal"] }'
+  )
+  for row in "${rows[@]}"; do
+    _write_passing_docker_stub
+    _write_attestation
+    printf '%s\n' "${row}" >"${TMP}/loss-malformed.json"
+
+    run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-malformed.json"
+    [ "${status}" -ne 0 ]
+    ! grep -q 'PASS' "${DRIVER_LOG}"
+  done
+}
+
+# why: the driver must take the tolerance from the limits file it is pointed at
+# (TIER_B_LOSS_LIMITS, for tests only), not from a constant of its own. A file
+# with poll 500 ms x 4 samples + 1000 ms grace backs 3000 ms, so a result
+# claiming 3000 ms passes at 120000 + 3000 = 123000 ms and fails at 123001 ms
+# (a driver hard-wiring 7000 ms would reject the claim as a mismatch). A
+# pointed-at file that does not exist must fail with a message naming it as
+# missing, not with an arithmetic error (owv#237).
+@test "tier_b: the driver reads the tolerance from the limits file it is pointed at" {
+  local row want
+  local -a rows=(
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":123000,"toleranceMs":3000,"ok":true}'
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":123001,"toleranceMs":3000,"ok":true}'
+  )
+  local -a wants=(pass fail)
+  local i
+  printf '%s\n' '{ "frameStallPollMs": 500, "frameStallSamples": 4, "stopGraceMs": 1000 }' \
+    >"${TMP}/limits-other.json"
+  for i in "${!rows[@]}"; do
+    row="${rows[${i}]}"
+    want="${wants[${i}]}"
+    _write_passing_docker_stub
+    _write_attestation
+    printf '%s\n' "${row}" >"${TMP}/loss-other.json"
+
+    run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-other.json" \
+      "TIER_B_LOSS_LIMITS=${TMP}/limits-other.json"
+    if [ "${want}" = pass ]; then
+      [ "${status}" -eq 0 ]
+      grep -q 'PASS' "${DRIVER_LOG}"
+    else
+      [ "${status}" -ne 0 ]
+      ! grep -q 'PASS' "${DRIVER_LOG}"
+    fi
+  done
+
+  _write_passing_docker_stub
+  _write_attestation
+  printf '%s\n' \
+    '{"sequence":["reconnecting","terminal"],"elapsedMs":41800,"toleranceMs":7000,"ok":true}' \
+    >"${TMP}/loss-nolimits.json"
+  run _run_driver_to_completion "OWV_STUB_LOSS_MODE=${TMP}/loss-nolimits.json" \
+    "TIER_B_LOSS_LIMITS=${TMP}/does-not-exist.json"
+  [ "${status}" -ne 0 ]
+  ! grep -q 'PASS' "${DRIVER_LOG}"
+  grep -q 'does-not-exist.json is missing' "${DRIVER_LOG}"
 }
 
 # why: the producer-loss result (status sequence and elapsed time to the
@@ -1787,4 +1910,109 @@ FAKE
   assert_output "1"
   run grep -cF -- "| 14220 | 1200 | 15420 | NVIDIA GeForce RTX 5090 | 32607 |" "${summary}"
   assert_output "1"
+}
+
+# _install_gpu_diag_fakes -- owv#254 driver seam. Puts a `docker` wrapper in
+# front of the stub docker and a fake `nvidia-smi` on STUB_BIN. Both append one
+# line to the same append-only ${TMP}/gpu-events.log as they are EXECUTED
+# (`DOCKER <subcommand>` / `SMI <argv>`), so ordering is read from what ran, not
+# from the driver's source text. The fake answers only the two exact queries
+# the diagnostics are specified to send (worked literals 2,30,9500 and
+# 1234,python,5120) and exits 1 for anything else, including the VRAM
+# library's queries.
+_install_gpu_diag_fakes() {
+  GPU_EVENTS="${TMP}/gpu-events.log"
+  : >"${GPU_EVENTS}"
+  mv "${STUB_BIN}/docker" "${STUB_BIN}/docker.real"
+  cat >"${STUB_BIN}/docker" <<WRAP
+#!/usr/bin/env bash
+echo "DOCKER \${1:-}" >>"${GPU_EVENTS}"
+exec "${STUB_BIN}/docker.real" "\$@"
+WRAP
+  chmod 0755 "${STUB_BIN}/docker"
+  cat >"${STUB_BIN}/nvidia-smi" <<FAKE
+#!/usr/bin/env bash
+echo "SMI \$*" >>"${GPU_EVENTS}"
+case "\$*" in
+  "--query-gpu=encoder.stats.sessionCount,encoder.stats.averageFps,encoder.stats.averageLatency --format=csv,noheader,nounits")
+    echo "2, 30, 9500" ;;
+  "--query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits")
+    echo "1234, python, 5120" ;;
+  *) exit 1 ;;
+esac
+FAKE
+  chmod 0755 "${STUB_BIN}/nvidia-smi"
+}
+
+# why: owv#254 -- the baseline is only evidence if it is taken before the
+# producer's `docker run` (the producer is what takes an encoder session), and
+# it has to reach the job log and $GITHUB_STEP_SUMMARY. A run that fails in the
+# boot phase (Kit never starts) still records the baseline. Ordering comes
+# from the events file written by the executed docker wrapper and fake
+# nvidia-smi.
+@test "tier_b: the driver records the GPU encoder state before the producer starts, in the log and the step summary" {
+  _write_passing_docker_stub
+  _write_attestation
+  _install_gpu_diag_fakes
+  local summary="${TMP}/step-summary.md"
+  : >"${summary}"
+  local script
+  script="$(_log_script)"
+
+  run _run_driver_to_completion OWV_STUB_LOG_SCRIPT="${script}" \
+    GITHUB_STEP_SUMMARY="${summary}" \
+    TIER_B_POLL_SECONDS=1 TIER_B_KIT_START_TIMEOUT=2 \
+    TIER_B_SCENE_READY_TIMEOUT=60 TIER_B_BOOT_TIMEOUT=60
+  [ "${status}" -ne 0 ]
+
+  run grep -n -m1 '^SMI --query-gpu=encoder' "${GPU_EVENTS}"
+  assert_success
+  local smi_line="${output%%:*}"
+  run grep -n -m1 '^DOCKER run' "${GPU_EVENTS}"
+  assert_success
+  local run_line="${output%%:*}"
+  [ "${smi_line}" -lt "${run_line}" ]
+
+  run grep -F "[tier-b] GPU encoder (before producer start): sessions=2 avgFps=30 avgLatency=9500" "${DRIVER_LOG}"
+  assert_success
+  run grep -F "### Tier B GPU encoder (before producer start)" "${summary}"
+  assert_success
+}
+
+# why: owv#254 -- a failed run has to leave the encoder state AT failure, taken
+# while the producer still holds its encoder session (before teardown removes
+# it), and recording must not change the exit status. The boot-phase timeout
+# exits 1; the driver's own pre-run `docker rm` happens before the baseline, so
+# the teardown's two removals are the ones counted after the second query.
+@test "tier_b: a failed run records the GPU encoder state at failure, before teardown, in the log and the step summary" {
+  _write_passing_docker_stub
+  _write_attestation
+  _install_gpu_diag_fakes
+  local summary="${TMP}/step-summary.md"
+  : >"${summary}"
+  local script
+  script="$(_log_script)"
+
+  run _run_driver_to_completion OWV_STUB_LOG_SCRIPT="${script}" \
+    GITHUB_STEP_SUMMARY="${summary}" \
+    TIER_B_POLL_SECONDS=1 TIER_B_KIT_START_TIMEOUT=2 \
+    TIER_B_SCENE_READY_TIMEOUT=60 TIER_B_BOOT_TIMEOUT=60
+  assert_equal "${status}" 1
+
+  run grep -c '^SMI --query-gpu=encoder' "${GPU_EVENTS}"
+  assert_output "2"
+  local second_line
+  second_line="$(grep -n '^SMI --query-gpu=encoder' "${GPU_EVENTS}" | sed -n 2p)"
+  second_line="${second_line%%:*}"
+  run awk -v n="${second_line}" 'NR > n && /^DOCKER rm/ { c++ } END { print c + 0 }' "${GPU_EVENTS}"
+  assert_output "2"
+
+  run grep -cF "[tier-b] GPU encoder (at failure): sessions=2 avgFps=30 avgLatency=9500" "${DRIVER_LOG}"
+  assert_output "1"
+  local before_line fail_line
+  before_line="$(grep -nF '### Tier B GPU encoder (before producer start)' "${summary}" | head -n1)"
+  fail_line="$(grep -nF '### Tier B GPU encoder (at failure)' "${summary}" | head -n1)"
+  [ -n "${before_line}" ]
+  [ -n "${fail_line}" ]
+  [ "${before_line%%:*}" -lt "${fail_line%%:*}" ]
 }

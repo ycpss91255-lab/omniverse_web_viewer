@@ -42,12 +42,12 @@ FAKE
   printf '%s\n' 1200 9876 15420 15310 1210 >"${TMP}/a.txt"
   run tbv_report 1200 "${TMP}/a.txt"
   assert_success
-  assert_output "[tier-b] VRAM peak: 14220 MiB (baseline 1200 MiB, max 15420 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB)"
+  assert_output "[tier-b] VRAM peak: 14220 MiB (baseline 1200 MiB, max 15420 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB) [sampled every 1 s, lower bound]"
 
   printf '%s\r\n' 4000 "21000 " 5000 >"${TMP}/b.txt"
   run tbv_report 3000 "${TMP}/b.txt"
   assert_success
-  assert_output "[tier-b] VRAM peak: 18000 MiB (baseline 3000 MiB, max 21000 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB)"
+  assert_output "[tier-b] VRAM peak: 18000 MiB (baseline 3000 MiB, max 21000 MiB, NVIDIA GeForce RTX 5090, total 32607 MiB) [sampled every 1 s, lower bound]"
 }
 
 # why: the job summary page is where people look for the number, not the raw
@@ -69,6 +69,11 @@ FAKE
   assert_output --partial "15420"
   assert_output --partial "NVIDIA GeForce RTX 5090"
   assert_output --partial "32607"
+  # owv#229: the summary must say the peak is a 1 s sampling lower bound, as a
+  # heading note and as a sentence, with a blank line before the table.
+  assert_output --partial "### Tier B VRAM peak (sampled every 1 s; lower bound)"
+  assert_output --partial "nvidia-smi sampled at 1 s intervals, so the peak is a lower bound."
+  assert_output --partial "lower bound."$'\n\n'"| Peak (MiB)"
 
   unset GITHUB_STEP_SUMMARY
   run tbv_report 1200 "${TMP}/a.txt"
@@ -209,4 +214,160 @@ FAKE
 
   run cat "${TMP}/samples.txt"
   assert_output $'5555\n2222\n7777'
+}
+
+# why: a Windows-style or padded nvidia-smi answer (`1200\r\n`, `1200 \r\n`) is
+# still the number 1200. `$(...)` strips only the trailing LF, so the CR must
+# be trimmed by the library (script/ci/tier_b_vram.sh:61, owv#228, Refs #176);
+# otherwise a valid baseline is discarded as "not measured". Two spellings.
+# tbv_start_sampler sets library globals, so it is not run under `run`: its
+# stdout goes to a file. The fake exits at once, so no `-l 1` child lingers.
+@test "tier_b_vram: a CRLF memory.used baseline is trimmed, then stop and report return 0" {
+  local spelling answer
+  for spelling in cr-lf space-cr-lf; do
+    case "${spelling}" in
+      cr-lf) answer='1200\r\n' ;;
+      space-cr-lf) answer='1200 \r\n' ;;
+    esac
+    printf '#!/usr/bin/env bash\nprintf "%s"\n' "${answer}" >"${TMP}/bin/nvidia-smi"
+    chmod +x "${TMP}/bin/nvidia-smi"
+    printf '%s\r\n' 1200 1500 >"${TMP}/crlf.txt"
+
+    tbv_start_sampler "${TMP}/${spelling}.out" >"${TMP}/${spelling}.stdout" 2>"${TMP}/${spelling}.stderr"
+    run cat "${TMP}/${spelling}.stdout"
+    assert_output "[tier-b] VRAM baseline: 1200 MiB"
+    run cat "${TMP}/${spelling}.stderr"
+    refute_output --partial "warning"
+
+    run tbv_stop_sampler
+    assert_success
+
+    run tbv_report 1200 "${TMP}/crlf.txt"
+    assert_success
+    assert_output --partial "VRAM peak: 300 MiB"
+  done
+}
+
+# why: "no usable output" is not 0 MiB (owv#228, Refs #176). When nvidia-smi
+# exits 0 but prints nothing for memory.used, tbv_start_sampler must warn,
+# print NO baseline line (an empty answer taken as 0 would later inflate the
+# peak by the whole of memory.used) and return 0; stop and report then return 0
+# too, and report prints no VRAM-peak number for a file with no numeric
+# sample. Two spellings of empty: a bare newline (`echo ""`) and no output at
+# all. tbv_start_sampler sets library globals, so its stdout and stderr go to
+# files instead of `run`.
+@test "tier_b_vram: an empty memory.used answer warns and returns 0" {
+  local spelling
+  for spelling in bare-newline no-output; do
+    case "${spelling}" in
+      bare-newline) printf '#!/usr/bin/env bash\necho ""\n' >"${TMP}/bin/nvidia-smi" ;;
+      no-output) printf '#!/usr/bin/env bash\nexit 0\n' >"${TMP}/bin/nvidia-smi" ;;
+    esac
+    chmod +x "${TMP}/bin/nvidia-smi"
+    printf '\n\n' >"${TMP}/empty.txt"
+
+    tbv_start_sampler "${TMP}/${spelling}.out" >"${TMP}/${spelling}.stdout" 2>"${TMP}/${spelling}.stderr"
+    run cat "${TMP}/${spelling}.stdout"
+    refute_output --partial "VRAM baseline:"
+    run cat "${TMP}/${spelling}.stderr"
+    assert_output --partial "warning"
+
+    run tbv_stop_sampler
+    assert_success
+
+    run tbv_report 1200 "${TMP}/empty.txt"
+    assert_success
+    assert_output --partial "warning"
+    refute_output --partial "VRAM peak:"
+  done
+}
+
+# why: the callers (script/ci/tier_b_visual_e2e.sh runs under `set -e` and
+# calls the tbv_* functions with `|| true`) rely on the library itself never
+# aborting the shell, whatever nvidia-smi prints (owv#228, Refs #176). Each
+# abnormal mode (error, garbage, empty, crlf, absent) runs start, stop and
+# report in a child bash with `set -e` and must still reach the trailing echo.
+# The plain-call child is the form that carries the guarantee: no `||` guards
+# it, so any non-zero return (for example `peak="$(tbv_parse_peak ...)"`
+# losing its `|| peak=""` in tbv_report, which fails on a junk sample file)
+# aborts it before `reached`. The `( ... ) || true` child is the caller's
+# spelling, but `set -e` is suppressed on the left of `||`, so it proves only
+# that the subshell is runnable; it is kept for that, not for the guarantee.
+# LIB is exported and the file paths are positional args, not interpolated.
+@test "tier_b_vram: under set -e the tbv_* functions never abort the caller, in every abnormal mode" {
+  local mode
+  export LIB
+  for mode in error garbage empty crlf absent; do
+    rm -f "${TMP}/bin/nvidia-smi"
+    case "${mode}" in
+      error) printf '#!/usr/bin/env bash\nexit 9\n' >"${TMP}/bin/nvidia-smi" ;;
+      garbage) printf '#!/usr/bin/env bash\necho "[Not Supported]"\necho "N/A"\n' >"${TMP}/bin/nvidia-smi" ;;
+      empty) printf '#!/usr/bin/env bash\necho ""\n' >"${TMP}/bin/nvidia-smi" ;;
+      crlf) printf '#!/usr/bin/env bash\nprintf "1200\\r\\n"\n' >"${TMP}/bin/nvidia-smi" ;;
+    esac
+    [ -e "${TMP}/bin/nvidia-smi" ] && chmod +x "${TMP}/bin/nvidia-smi"
+    printf 'N/A\n[Not Supported]\n' >"${TMP}/junk.txt"
+
+    run bash -c 'set -e; source "$LIB"; tbv_start_sampler "$1"; tbv_stop_sampler; tbv_report 1200 "$2"; echo reached' \
+      _ "${TMP}/${mode}.out" "${TMP}/junk.txt"
+    if [ "${status}" -ne 0 ]; then
+      echo "mode=${mode}: plain set -e call exited ${status}: ${output}" >&2
+      return 1
+    fi
+    assert_line "reached"
+
+    run bash -c 'set -e; source "$LIB"; ( tbv_start_sampler "$1"; tbv_stop_sampler; tbv_report 1200 "$2" ) || true; echo reached' \
+      _ "${TMP}/${mode}.out" "${TMP}/junk.txt"
+    if [ "${status}" -ne 0 ]; then
+      echo "mode=${mode}: || true form exited ${status}: ${output}" >&2
+      return 1
+    fi
+    assert_line "reached"
+  done
+}
+
+# why: the library has no GPU identity (owv#226, Refs #176). With more than one
+# GPU, nvidia-smi prints one memory.used line per GPU; the baseline would be
+# GPU 0 while the peak is the max over every GPU, so the delta compares two
+# different devices (1000 vs 24000 would report 23000 MiB for a card that never
+# held more than 1000). Decision: single-GPU runners only. When the baseline
+# query returns more than one numeric line, tbv_start_sampler must warn with the
+# GPU count, print NO baseline line, start NO sampler and return 0; stop and
+# report (also on a file that was never created) then return 0 and print no
+# VRAM-peak number. Three spellings: 2 GPUs, 2 GPUs with CRLF and trailing
+# spaces, 3 GPUs. Counts are worked literals. tbv_start_sampler sets library
+# globals, so it is not run under `run`: stdout and stderr go to files.
+@test "tier_b_vram: more than one GPU warns and measures nothing, returns 0" {
+  local spelling answer count
+  for spelling in two-gpus two-gpus-crlf three-gpus; do
+    case "${spelling}" in
+      two-gpus) answer='1000\n24000\n'; count="2 GPUs" ;;
+      two-gpus-crlf) answer='1000 \r\n24000\r\n'; count="2 GPUs" ;;
+      three-gpus) answer='1000\n24000\n500\n'; count="3 GPUs" ;;
+    esac
+    printf '#!/usr/bin/env bash\ncase "$*" in\n  *name,memory.total*) echo "NVIDIA GeForce RTX 5090, 32607" ;;\n  *) printf "%s" ;;\nesac\n' "${answer}" >"${TMP}/bin/nvidia-smi"
+    chmod +x "${TMP}/bin/nvidia-smi"
+    TBV_SAMPLER_PID=""
+    TBV_BASELINE=""
+
+    tbv_start_sampler "${TMP}/${spelling}.out" >"${TMP}/${spelling}.stdout" 2>"${TMP}/${spelling}.stderr"
+    run cat "${TMP}/${spelling}.stdout"
+    refute_output --partial "VRAM baseline:"
+    run cat "${TMP}/${spelling}.stderr"
+    assert_output --partial "warning"
+    assert_output --partial "${count}"
+    assert_output --partial "owv#226"
+    [ -z "${TBV_SAMPLER_PID}" ]
+    [ -z "${TBV_BASELINE}" ]
+    [ ! -s "${TMP}/${spelling}.out" ]
+
+    run tbv_stop_sampler
+    assert_success
+
+    run tbv_report "${TMP}/${spelling}.out"
+    assert_success
+    assert_output --partial "warning"
+    refute_output --partial "VRAM peak:"
+    refute_output --partial "No such file"
+  done
 }

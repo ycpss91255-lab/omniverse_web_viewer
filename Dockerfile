@@ -546,6 +546,8 @@ COPY .github/workflows/ /workflows/
 # that, when wrong, silently misconfigures the product.
 COPY README.md /doc/README.md
 COPY doc/README.zh-TW.md doc/README.zh-CN.md doc/README.ja.md /doc/
+# The changelog too: owv#239 locks its producer-loss wording and the single-entry rule (tier_b_producer_loss.bats).
+COPY doc/changelog/CHANGELOG.md /doc/CHANGELOG.md
 COPY setup.toml /doc/setup.toml
 COPY config/host.yaml.example /doc/host.yaml.example
 
@@ -580,6 +582,7 @@ COPY test/bats/smoke/devel-test/ /smoke_test/
 # it does from a checkout.
 COPY test/e2e/tier-b-warmup.mjs test/e2e/tier-b-warmup.test.mjs test/e2e/tier-b-visual.spec.ts /tierb/test/e2e/
 COPY script/ci/visual_thresholds.json /tierb/script/ci/visual_thresholds.json
+COPY script/ci/producer-loss-limits.json /tierb/script/ci/producer-loss-limits.json
 # owv#198: the producer-loss judge's unit tests, and the app's status texts and
 # TERMINAL_ESCALATION_MS they are bound to (the file has no imports).
 COPY test/e2e/tier-b-producer-loss.mjs test/e2e/tier-b-producer-loss.test.mjs /tierb/test/e2e/
@@ -667,6 +670,7 @@ COPY --chown="${USER}":"${GROUP}" test/e2e/ /e2e/
 # （spec、driver 與 verify_tier_b_attestation.py 共用同一份，#88），從 /e2e
 # 解析就是 /script/ci/。少了這一行 spec 載入不了；run-in-image.sh 的載入檢查會擋。
 COPY --chown="${USER}":"${GROUP}" script/ci/visual_thresholds.json /script/ci/visual_thresholds.json
+COPY --chown="${USER}":"${GROUP}" script/ci/producer-loss-limits.json /script/ci/producer-loss-limits.json
 
 # Install the e2e tooling (Playwright only -- no @nvidia) and the Chromium
 # browser plus its OS deps. `--with-deps` apt-installs the headless libs.

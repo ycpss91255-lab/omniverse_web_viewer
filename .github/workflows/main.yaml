@@ -358,9 +358,9 @@ jobs:
   # The other half of a release. A tag must emit a GitHub Release AND a GHCR
   # image whose version strings MATCH, so the two are traceable in both
   # directions -- given an image you can find its source release, and given a
-  # release you can find its image. Downstream consumer: isaac#173, which wants
-  # a pinned, released viewer to test against instead of whatever the
-  # `web_viewer` submodule happens to point at.
+  # release you can find its image. The downstream consumer (isaac#173)
+  # wants to test against a released viewer pinned to a specific
+  # version.
   #
   # Same workflow, same run, same commit as call-release: that is what makes
   # the pairing structural rather than a convention someone has to remember.

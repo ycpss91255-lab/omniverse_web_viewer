@@ -3330,3 +3330,39 @@ PY
   assert_output --partial "NoneType"
   refute_output --partial "Traceback"
 }
+
+# why: owv#232 -- 實際判斷是超集合檢查（出貨的 runs-on 是
+# [self-hosted, gpu, vram-gb-2] 且通過），訊息不能寫成「恰好 [self-hosted, gpu]」。
+# 這條走 labels 缺 gpu 的路徑。
+@test "gates: a label set that lost the GPU says at least self-hosted and gpu" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: [self-hosted, ubuntu-latest]|"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[tier-b-runs-on-the-gpu-runner]"
+  assert_output --partial "at least self-hosted and gpu"
+  refute_output --partial "must run on [self-hosted, gpu]"
+}
+
+# why: owv#232 -- 同上，這條走 runs-on 無法解析（沒有 labels 的 runner group）
+# 的路徑；兩條路徑的訊息是分開的，必須各自斷言。
+@test "gates: an unresolved runs-on says at least self-hosted and gpu" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: {group: gpu-hosts}|"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[tier-b-runs-on-the-gpu-runner]"
+  assert_output --partial "at least self-hosted and gpu"
+  refute_output --partial "must run on [self-hosted, gpu]"
+}
+
+# why: owv#232 -- 模組 docstring 第 7 項也把標籤集寫成恰好
+# [self-hosted, gpu]；要寫成「至少含 self-hosted 與 gpu」。以 ast 讀 docstring
+# （不 import 執行 checker、不 regex 掃原始碼）。
+@test "gates: the module docstring says the runner labels are at least self-hosted and gpu" {
+  run python3 -c 'import ast,sys; print(ast.get_docstring(ast.parse(open(sys.argv[1]).read())))' \
+    "${CHECKER_PY}"
+  assert_success
+  assert_output --partial 'at least `self-hosted` and `gpu`'
+  # 舊敘述（把標籤集寫成恰好兩個）不得與新敘述並存。
+  refute_output --partial 'is asserted as a label set'
+  refute_output --partial '`[self-hosted, gpu]` is asserted'
+}

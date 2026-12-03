@@ -76,6 +76,27 @@ READY_MARKER = "[PRODUCER] empty lit stage streaming"
 START_MARKER = "[PRODUCER] scene script started"
 APP_READY_MARKER = "[PRODUCER] SimulationApp started"
 
+# The known-colour patch (owv#143). The verdict (script/ci/visual_thresholds.json
+# patchColor / patchTolerance / minPatchFraction) counts frame pixels near this
+# colour, so a lit picture of the WRONG scene (isaac's default grey grid,
+# isaac#173) no longer passes on luma alone. Magenta because neither the grey
+# checkerboard nor the default grid has pixels with R>=191, G<=64, B>=191.
+# tier_b_producer.bats checks this equals the JSON's patchColor.
+#
+# The checkerboard is KEPT, not replaced: it holds the proven luma baseline
+# (brightFraction 0.9998) and is the grey picture the patch has to be told
+# apart from; replacing it would invalidate every observed fixture and gain
+# nothing. The patch is one extra emissive panel.
+PATCH_RGB = (255, 0, 255)
+# Panel size in metres (width, height) and the centre of its face. Sized to
+# cover a few percent of a 1920x1080 frame from the default camera
+# (_frame_camera): about 5 x 3 m face-on at roughly 24 m distance.
+PATCH_SIZE_M = (5.0, 3.0)
+PATCH_CENTER_M = (0.0, 0.0, 1.6)
+# Rotation about Z that turns the panel's face (+Y) toward the camera at
+# azimuth -45 degrees (eye 15,-15).
+PATCH_YAW_DEG = 225.0
+
 DEFAULT_SIGNAL_PORT = 49100
 # 6.0 makes the WebRTC media port explicit and separately bindable. Two
 # producers on one host collide on it even with distinct signalling ports,
@@ -241,6 +262,30 @@ def _build_empty_lit_stage():
             UsdShade.MaterialBindingAPI.Apply(t.GetPrim()).Bind(
                 light_tile if (i + j) % 2 == 0 else dark_tile
             )
+
+    # The known-colour patch (owv#143, see PATCH_RGB). Emissive with no
+    # diffuse, so the on-screen colour does not depend on the dome/key light.
+    patch_mat = UsdShade.Material.Define(stage, "/World/Looks/ColorPatch")
+    patch_shader = UsdShade.Shader.Define(stage, "/World/Looks/ColorPatch/Shader")
+    patch_shader.CreateIdAttr("UsdPreviewSurface")
+    patch_shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(
+        Gf.Vec3f(0.0, 0.0, 0.0)
+    )
+    patch_shader.CreateInput("emissiveColor", Sdf.ValueTypeNames.Color3f).Set(
+        Gf.Vec3f(*(c / 255.0 for c in PATCH_RGB))
+    )
+    patch_mat.CreateSurfaceOutput().ConnectToSource(
+        patch_shader.ConnectableAPI(), "surface"
+    )
+    panel = UsdGeom.Cube.Define(stage, "/World/ColorPatch")
+    panel.CreateSizeAttr(1.0)
+    panel_xf = UsdGeom.Xformable(panel.GetPrim())
+    panel_xf.AddTranslateOp().Set(Gf.Vec3d(*PATCH_CENTER_M))
+    panel_xf.AddRotateZOp().Set(PATCH_YAW_DEG)
+    panel_xf.AddScaleOp().Set(
+        Gf.Vec3f(PATCH_SIZE_M[0], 0.05, PATCH_SIZE_M[1])
+    )
+    UsdShade.MaterialBindingAPI.Apply(panel.GetPrim()).Bind(patch_mat)
 
 
 def _frame_camera():

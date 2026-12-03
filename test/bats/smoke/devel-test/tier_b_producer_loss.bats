@@ -120,3 +120,83 @@ setup() {
   run grep -cF "observations.push({ t, ...sample })" "${spec}"
   assert_output "0"
 }
+
+# why: The judge and the driver only agree on the detection tolerance if the
+# spec feeds the judge the tolerance from the shared limits file and records it
+# in producer-loss.json for the driver to cross-check (owv#237). This is a text
+# check of the wiring; the behaviour itself is covered by the judge unit tests
+# and the driver bats, and the live run is Tier B only
+@test "tier_b_producer_loss: the spec passes the shared detection tolerance to the judge and records it" {
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  run grep -cF "import producerLossLimits from '../../script/ci/producer-loss-limits.json' with { type: 'json' };" "${spec}"
+  assert_output "1"
+  run grep -cF "detectionToleranceMs(producerLossLimits)" "${spec}"
+  assert_output "1"
+  run grep -cF "judgeProducerLoss(observations, { toleranceMs: LOSS_TOLERANCE_MS })" "${spec}"
+  assert_output "1"
+  run grep -cF "toleranceMs: lossVerdict.toleranceMs" "${spec}"
+  assert_output "1"
+}
+
+# why: The spec samples for 120000 ms + the detection tolerance after the
+# stop (sampleBudgetMs), after waiting up to 60000 ms for the stop. A test
+# timeout sized without the tolerance is shorter than that worst case and
+# kills the run mid-phase, which reads as a producer-loss failure (owv#237
+# review round 1). Text check only (the live run is GPU-only).
+@test "tier_b_producer_loss: the spec timeout covers the stop wait plus the tolerance-extended sampling budget" {
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  # The tolerance term is part of the setTimeout expression itself.
+  run bash -c "sed -n '/test.setTimeout(/,/^  );/p' '${spec}' | grep -cF '+ LOSS_TOLERANCE_MS'"
+  assert_output "1"
+}
+
+# The user-facing changelog ships in the image at /doc/CHANGELOG.md (owv#239).
+# Print the [Unreleased] "### Added" section (stops at the next "## [" or
+# "### "); fail loudly if the file or the section is missing so a header
+# rename cannot turn every assertion below into a vacuous zero-match pass.
+# Note for owv#260: an elapsed-start-point note belongs inside the single
+# consolidated producer-loss entry, not in a second producer-loss bullet.
+_unreleased_added() {
+  [ -f /doc/CHANGELOG.md ] || { echo "missing /doc/CHANGELOG.md" >&2; return 1; }
+  local out
+  out="$(awk '
+    /^## \[Unreleased\]/ { u = 1; next }
+    /^## \[/ { u = 0 }
+    u && /^### / { a = ($0 == "### Added"); next }
+    u && a { print }
+  ' /doc/CHANGELOG.md)"
+  [ -n "${out}" ] || { echo "empty [Unreleased] Added section" >&2; return 1; }
+  printf '%s\n' "${out}"
+}
+
+# why: The changelog is user-facing. The owv#198/owv#237 producer-loss work
+# landed as per-commit progress notes ("step N", "review round", "follow-up
+# commit"), which tell a reader nothing about the product. Any numeral form,
+# spacing and case is covered so a re-added "第十六步" or "Review-Round 2"
+# is caught too (owv#239).
+@test "changelog: no internal progress wording on producer-loss entries" {
+  run _unreleased_added
+  assert_success
+  local scoped
+  scoped="$(printf '%s\n' "${output}" | grep -iE 'producer[- _]loss|owv#198|owv#237')"
+  [ -n "${scoped}" ]
+  run bash -c "printf '%s\n' \"\$1\" | grep -iE '第 *([0-9]+|一|二|三|四|五|六|七|八|九|十|百|兩|两)+ *步|後續.{0,3}commit|review[ -]*round'" _ "${scoped}"
+  assert_output ""
+}
+
+# why: owv#239 acceptance: the Added section carries exactly ONE entry about
+# producer-loss. Count entries structurally (a bullet plus its indented
+# continuation lines), not physical lines, so a bullet wrapped over several
+# lines or a second bullet that only repeats the topic is judged as entries.
+# Spelling variants (producer loss, producer_loss) count too.
+@test "changelog: exactly one Added entry mentions producer-loss" {
+  run _unreleased_added
+  assert_success
+  run bash -c "printf '%s\n' \"\$1\" | awk '
+    function flush() { if (e != \"\" && tolower(e) ~ /producer[- _]loss/) n++; e = \"\" }
+    /^- / { flush(); e = \$0; next }
+    /^[ \t]*\$/ { next }
+    { e = e \" \" \$0 }
+    END { flush(); print n + 0 }'" _ "${output}"
+  assert_output "1"
+}

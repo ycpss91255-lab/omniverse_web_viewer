@@ -9,11 +9,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { classify, judgeProducerLoss, pollUntil, producerLossBudgetMs, toObservation } from './tier-b-producer-loss.mjs';
+import { classify, detectionToleranceMs, judgeProducerLoss, pollUntil, producerLossBudgetMs, toObservation } from './tier-b-producer-loss.mjs';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { TERMINAL_ESCALATION_MS } from '../../apps/stream-only/src/streamStatus.js';
+import { FRAME_STALL_POLL_MS, FRAME_STALL_SAMPLES, TERMINAL_ESCALATION_MS } from '../../apps/stream-only/src/streamStatus.js';
 
 const STREAMING_TEXT = '';
 const STOPPED_TEXT = 'stream stopped -- reconnecting...';
@@ -137,4 +137,43 @@ test('toObservation: a visible status keeps its text and error flag', () => {
   assert.deepEqual(
       toObservation({ text: appText('TERMINATED_TEXT'), hidden: false, error: true }, 99),
       { t: 99, text: appText('TERMINATED_TEXT'), error: true });
+});
+
+test('judgeProducerLoss: a detection tolerance extends the deadline by exactly that much (owv#237)', () => {
+  // Hand-written worked literal: the app arms its 120000 ms escalation at the
+  // loss verdict, 5 samples x 1000 ms after the stop, plus a 2000 ms stop
+  // grace -> 120000 + 5000 + 2000 = 127000 ms is the latest legal terminal.
+  const atLimit = judgeProducerLoss([
+    { t: 1200, text: STOPPED_TEXT, error: false },
+    { t: 127000, text: TERMINATED_TEXT, error: true },
+  ], { toleranceMs: 7000 });
+  assert.equal(atLimit.ok, true);
+  assert.equal(atLimit.toleranceMs, 7000);
+
+  const pastLimit = judgeProducerLoss([
+    { t: 1200, text: STOPPED_TEXT, error: false },
+    { t: 127001, text: TERMINATED_TEXT, error: true },
+  ], { toleranceMs: 7000 });
+  assert.equal(pastLimit.ok, false);
+  assert.match(pastLimit.reason, /120000/);
+  assert.match(pastLimit.reason, /7000/);
+});
+
+test('detectionToleranceMs: poll x samples + stop grace, from the given limits (owv#237)', () => {
+  // Hand-written worked literals: 1000*5+2000 and 500*4+1000.
+  assert.equal(detectionToleranceMs({ frameStallPollMs: 1000, frameStallSamples: 5, stopGraceMs: 2000 }), 7000);
+  assert.equal(detectionToleranceMs({ frameStallPollMs: 500, frameStallSamples: 4, stopGraceMs: 1000 }), 3000);
+});
+
+test('producer-loss-limits.json: poll and samples equal the app\'s FRAME_STALL_* exports, grace is 2000 ms (owv#237)', () => {
+  // The limits file is the one source the spec and the driver read the
+  // detection tolerance from. If the app's loss-verdict timing changes, this
+  // fails instead of silently skewing Tier B. stopGraceMs is a hand-written
+  // literal: the driver stops the producer with `docker stop --time 2`.
+  const limits = JSON.parse(readFileSync(
+      fileURLToPath(new URL('../../script/ci/producer-loss-limits.json', import.meta.url)),
+      'utf8'));
+  assert.equal(limits.frameStallPollMs, FRAME_STALL_POLL_MS);
+  assert.equal(limits.frameStallSamples, FRAME_STALL_SAMPLES);
+  assert.equal(limits.stopGraceMs, 2000);
 });
