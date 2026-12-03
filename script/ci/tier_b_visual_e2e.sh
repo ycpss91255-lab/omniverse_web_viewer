@@ -87,6 +87,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 . "${SCRIPT_DIR}/tier_b_boot_phases.sh"
 # shellcheck source=script/ci/tier_b_vram.sh
 . "${SCRIPT_DIR}/tier_b_vram.sh"
+# GPU encoder state (owv#254): recorded before the producer starts.
+# shellcheck source=script/ci/tier_b_gpu_diag.sh
+. "${SCRIPT_DIR}/tier_b_gpu_diag.sh"
 
 # PINNED BY DIGEST, not by the mutable `:6.2.0.1` tag.
 #
@@ -339,6 +342,10 @@ _report_boot_phases() {
 # them, and the signal paths get an EXPLICIT non-zero of their own (128+signo,
 # the shell convention) so a killed run can never be read as a pass.
 cleanup() {
+  # owv#254: capture the exit status FIRST, before any other command. This is
+  # the same status contract as the #147 header: every failure path reaches
+  # here through the EXIT trap with the status that says what happened.
+  local status=$?
   if [ -n "${LOSS_WATCHER_PID:-}" ]; then
     kill "${LOSS_WATCHER_PID}" 2>/dev/null || true
   fi
@@ -357,6 +364,9 @@ cleanup() {
       printf '::endgroup::\n'
     fi
   fi
+  # owv#254: encoder state at failure, taken while the producer still holds its
+  # encoder session (before _drop) and after the producer log is saved.
+  [ "${status}" -eq 0 ] || tbg_snapshot "at failure" || true
   rm -f "${PRODUCER_SNAPSHOT:-}" "${PRODUCER_SNAPSHOT:-}.next"
   log "teardown: dropping ${VIEWER_NAME} + ${PRODUCER_NAME}"
   _drop "${VIEWER_NAME}"
@@ -545,6 +555,9 @@ producer_args=(-d --name "${PRODUCER_NAME}" --shm-size=2g --gpus all
 if [ -n "${PRODUCER_USER}" ]; then
   producer_args+=(--user "${PRODUCER_USER}")
 fi
+# Baseline GPU encoder state (owv#254), taken before the first producer
+# `docker run`. Recording never decides the gate, hence `|| true`.
+tbg_snapshot "before producer start" || true
 tbv_start_sampler "${ARTIFACT_DIR}/vram-samples.txt" || true
 LAUNCH_MS="$(tbp_now_ms)"
 docker run "${producer_args[@]}" \
