@@ -11,6 +11,7 @@
 # Exit code：
 #   0  乾淨
 #   1  有違規（每個違規路徑印一行 ::error::tracked <kind>: <path>）
+#   2  repo 不是 git repo 或 git 讀取失敗（fail-closed，不當作乾淨）
 
 set -euo pipefail
 
@@ -18,6 +19,11 @@ main() {
   local repo="${1:-.}"
   local violations=0
   local path
+
+  if ! git -C "${repo}" rev-parse --git-dir > /dev/null 2>&1; then
+    echo "::error::not a git repository: ${repo}" >&2
+    return 2
+  fi
 
   while IFS= read -r path; do
     echo "::error::tracked gitlink: ${path}" >&2

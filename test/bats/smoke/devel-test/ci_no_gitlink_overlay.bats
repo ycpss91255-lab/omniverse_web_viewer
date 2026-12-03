@@ -72,3 +72,16 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "::error::tracked .gitmodules: a/.gitmodules"
 }
+
+# why: fail-closed。不在 git repo 內時 `git ls-files` 會失敗；若腳本把 git 的錯誤
+# 當成「沒有輸出 = 乾淨」就會 exit 0，讓守門形同虛設。必須明確 exit 2（不是任意非 0），
+# 與「有違規」的 exit 1 區分。目錄放在 BATS_TEST_TMPDIR 下且不 git init。
+@test "check_no_gitlink_overlay.sh: 非 git repo 的目錄 fail-closed 以 exit 2 結束 (#221)" {
+  local _plain="${BATS_TEST_TMPDIR}/plain"
+  mkdir -p "${_plain}"
+
+  run "${CHECK}" "${_plain}"
+
+  assert_equal "${status}" 2
+  refute_output --partial "OK:"
+}
