@@ -887,6 +887,45 @@ _write_attestation() {
   assert_output "1"
 }
 
+# why: the producer-loss figure is measured from the spec's first sight of the
+# producer-stopped marker, and a bare number does not say so. Both report
+# shapes (plain, and with the detection tolerance) must name that origin, in
+# the log and in the step summary (owv#260, follow-up of owv#239). The
+# expected strings are hand-written literals (the stubbed 41800 ms, the 7000 ms
+# tolerance the default limits file backs), not rebuilt from the driver.
+@test "tier_b: the producer-loss report states its time origin (since producer-stopped)" {
+  local summary line
+  local -a shapes=(plain tolerance)
+  local shape
+  for shape in "${shapes[@]}"; do
+    _write_passing_docker_stub
+    _write_attestation
+    summary="${TMP}/step-summary-${shape}.md"
+    : >"${summary}"
+    if [ "${shape}" = plain ]; then
+      run _run_driver_to_completion GITHUB_STEP_SUMMARY="${summary}"
+    else
+      printf '%s\n' \
+        '{"sequence":["reconnecting","terminal"],"elapsedMs":41800,"toleranceMs":7000,"ok":true}' \
+        >"${TMP}/loss-origin-tol.json"
+      run _run_driver_to_completion GITHUB_STEP_SUMMARY="${summary}" \
+        "OWV_STUB_LOSS_MODE=${TMP}/loss-origin-tol.json"
+    fi
+    [ "${status}" -eq 0 ]
+
+    run grep -cF -- "since producer-stopped" "${DRIVER_LOG}"
+    assert_output "1"
+    run grep -cF -- "since producer-stopped" "${summary}"
+    assert_output "1"
+
+    line="$(grep -F -- "since producer-stopped" "${DRIVER_LOG}")"
+    [[ "${line}" == *"after 41800 ms (limit 120000)"* ]]
+    if [ "${shape}" = tolerance ]; then
+      [[ "${line}" == *"detection tolerance 7000 ms"* ]]
+    fi
+  done
+}
+
 @test "tier_b: an attestation naming a different commit is rejected" {
   _write_passing_docker_stub
   _write_attestation commit=1111111111111111111111111111111111111111
