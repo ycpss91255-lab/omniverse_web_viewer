@@ -3256,6 +3256,8 @@ if not isinstance(runs_on, list):
 for item in runs_on:
     if not isinstance(item, str):
         sys.exit("runs-on list item %r is %s, expected a literal string label" % (item, type(item).__name__))
+    if "${{" in item:
+        sys.exit("runs-on list item %r is an expression; cannot resolve vram-gb-N statically, write a literal label" % item)
 vram = [m.group(1) for m in (re.fullmatch(r"vram-gb-(\d+)", str(l)) for l in runs_on) if m]
 if len(vram) != 1:
     sys.exit("expected exactly one vram-gb-N label in runs-on, got %r (runs-on=%r)" % (vram, runs_on))
@@ -3344,6 +3346,20 @@ PY
   run _check_tier_b_vram "${MUTATED}"
   assert_failure
   assert_output --partial "int"
+  refute_output --partial "Traceback"
+}
+
+# why: owv#235 -- runs-on 清單裡有 expression 元素（${{ ... }}）時，靜態解析不出
+# 它是什麼 label；訊息要明說是 expression 且無法解析，不能只因湊不出 vram-gb-N
+# 而報「got []」。這裡用無內側空白的寫法（${{matrix.x}}），與常見的有空白寫法並存。
+@test "gates: tier-b VRAM check rejects a list runs-on with an expression item" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: [self-hosted, \"\${{matrix.x}}\"]|"
+  run grep -c '^    runs-on: \[self-hosted, "[$]{{matrix.x}}"\]$' "${MUTATED}"
+  assert_output "1"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_failure
+  assert_output --partial "expression"
+  assert_output --partial "cannot resolve"
   refute_output --partial "Traceback"
 }
 
