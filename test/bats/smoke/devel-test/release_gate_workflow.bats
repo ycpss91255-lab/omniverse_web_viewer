@@ -3253,6 +3253,9 @@ if isinstance(runs_on, str):
     sys.exit("runs-on is a string (%r); write a sequence of labels that includes one vram-gb-N" % runs_on)
 if not isinstance(runs_on, list):
     sys.exit("runs-on is %s, expected a sequence, string or mapping with labels" % type(runs_on).__name__)
+for item in runs_on:
+    if not isinstance(item, str):
+        sys.exit("runs-on list item %r is %s, expected a literal string label" % (item, type(item).__name__))
 vram = [m.group(1) for m in (re.fullmatch(r"vram-gb-(\d+)", str(l)) for l in runs_on) if m]
 if len(vram) != 1:
     sys.exit("expected exactly one vram-gb-N label in runs-on, got %r (runs-on=%r)" % (vram, runs_on))
@@ -3328,6 +3331,19 @@ PY
   run _check_tier_b_vram "${MUTATED}"
   assert_failure
   assert_output --partial "NoneType"
+  refute_output --partial "Traceback"
+}
+
+# why: owv#235 -- runs-on 清單裡混入非字串元素（YAML int 123）時，不能被
+# str() 吞掉後仍湊出 vram-gb-2 而通過；GitHub Actions 的 label 必為字串，
+# 要以具名訊息失敗（點出 int）。
+@test "gates: tier-b VRAM check rejects a list runs-on with a non-string item" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: [self-hosted, 123, vram-gb-2]|"
+  run grep -c '^    runs-on: \[self-hosted, 123, vram-gb-2\]$' "${MUTATED}"
+  assert_output "1"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_failure
+  assert_output --partial "int"
   refute_output --partial "Traceback"
 }
 
