@@ -3345,7 +3345,8 @@ PY
   assert_output "1"
   run _check_tier_b_vram "${MUTATED}"
   assert_failure
-  assert_output --partial "int"
+  assert_output --partial "is int"
+  assert_output --partial "expected a literal string label"
   refute_output --partial "Traceback"
 }
 
@@ -3355,6 +3356,20 @@ PY
 @test "gates: tier-b VRAM check rejects a list runs-on with an expression item" {
   _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on: [self-hosted, \"\${{matrix.x}}\"]|"
   run grep -c '^    runs-on: \[self-hosted, "[$]{{matrix.x}}"\]$' "${MUTATED}"
+  assert_output "1"
+  run _check_tier_b_vram "${MUTATED}"
+  assert_failure
+  assert_output --partial "expression"
+  assert_output --partial "cannot resolve"
+  refute_output --partial "Traceback"
+}
+
+# why: owv#235 -- runs-on 寫成 mapping 且 labels 是 expression 字串
+# （labels: "${{ matrix.labels }}"）時，labels 解開後仍是 expression，靜態解析
+# 不出 vram-gb-N；訊息要明說是 expression 且無法解析，不能把字串當 label 清單。
+@test "gates: tier-b VRAM check rejects a mapping runs-on whose labels is an expression" {
+  _mutate "s|^    runs-on: ${TIER_B_RUNS_ON}\$|    runs-on:\n      labels: \"\${{ matrix.labels }}\"|"
+  run grep -c '^      labels: "[$]{{ matrix.labels }}"$' "${MUTATED}"
   assert_output "1"
   run _check_tier_b_vram "${MUTATED}"
   assert_failure
