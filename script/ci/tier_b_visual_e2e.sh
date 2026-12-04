@@ -854,6 +854,9 @@ LOSS_REPORT="producer-loss: reconnecting -> terminal after ${LOSS_ELAPSED_MS} ms
 if [ "${LOSS_TOLERANCE_MS}" -gt 0 ]; then
   LOSS_REPORT="${LOSS_REPORT} + detection tolerance ${LOSS_TOLERANCE_MS} ms"
 fi
+# The figure is measured from the spec's first sight of the producer-stopped
+# marker (up to one 500 ms poll after docker stop returned), so say so (owv#260).
+LOSS_REPORT="${LOSS_REPORT}, measured since producer-stopped"
 log "${LOSS_REPORT}"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {

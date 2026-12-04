@@ -138,6 +138,18 @@ setup() {
   assert_output "1"
 }
 
+# why: The spec logs the producer-loss verdict (elapsedMs inside the JSON)
+# with no time origin, so a reader cannot tell what the figure is measured
+# from. The origin is the first spec observation of producer-stopped, not
+# the driver's docker stop (owv#260). Text check of the console.log line that
+# carries producer-loss only (the live run is GPU-only); a mention elsewhere
+# in the file does not count.
+@test "tier_b_producer_loss: the spec's producer-loss console line states the time origin (since producer-stopped)" {
+  local spec="${E2E}/tier-b-visual.spec.ts"
+  run bash -c "grep -F 'console.log(' '${spec}' | grep -F 'producer-loss' | grep -cF 'since producer-stopped'"
+  assert_output "1"
+}
+
 # why: The spec samples for 120000 ms + the detection tolerance after the
 # stop (sampleBudgetMs), after waiting up to 60000 ms for the stop. A test
 # timeout sized without the tolerance is shorter than that worst case and
