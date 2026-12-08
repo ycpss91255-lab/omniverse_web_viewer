@@ -41,8 +41,9 @@
 /**
  * Whether a sampled frame is a picture rather than black.
  *
- * The same predicate the spec's picture poll uses, so the warm-up and the
- * assertion cannot disagree about what a picture is.
+ * The warm-up and the spec's picture poll use only brightness to judge session health,
+ * while the spec's final assertion also requires the known-colour patch via
+ * `isVerifiedPicture`.
  *
  * Deliberately luma-only (owv#143): this judges whether a SESSION is healthy,
  * and reloading cannot turn a wrong scene into the right one. The known-colour
@@ -159,6 +160,10 @@ export function isVerifiedPicture(stats, thresholds) {
  * This cannot pass a viewer that shows no picture: a producer or viewer that
  * is black on every session exhausts the attempts and fails the gate.
  *
+ * The 'usable' verdict uses `isPicture` (luma only, like the poll). The spec applies
+ * `isVerifiedPicture` at the final assertion, so a session showing a picture without
+ * the patch proceeds without a reload and fails at that assertion.
+ *
  * @param {number | null} previousFrames  null on a session's first reading
  * @param {Observation} observation
  * @param {Thresholds} thresholds
@@ -223,4 +228,28 @@ export async function warmUpSession({
     );
   }
   return null;
+}
+
+/**
+ * Builds the attestation document the spec writes and
+ * script/ci/verify_tier_b_attestation.py re-checks (owv#242). Pure: the
+ * environment is injected so a hosted test can run it without a GPU.
+ *
+ * @param {{width: number, height: number, meanLuma: number, maxLuma: number,
+ *     brightFraction: number, patchFraction: number}} stats Reduced frame.
+ * @param {Record<string, string | undefined>} env Environment, normally
+ *     process.env; supplies GITHUB_SHA and GITHUB_RUN_ID.
+ * @return {object} The attestation document.
+ */
+export function buildAttestation(stats, env) {
+  return {
+    commit: env.GITHUB_SHA ?? '',
+    run_id: env.GITHUB_RUN_ID ?? '',
+    width: stats.width,
+    height: stats.height,
+    meanLuma: stats.meanLuma,
+    maxLuma: stats.maxLuma,
+    brightFraction: stats.brightFraction,
+    patchFraction: stats.patchFraction,
+  };
 }
