@@ -1,0 +1,18 @@
+{
+  "required_checks": [
+    {
+      "ruleset_id": 28318076,
+      "name": "main merge queue",
+      "context": "gate",
+      "integration_id": 15368,
+      "kind": "job"
+    },
+    {
+      "ruleset_id": 22380777,
+      "name": "Require CI for release tags",
+      "context": "call-docker-build / docker-build",
+      "integration_id": 15368,
+      "kind": "reusable_workflow_call"
+    }
+  ]
+}

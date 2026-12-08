@@ -53,6 +53,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `no_usd_viewer_dist.bats` | 2 `integration` | Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 workflow `build_args` 的副本是兩個自家產物；兩邊各自解碼後必須是同一條只 serve entrypoint 實際 serve 的 dist 的命令。解碼用真的 shell 與 YAML parser，dist 路徑讀 `entrypoint.sh`，不在測試裡手寫 |
 | `no_upstream_submodule.bats` | 2 `integration` | Dockerfile 不得有來源在 `src/` 或 `overlay/` 的 `COPY` / `ADD`（含 `./src/` 前綴、JSON array 寫法、大小寫變體，以及整個 context 的 `COPY . /app`，僅 `ctx-listing` stage 豁免），也不得有未鎖版的 `npm install`（含 `npm i`、`npm add`、多空白寫法；只允許 `npm ci` 與 `npm install -g|--global <pkg>@<x.y.z>`）；先用正反兩組 fixture 證明 matcher 咬得到，再對真的 Dockerfile 斷言 |
 | `release_gate_workflow.bats` | 2 `integration` | `check_release_gates.py` 讀真的 `.github/workflows/main.yaml`，並對它的變體斷言；checker 與 workflow 兩個自家產物一起用真的。workflow 本身不被執行 |
+| `required_check_name.bats` | 2 `integration` | `check_required_checks.py` 離線比對出貨的 workflow 和 `required_checks.json`，確認 `gate` 明確指定的名稱符合 required check context |
 | base 提供的 specs（`.base/dist/test/bats/smoke/{shared,devel-test}/`：`entrypoint.bats`、`reproducibility.bats`、`display_env.bats`、`script_help.bats`） | 依 base 的分類 | base 擁有，與 owv 的 specs 在同一次 `bats /smoke_test/` 執行；層級由 base 的對照決定（base ADR-18 只採四層，見 software_factory#59 第 7 點），owv 不另行歸類 |
 | `runtime-test` stage（serve stream-only dist + curl 200，加兩個 posture guard） | 3 `e2e` | 對要出貨的 `runtime` 映像本身斷言：serve 起得來、沒有 passwordless root、沒有 toolchain |
 | `config-dial.spec.ts`（Playwright，`e2e-test` stage） | 3 `e2e` | 映像內用正式 entrypoint render 後 serve 真的 dist，headless Chromium 對整個 app 斷言；signaling 是不存在的測試 host（`10.20.30.40:49177`），外部系統是模擬的 |
@@ -77,7 +78,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 
 - 選擇的單位是整個 build，不是個別 suite：只要不是純文件變更，第 1–3 層就全量跑，沒有「只跑受影響的測試」。
 - 靜態檢查不是全部都有跑：`packages/stream-core` 的 `lint` script 沒有任何 stage 執行，`example` stage 的 eslint 不在 CI 的 build 路徑上（見「與規範不一致的地方」）。
-- merge queue 只等 `gate` 一個 check（`script/ci/gate_result.py`，#109）。
+- merge queue 只等 `gate` 一個 check（`script/ci/gate_result.py`，#109）。Workflow 以 `name: gate` 固定名稱，由 `required_check_name.bats` 離線驗證（owv#244）。
 - 手動 dispatch 跑第 1–3 層；第 4 層只在勾選 `run_tier_b` 或填了 `publish_image_tag` 時跑。
 - **即將改變**：#142 會讓 Tier B 不在 PR 上跑，只在 merge queue、push 到 main、tag、手動 dispatch 跑（第 4 層 PR 欄變成「不跑」）。#136 追蹤第 3 層缺少的「照部署方式啟動」：用 compose 起 `runtime` service（`env_file`、`init`、`restart` 等）目前沒有任何測試執行。
 
@@ -746,6 +747,14 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `gates: the module docstring says the runner labels are at least self-hosted and gpu` | owv#232 -- 以 `ast.get_docstring` 讀 checker 模組 docstring（不 import 執行、不 regex 掃原始碼），第 7 項要寫成「至少含 `self-hosted` 與 `gpu`」（`at least `self-hosted` and `gpu``），不再寫成恰好 `[self-hosted, gpu]` |
 
 `script/ci/check_release_gates.sh` and `script/ci/check_release_gates.py` are the checker, not counted specs.
+
+## test/bats/smoke/devel-test/required_check_name.bats (1)
+
+`script/ci/required_checks.json` 抄錄 main 的 merge queue ruleset 28318076 與 tag ruleset 22380777 的 required check。離線測試不查 GitHub 上生效的 ruleset，變更任一 ruleset 的 required check 時必須同步更新 JSON。Tag ruleset 保留 `call-docker-build / docker-build`，直接要求 reusable workflow 的 build check。若 tag 改用 `gate`，就會要求包含 GPU job 的總結檢查。內層的 `docker-build` 無法離線驗證。
+
+| Test | Description |
+|------|-------------|
+| `shipped workflow pins the required check name` | `check_required_checks.py` 比對出貨的 workflow 與 JSON，確認 job 明確指定 `name: gate`，避免 job key 隱含的顯示名稱被改動時，merge queue 等不到要求的 context（owv#244） |
 
 ## test/bats/smoke/devel-test/serve_parentage.bats (2)
 
