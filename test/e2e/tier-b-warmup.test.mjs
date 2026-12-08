@@ -248,9 +248,12 @@ test('owv#264: reduceFrame rebuilt from toString() (as the spec injects it) matc
   // owv#264 mirrors source assembly in tier-b-visual.spec.ts:282 and
   // reconstruction at tier-b-visual.spec.ts:271. This only catches free
   // variables missing from new Function scope (module constants, imports,
-  // closures). Node globals such as process/console exist in Node but not
-  // in the browser. Browser-only globals, canvas readback, and spec-only
-  // changes to how the source is passed are out of scope.
+  // closures). Node globals such as process exist in Node but not in the
+  // browser. Browser-only globals, canvas readback, and spec-only changes
+  // to how the source is passed are out of scope.
+  // The fixture counts assume patchColor [255,0,255] and patchTolerance 64
+  // from script/ci/visual_thresholds.json; update the hand-counted
+  // expectations if those change.
   const reduceSource = `${warmup.isPatchPixel.toString()}\n${warmup.reduceFrame.toString()}`;
   const rebuilt = new Function(`${reduceSource}\nreturn reduceFrame;`)();
   assert.notStrictEqual(rebuilt, warmup.reduceFrame);
