@@ -47,6 +47,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
+| `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
 | `readme_operator_claims.bats` | 2 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現 |
@@ -527,6 +528,20 @@ PR / merge queue 的 commit 署名檢查（#162）。直接執行 base subtree �
 | `check_commit_attribution.sh: push 有署名 trailer 時會通過並輸出通知 (#162)` | push 範圍含 AI 署名時仍應通過並輸出通知 |
 | `check_commit_attribution.sh: PR 範圍中間的署名 trailer 會失敗並指名 sha (#162)` | HEAD 無 AI 署名時，仍須因範圍中間的 AI 署名而失敗並印出該筆 sha |
 | `main.yaml: commit-attribution job 接上 base 腳本並列入 gate.needs (#162)` | 解析 main.yaml：job 唯一 run 為 base 腳本、fetch-depth 為 0、env 與 `changes` 相同，且列入 `gate.needs` |
+
+## test/bats/smoke/devel-test/ci_no_gitlink_overlay.bats (7)
+
+git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（owv#221，Refs #191 項目 2）。直接執行 `/ci/check_no_gitlink_overlay.sh`，對象是真的暫存 git repo。
+
+| Test | Description |
+|------|-------------|
+| `check_no_gitlink_overlay.sh: index 內有 mode 160000 的 gitlink 會失敗並指名路徑 (#221)` | 以 `git update-index --add --cacheinfo 160000,<sha>,x` 加入 gitlink，必須 exit 1 並印出 `::error::tracked gitlink: x` |
+| `check_no_gitlink_overlay.sh: index 內追蹤 overlay/ 下的檔案（僅 staged）會失敗並指名路徑 (#221)` | 只 `git add overlay/x` 不 commit，必須 exit 1 並印出 `::error::tracked overlay: overlay/x` |
+| `check_no_gitlink_overlay.sh: 追蹤根目錄與子目錄的 .gitmodules 都會失敗並指名路徑 (#221)` | 根目錄 `.gitmodules` 與 `a/.gitmodules` 各自斷言 exit 1 並印出 `::error::tracked .gitmodules: <path>` |
+| `check_no_gitlink_overlay.sh: 非 git repo 的目錄 fail-closed 以 exit 2 結束 (#221)` | 目錄不是 git repo 時必須 exit 2（不是任意非 0，也不是 0），且不得印出 `OK:` |
+| `check_no_gitlink_overlay.sh: 只追蹤一般檔案的乾淨 git repo 會成功 (#221)` | 暫存 repo 只追蹤一個已 commit 的一般檔案，必須 exit 0 並印出 `OK:`（防止腳本誤判乾淨 repo 而讓 gate 永遠紅） |
+| `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
+| `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
 ## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
 
