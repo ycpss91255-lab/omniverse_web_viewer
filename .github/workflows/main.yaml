@@ -131,6 +131,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      # index 不得追蹤 gitlink / overlay/ / .gitmodules（owv#221，Refs #191 項目 2）。
+      # 放在永遠執行、已在 gate.needs 的 changes job：失敗讓 changes 紅 -> gate 紅。
+      - name: Check no gitlink/overlay/.gitmodules
+        run: bash ./script/ci/check_no_gitlink_overlay.sh
+
       - name: Select what this run needs
         id: scope
         env:
