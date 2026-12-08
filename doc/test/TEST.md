@@ -51,6 +51,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
 | `readme_operator_claims.bats` | 2 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現 |
+| `app_dir_permissions.bats` | 2 `integration` | `COPY --chown` 只設定 `dist` 的所有權，並隱式建立父目錄 `/app` 與 `/app/stream-only`。目錄權限與入口頁可讀性是出貨的 devel-test 映像建置產物的屬性，在實際建好的映像內用 `stat -c` 與 `test -r` 驗證 |
 | `no_usd_viewer_dist.bats` | 2 `integration` | Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 workflow `build_args` 的副本是兩個自家產物；兩邊各自解碼後必須是同一條只 serve entrypoint 實際 serve 的 dist 的命令。解碼用真的 shell 與 YAML parser，dist 路徑讀 `entrypoint.sh`，不在測試裡手寫 |
 | `no_upstream_submodule.bats` | 2 `integration` | Dockerfile 不得有來源在 `src/` 或 `overlay/` 的 `COPY` / `ADD`（含 `./src/` 前綴、JSON array 寫法、大小寫變體，以及整個 context 的 `COPY . /app`，僅 `ctx-listing` stage 豁免），也不得有未鎖版的 `npm install`（含 `npm i`、`npm add`、多空白寫法；只允許 `npm ci` 與 `npm install -g|--global <pkg>@<x.y.z>`）；先用正反兩組 fixture 證明 matcher 咬得到，再對真的 Dockerfile 斷言 |
 | `release_gate_workflow.bats` | 2 `integration` | `check_release_gates.py` 讀真的 `.github/workflows/main.yaml`，並對它的變體斷言；checker 與 workflow 兩個自家產物一起用真的。workflow 本身不被執行 |
@@ -155,6 +156,18 @@ owv#154 移除 serve 層 app 選擇器後，殘留的 `VIEWER_UI_MODE` 與 host.
 | Test | Description |
 |------|-------------|
 | `legacy VIEWER_UI_MODE and host.yaml viewer.ui_mode are ignored (owv#154)` | 真的 entrypoint 在 env 帶 `stream-only` / `usd-viewer` / 亂值 / 空值，以及 host.yaml 的 `viewer.ui_mode` 寫成引號值、裸值加行尾註解、亂值時，都以 exit 0 結束，且 stream-only dist 的 `*.js` 仍被 render 成測試給的 `SIGNALING_SERVER`；以前 `usd-viewer` 與亂值會 exit 1 |
+
+## test/bats/smoke/devel-test/app_dir_permissions.bats (3)
+
+owv#222 (#191 項目 3)
+
+預期擁有者與群組皆為 image 使用者，目錄權限模式為 `755`。測試範圍僅涵蓋 devel-test 映像。
+
+| Test | Description |
+|------|-------------|
+| `/app has the configured image ownership and mode (owv#222)` | `/app` 的擁有者與群組須符合映像設定的使用者，權限模式須符合探測值 |
+| `/app/stream-only has the configured image ownership and mode (owv#222)` | `/app/stream-only` 須獨立檢查，擁有者與群組須符合映像設定的使用者，權限模式須符合探測值 |
+| `configured non-root user can read the stream-only entry page (owv#222)` | 映像設定的非 root 使用者須能讀取隨映像出貨的入口頁 `/app/stream-only/dist/index.html` |
 
 ## test/bats/smoke/devel-test/no_usd_viewer_dist.bats (4)
 
