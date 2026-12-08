@@ -244,6 +244,48 @@ test('owv#143: reduceFrame counts patch-coloured pixels within tolerance, at the
   assert.equal(warmup.reduceFrame(board, THRESHOLDS, 40, 1).patchFraction, 0);
 });
 
+test('owv#264: reduceFrame rebuilt from toString() (as the spec injects it) matches the direct call', () => {
+  // owv#264 mirrors source assembly in tier-b-visual.spec.ts:282 and
+  // reconstruction at tier-b-visual.spec.ts:271. This only catches free
+  // variables missing from new Function scope (module constants, imports,
+  // closures). Node globals such as process/console exist in Node but not
+  // in the browser. Browser-only globals, canvas readback, and spec-only
+  // changes to how the source is passed are out of scope.
+  const reduceSource = `${warmup.isPatchPixel.toString()}\n${warmup.reduceFrame.toString()}`;
+  const rebuilt = new Function(`${reduceSource}\nreturn reduceFrame;`)();
+  assert.notStrictEqual(rebuilt, warmup.reduceFrame);
+
+  const rgba = new Uint8ClampedArray(100 * 4);
+  const put = (i, r, g, b) => rgba.set([r, g, b, 255], i * 4);
+  for (let i = 0; i < 100; i += 1) {
+    put(i, 128, 128, 128);
+  }
+  for (const i of [0, 2, 4, 6, 8, 1, 3]) {
+    put(i, 255, 0, 255);
+  }
+  for (const i of [10, 12, 14]) {
+    put(i, 230, 20, 225);
+  }
+  for (const i of [16, 18]) {
+    put(i, 190, 0, 255);
+  }
+
+  const every = rebuilt(rgba, THRESHOLDS, 40, 1);
+  assert.deepStrictEqual(every, warmup.reduceFrame(rgba, THRESHOLDS, 40, 1));
+  assert.strictEqual(every.sampled, 100);
+  assert.strictEqual(every.patchFraction, 0.1);
+
+  const evens = rebuilt(rgba, THRESHOLDS, 40, 2);
+  assert.deepStrictEqual(evens, warmup.reduceFrame(rgba, THRESHOLDS, 40, 2));
+  assert.strictEqual(evens.sampled, 50);
+  assert.strictEqual(evens.patchFraction, 0.16);
+
+  assert.throws(() => {
+    const withoutHelper = new Function(`${warmup.reduceFrame.toString()}\nreturn reduceFrame;`)();
+    withoutHelper(rgba, THRESHOLDS, 40, 1);
+  }, { name: 'ReferenceError', message: /isPatchPixel is not defined/ });
+});
+
 test('owv#143: the patch threshold is inclusive, through hasPatch and isVerifiedPicture', () => {
   // The threshold is read from visual_thresholds.json; the boundary values
   // below are written out as literals against the 0.01 asserted here, so the
