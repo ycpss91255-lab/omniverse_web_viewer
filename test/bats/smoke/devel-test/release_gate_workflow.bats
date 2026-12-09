@@ -3075,6 +3075,10 @@ YAML
 # item 3(a) named this bypass and said the evidence chain covers it; it does
 # not, because the swapped tree's driver can print a well-shaped attestation
 # and require_attestation.sh only checks the shape.
+# The `^        with:$` substitution matches every step with a bare `with:`
+# mapping in the workflow. Currently, it produces a violation only for Tier B's
+# `actions/upload-artifact` step. The owv#192 runtime-boot case and the owv#218
+# tier-b-visual-e2e case cover the checkouts themselves.
 @test "gates: repointing a declared checkout at another ref is caught" {
   _mutate 's|^        with:$|        with:\n          ref: refs/heads/not-the-tagged-commit|'
   run bash "${CHECK}" "${MUTATED}"
@@ -3094,6 +3098,20 @@ YAML
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[gate-job-runs-only-declared-steps]"
+  assert_output --partial "gate job 'runtime-boot'"
+}
+
+# owv#218: the runtime-boot case above only proves the bare checkout of one
+# job. tier-b-visual-e2e has its own bare checkout on a self-hosted runner;
+# the same signature comparison must catch an injected `ref:` there and name
+# the job.
+@test "gates: adding a with: input to the tier-b-visual-e2e checkout is caught (owv#218)" {
+  _mutate '/^  tier-b-visual-e2e:$/,/^  [a-z0-9-]\+:$/{/^        uses: actions\/checkout@/a\        with:\n          ref: refs/heads/not-the-tagged-commit
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[gate-job-runs-only-declared-steps]"
+  assert_output --partial "gate job 'tier-b-visual-e2e'"
 }
 
 # owv#192: owv#156 removed the gitlink and .gitmodules, so no checkout (and no

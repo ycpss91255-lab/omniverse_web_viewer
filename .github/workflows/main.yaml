@@ -131,6 +131,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      # index 不得追蹤 gitlink / overlay/ / .gitmodules（owv#221，Refs #191 項目 2）。
+      # 放在永遠執行、已在 gate.needs 的 changes job：失敗讓 changes 紅 -> gate 紅。
+      - name: Check no gitlink/overlay/.gitmodules
+        run: bash ./script/ci/check_no_gitlink_overlay.sh
+
       - name: Select what this run needs
         id: scope
         env:
@@ -863,7 +868,10 @@ jobs:
   # NOT A RELEASE GATE: nothing `needs` this job. call-release and
   # publish-image keep needing tier-b-visual-e2e directly, so this `always()`
   # can never let a release through.
+  # owv#244: merge queue 的 ruleset 28318076 要求 context `gate`，因此明確固定名稱。
+  # script/ci/check_required_checks.py 會與 script/ci/required_checks.json 比對。
   gate:
+    name: gate
     needs: [changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest

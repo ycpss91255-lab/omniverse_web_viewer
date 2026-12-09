@@ -47,12 +47,15 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
+| `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
 | `readme_operator_claims.bats` | 2 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現 |
+| `app_dir_permissions.bats` | 2 `integration` | `COPY --chown` 只設定 `dist` 的所有權，並隱式建立父目錄 `/app` 與 `/app/stream-only`。目錄權限與入口頁可讀性是出貨的 devel-test 映像建置產物的屬性，在實際建好的映像內用 `stat -c` 與 `test -r` 驗證 |
 | `no_usd_viewer_dist.bats` | 2 `integration` | Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 workflow `build_args` 的副本是兩個自家產物；兩邊各自解碼後必須是同一條只 serve entrypoint 實際 serve 的 dist 的命令。解碼用真的 shell 與 YAML parser，dist 路徑讀 `entrypoint.sh`，不在測試裡手寫 |
 | `no_upstream_submodule.bats` | 2 `integration` | Dockerfile 不得有來源在 `src/` 或 `overlay/` 的 `COPY` / `ADD`（含 `./src/` 前綴、JSON array 寫法、大小寫變體，以及整個 context 的 `COPY . /app`，僅 `ctx-listing` stage 豁免），也不得有未鎖版的 `npm install`（含 `npm i`、`npm add`、多空白寫法；只允許 `npm ci` 與 `npm install -g|--global <pkg>@<x.y.z>`）；先用正反兩組 fixture 證明 matcher 咬得到，再對真的 Dockerfile 斷言 |
 | `release_gate_workflow.bats` | 2 `integration` | `check_release_gates.py` 讀真的 `.github/workflows/main.yaml`，並對它的變體斷言；checker 與 workflow 兩個自家產物一起用真的。workflow 本身不被執行 |
+| `required_check_name.bats` | 2 `integration` | `check_required_checks.py` 離線比對出貨的 workflow 和 `required_checks.json`，用這兩份檔案的變異副本驗證違約及格式錯誤會失敗，並確認保留 `name: "gate"` 時可重新命名 job key |
 | base 提供的 specs（`.base/dist/test/bats/smoke/{shared,devel-test}/`：`entrypoint.bats`、`reproducibility.bats`、`display_env.bats`、`script_help.bats`） | 依 base 的分類 | base 擁有，與 owv 的 specs 在同一次 `bats /smoke_test/` 執行；層級由 base 的對照決定（base ADR-18 只採四層，見 software_factory#59 第 7 點），owv 不另行歸類 |
 | `runtime-test` stage（serve stream-only dist + curl 200，加兩個 posture guard） | 3 `e2e` | 對要出貨的 `runtime` 映像本身斷言：serve 起得來、沒有 passwordless root、沒有 toolchain |
 | `config-dial.spec.ts`（Playwright，`e2e-test` stage） | 3 `e2e` | 映像內用正式 entrypoint render 後 serve 真的 dist，headless Chromium 對整個 app 斷言；signaling 是不存在的測試 host（`10.20.30.40:49177`），外部系統是模擬的 |
@@ -77,7 +80,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 
 - 選擇的單位是整個 build，不是個別 suite：只要不是純文件變更，第 1–3 層就全量跑，沒有「只跑受影響的測試」。
 - 靜態檢查不是全部都有跑：`packages/stream-core` 的 `lint` script 沒有任何 stage 執行，`example` stage 的 eslint 不在 CI 的 build 路徑上（見「與規範不一致的地方」）。
-- merge queue 只等 `gate` 一個 check（`script/ci/gate_result.py`，#109）。
+- merge queue 只等 `gate` 一個 check（`script/ci/gate_result.py`，#109）。Workflow 以 `name: gate` 固定名稱，由 `required_check_name.bats` 離線驗證（owv#244）。
 - 手動 dispatch 跑第 1–3 層；第 4 層只在勾選 `run_tier_b` 或填了 `publish_image_tag` 時跑。
 - **即將改變**：#142 會讓 Tier B 不在 PR 上跑，只在 merge queue、push 到 main、tag、手動 dispatch 跑（第 4 層 PR 欄變成「不跑」）。#136 追蹤第 3 層缺少的「照部署方式啟動」：用 compose 起 `runtime` service（`env_file`、`init`、`restart` 等）目前沒有任何測試執行。
 
@@ -154,6 +157,18 @@ owv#154 移除 serve 層 app 選擇器後，殘留的 `VIEWER_UI_MODE` 與 host.
 | Test | Description |
 |------|-------------|
 | `legacy VIEWER_UI_MODE and host.yaml viewer.ui_mode are ignored (owv#154)` | 真的 entrypoint 在 env 帶 `stream-only` / `usd-viewer` / 亂值 / 空值，以及 host.yaml 的 `viewer.ui_mode` 寫成引號值、裸值加行尾註解、亂值時，都以 exit 0 結束，且 stream-only dist 的 `*.js` 仍被 render 成測試給的 `SIGNALING_SERVER`；以前 `usd-viewer` 與亂值會 exit 1 |
+
+## test/bats/smoke/devel-test/app_dir_permissions.bats (3)
+
+owv#222 (#191 項目 3)
+
+預期擁有者與群組皆為 image 使用者，目錄權限模式為 `755`。測試範圍僅涵蓋 devel-test 映像。
+
+| Test | Description |
+|------|-------------|
+| `/app has the configured image ownership and mode (owv#222)` | `/app` 的擁有者與群組須符合映像設定的使用者，權限模式須符合探測值 |
+| `/app/stream-only has the configured image ownership and mode (owv#222)` | `/app/stream-only` 須獨立檢查，擁有者與群組須符合映像設定的使用者，權限模式須符合探測值 |
+| `configured non-root user can read the stream-only entry page (owv#222)` | 映像設定的非 root 使用者須能讀取隨映像出貨的入口頁 `/app/stream-only/dist/index.html` |
 
 ## test/bats/smoke/devel-test/no_usd_viewer_dist.bats (4)
 
@@ -528,6 +543,20 @@ PR / merge queue 的 commit 署名檢查（#162）。直接執行 base subtree �
 | `check_commit_attribution.sh: PR 範圍中間的署名 trailer 會失敗並指名 sha (#162)` | HEAD 無 AI 署名時，仍須因範圍中間的 AI 署名而失敗並印出該筆 sha |
 | `main.yaml: commit-attribution job 接上 base 腳本並列入 gate.needs (#162)` | 解析 main.yaml：job 唯一 run 為 base 腳本、fetch-depth 為 0、env 與 `changes` 相同，且列入 `gate.needs` |
 
+## test/bats/smoke/devel-test/ci_no_gitlink_overlay.bats (7)
+
+git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（owv#221，Refs #191 項目 2）。直接執行 `/ci/check_no_gitlink_overlay.sh`，對象是真的暫存 git repo。
+
+| Test | Description |
+|------|-------------|
+| `check_no_gitlink_overlay.sh: index 內有 mode 160000 的 gitlink 會失敗並指名路徑 (#221)` | 以 `git update-index --add --cacheinfo 160000,<sha>,x` 加入 gitlink，必須 exit 1 並印出 `::error::tracked gitlink: x` |
+| `check_no_gitlink_overlay.sh: index 內追蹤 overlay/ 下的檔案（僅 staged）會失敗並指名路徑 (#221)` | 只 `git add overlay/x` 不 commit，必須 exit 1 並印出 `::error::tracked overlay: overlay/x` |
+| `check_no_gitlink_overlay.sh: 追蹤根目錄與子目錄的 .gitmodules 都會失敗並指名路徑 (#221)` | 根目錄 `.gitmodules` 與 `a/.gitmodules` 各自斷言 exit 1 並印出 `::error::tracked .gitmodules: <path>` |
+| `check_no_gitlink_overlay.sh: 非 git repo 的目錄 fail-closed 以 exit 2 結束 (#221)` | 目錄不是 git repo 時必須 exit 2（不是任意非 0，也不是 0），且不得印出 `OK:` |
+| `check_no_gitlink_overlay.sh: 只追蹤一般檔案的乾淨 git repo 會成功 (#221)` | 暫存 repo 只追蹤一個已 commit 的一般檔案，必須 exit 0 並印出 `OK:`（防止腳本誤判乾淨 repo 而讓 gate 永遠紅） |
+| `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
+| `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
+
 ## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
 
 `script/ci/*.py` 的 Python line coverage 關卡（#85）。關卡本身是 devel-test stage 最後的 RUN（在 `COVERAGE_PROCESS_START` 底下跑一次 bats，再 `coverage report`，低於 `test/coverage-gate/python.coveragerc` 的 `fail_under = 90` 就讓 build 失敗）；這裡測那個 RUN 看不到的接線與分母。rcfile 與 `.pth` hook 都是 devel-test 實際安裝的那一份。
@@ -564,7 +593,7 @@ PR / merge queue 的 commit 署名檢查（#162）。直接執行 base subtree �
 | `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
 | `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
 
-## test/bats/smoke/devel-test/release_gate_workflow.bats (221)
+## test/bats/smoke/devel-test/release_gate_workflow.bats (222)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
 
@@ -716,8 +745,9 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `an undeclared job on a mixed-case self-hosted scalar is caught` | Same id, the scalar `runs-on` shape |
 | `an undeclared job on an undeterminable runner is caught` | Same id, and the DECISION the tuple bug was making by accident: a runner group names machines listed in a repo setting this file cannot read, so it is refused rather than waved through. The old code refused it only because the remedy text happened to contain the words `self-hosted` |
 | `an undeclared job that calls a reusable workflow is accepted` | Acceptance pair for the rule above: a job with a job-level `uses:` declares no `runs-on` at all, and both `call-docker-build` and `call-release` are that shape -- without this exemption the shipped workflow fails its own checker |
-| `repointing a declared checkout at another ref is caught` | `[gate-job-runs-only-declared-steps]` -- `with:` was invisible to `step_signature`, so the pinned action stayed byte-identical while what it did changed: `ref:` on the gate job's own checkout replaces the tree the driver is read from. Header item 3(a) named this bypass and said the evidence chain covered it; it does not, because the swapped tree's driver can print a well-shaped attestation and `require_attestation.sh` only checks the shape |
-| `adding a with: input to a declared checkout is caught (owv#192)` | Same id. owv#156 removed the submodule, so the declared checkouts carry no `with:`; adding one to a bare checkout is a change to what the step does (replaces the old `submodules: recursive` rewrite, whose premise is gone, owv#192) |
+| `repointing a declared checkout at another ref is caught` | `[gate-job-runs-only-declared-steps]` -- `with:` was invisible to `step_signature`, so the pinned action stayed byte-identical while what it did changed: `ref:` on the gate job's own checkout replaces the tree the driver is read from. Header item 3(a) named this bypass and said the evidence chain covered it; it does not, because the swapped tree's driver can print a well-shaped attestation and `require_attestation.sh` only checks the shape. The global `^        with:$` match set currently yields a violation only for Tier B's `actions/upload-artifact` step; the checkouts themselves are covered by the owv#192 runtime-boot case and the owv#218 tier-b-visual-e2e case. |
+| `adding a with: input to a declared checkout is caught (owv#192)` | Same id. owv#156 removed the submodule, so the declared checkouts carry no `with:`; adding one to a bare checkout is a change to what the step does (replaces the old `submodules: recursive` rewrite, whose premise is gone, owv#192). This case targets the runtime-boot checkout and asserts that the violation names `gate job 'runtime-boot'`. |
+| `adding a with: input to the tier-b-visual-e2e checkout is caught (owv#218)` | `[gate-job-runs-only-declared-steps]` -- injecting `with.ref` into the bare checkout of the self-hosted tier-b-visual-e2e job reports `gate job 'tier-b-visual-e2e'` |
 | `the shipped workflow sets no submodules input (owv#192)` | No `submodules:` setting remains in `main.yaml`, and the checker still accepts the workflow |
 | `dropping runtime-boot from publish-image's needs is caught` | `[publish-image-needs-runtime-boot]` -- 沒有照部署方式啟動過的 runtime image 不能推上 GHCR（#136） |
 | `dropping publish-image's runtime-boot success requirement is caught` | `[publish-image-requires-runtime-boot-success]` -- publish-image 的 `!cancelled()` 讓被跳過的 runtime-boot 不再擋住它，只剩這一條 |
@@ -746,6 +776,37 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `gates: the module docstring says the runner labels are at least self-hosted and gpu` | owv#232 -- 以 `ast.get_docstring` 讀 checker 模組 docstring（不 import 執行、不 regex 掃原始碼），第 7 項要寫成「至少含 `self-hosted` 與 `gpu`」（`at least `self-hosted` and `gpu``），不再寫成恰好 `[self-hosted, gpu]` |
 
 `script/ci/check_release_gates.sh` and `script/ci/check_release_gates.py` are the checker, not counted specs.
+
+## test/bats/smoke/devel-test/required_check_name.bats (24)
+
+`script/ci/required_checks.json` 抄錄 main 的 merge queue ruleset 28318076 與 tag ruleset 22380777 的 required check。離線測試不查 GitHub 上生效的 ruleset，變更任一 ruleset 的 required check 時必須同步更新 JSON。Tag ruleset 保留 `call-docker-build / docker-build`，直接要求 reusable workflow 的 build check。若 tag 改用 `gate`，就會要求包含 GPU job 的總結檢查。內層的 `docker-build` 無法離線驗證。
+
+| Test | Expected result | Rationale |
+|------|-----------------|-----------|
+| `shipped workflow pins the required check name` | Pass (0) | `# why:` The shipped workflow explicitly pins the required merge queue context (`gate`). |
+| `gate without an explicit name fails` | Fail (1), `[explicit-name-missing]` | `# why:` The job key alone cannot pin the required check name. |
+| `gate renamed to gate2 fails` | Fail (1), `[name-mismatch]` | `# why:` The diagnostic must identify the required name and the renamed check. |
+| `gate key renamed to summary with quoted gate name passes` | Pass (0), reports `required check declarations hold` and `not verifiable offline` | `# why:` A quoted literal preserves the context through a job-key rename. |
+| `gate key renamed to summary without a name fails` | Fail (1), `[missing-context]` | `# why:` Once the key changes, the implicit name no longer produces gate. |
+| `gate with an expression name fails` | Fail (1), `[nonliteral-name]` | `# why:` Even an expression that evaluates to gate does not pin a literal name. |
+| `gate with an integer name fails` | Fail (1), `[nonliteral-name]` | `# why:` YAML can parse a job name as an integer. |
+| `second ordinary job named gate fails` | Fail (1), `[duplicate-context]` | `# why:` The required context must have a unique ordinary producer. |
+| `reusable workflow caller named gate fails as sole producer` | Fail (1), `[missing-context]` | `# why:` A caller's display name cannot supply an ordinary job context. |
+| `declaration requiring no-such-check fails` | Fail (1), `[missing-context]` | `# why:` The ordinary context comes from the declaration. |
+| `renamed call-docker-build key fails` | Fail (1), `[missing-workflow-call]` | `# why:` The tag context includes the caller's job key. |
+| `call-docker-build without uses fails` | Fail (1), `[missing-workflow-call]` | `# why:` The tag context requires a reusable workflow invocation at that key. |
+| `missing declaration file is an input error` | Fail (2), `error: [Errno 2] No such file or directory: '<path>'` | `# why:` The checker needs the declaration to establish the required contexts. |
+| `declaration containing invalid JSON is an input error` | Fail (2), `error: Expecting value: line 1 column 1` | `# why:` A JSON syntax error must produce a parser diagnostic. |
+| `declaration with a non-object root is an input error` | Fail (2), `error: <path> must contain a nonempty required_checks list` | `# why:` The checker requires an object containing the checks list. |
+| `declaration with an empty required_checks list is an input error` | Fail (2), `error: <path> must contain a nonempty required_checks list` | `# why:` An empty list would let the checker succeed without checking a context. |
+| `declaration with a string integration_id is an input error` | Fail (2), `error: <path> has an invalid required_checks[0] record` | `# why:` Integration IDs must be JSON integers. |
+| `declaration with an unknown kind is an input error` | Fail (2), `error: unknown required check kind 'unknown-kind'` | `# why:` The declaration must select an implemented kind of check. |
+| `declaration with no reusable context separator is an input error` | Fail (2), `error: invalid reusable workflow context 'call-docker-build'` | `# why:` The reusable context must identify both the caller and the inner check. |
+| `declaration with a blank reusable inner check is an input error` | Fail (2), `error: invalid reusable workflow context 'call-docker-build / '` | `# why:` A separator with a blank inner check is also malformed. |
+| `workflow without a jobs mapping is an input error` | Fail (2), `error: <path> must contain a jobs mapping` | `# why:` A workflow without a jobs mapping cannot produce the declared checks. |
+| `workflow with a scalar gate job is an input error` | Fail (2), `error: <path> has an invalid job entry for 'gate'` | `# why:` Job entries must be mappings before their fields can be checked. |
+| `missing workflow file is an input error` | Fail (2), `check_release_gates: cannot read workflow <path> (No such file or directory)` | `# why:` An unreadable workflow should identify the input that could not be read. |
+| `importing the checker does not run the CLI` | Pass (0), empty output | `# why:` Importing the checker must leave CLI argument parsing to the entry point. |
 
 ## test/bats/smoke/devel-test/serve_parentage.bats (2)
 
