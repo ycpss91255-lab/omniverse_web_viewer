@@ -5,7 +5,8 @@
 # (lockfile-less) `npm install`.
 #
 # The Dockerfile is the only repo file devel-test can see (at /lint/Dockerfile);
-# the git tree (gitlink, .gitmodules, overlay/) is checked by CI commands.
+# the git tree (gitlink, .gitmodules, overlay/) is checked by the CI step
+# script/ci/check_no_gitlink_overlay.sh (owv#221).
 # The path prefixes below are the literal ones from the issue acceptance
 # criteria, not derived from the Dockerfile.
 
