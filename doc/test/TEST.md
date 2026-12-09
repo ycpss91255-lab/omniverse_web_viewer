@@ -55,6 +55,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `no_usd_viewer_dist.bats` | 2 `integration` | Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 workflow `build_args` 的副本是兩個自家產物；兩邊各自解碼後必須是同一條只 serve entrypoint 實際 serve 的 dist 的命令。解碼用真的 shell 與 YAML parser，dist 路徑讀 `entrypoint.sh`，不在測試裡手寫 |
 | `no_upstream_submodule.bats` | 2 `integration` | Dockerfile 不得有來源在 `src/` 或 `overlay/` 的 `COPY` / `ADD`（含 `./src/` 前綴、JSON array 寫法、大小寫變體，以及整個 context 的 `COPY . /app`，僅 `ctx-listing` stage 豁免），也不得有未鎖版的 `npm install`（含 `npm i`、`npm add`、多空白寫法；只允許 `npm ci` 與 `npm install -g|--global <pkg>@<x.y.z>`）；先用正反兩組 fixture 證明 matcher 咬得到，再對真的 Dockerfile 斷言 |
 | `release_gate_workflow.bats` | 2 `integration` | `check_release_gates.py` 讀真的 `.github/workflows/main.yaml`，並對它的變體斷言；checker 與 workflow 兩個自家產物一起用真的。workflow 本身不被執行 |
+| `required_check_name.bats` | 2 `integration` | `check_required_checks.py` 離線比對出貨的 workflow 和 `required_checks.json`，用這兩份檔案的變異副本驗證違約及格式錯誤會失敗，並確認保留 `name: "gate"` 時可重新命名 job key |
 | base 提供的 specs（`.base/dist/test/bats/smoke/{shared,devel-test}/`：`entrypoint.bats`、`reproducibility.bats`、`display_env.bats`、`script_help.bats`） | 依 base 的分類 | base 擁有，與 owv 的 specs 在同一次 `bats /smoke_test/` 執行；層級由 base 的對照決定（base ADR-18 只採四層，見 software_factory#59 第 7 點），owv 不另行歸類 |
 | `runtime-test` stage（serve stream-only dist + curl 200，加兩個 posture guard） | 3 `e2e` | 對要出貨的 `runtime` 映像本身斷言：serve 起得來、沒有 passwordless root、沒有 toolchain |
 | `config-dial.spec.ts`（Playwright，`e2e-test` stage） | 3 `e2e` | 映像內用正式 entrypoint render 後 serve 真的 dist，headless Chromium 對整個 app 斷言；signaling 是不存在的測試 host（`10.20.30.40:49177`），外部系統是模擬的 |
@@ -79,7 +80,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 
 - 選擇的單位是整個 build，不是個別 suite：只要不是純文件變更，第 1–3 層就全量跑，沒有「只跑受影響的測試」。
 - 靜態檢查不是全部都有跑：`packages/stream-core` 的 `lint` script 沒有任何 stage 執行，`example` stage 的 eslint 不在 CI 的 build 路徑上（見「與規範不一致的地方」）。
-- merge queue 只等 `gate` 一個 check（`script/ci/gate_result.py`，#109）。
+- merge queue 只等 `gate` 一個 check（`script/ci/gate_result.py`，#109）。Workflow 以 `name: gate` 固定名稱，由 `required_check_name.bats` 離線驗證（owv#244）。
 - 手動 dispatch 跑第 1–3 層；第 4 層只在勾選 `run_tier_b` 或填了 `publish_image_tag` 時跑。
 - **即將改變**：#142 會讓 Tier B 不在 PR 上跑，只在 merge queue、push 到 main、tag、手動 dispatch 跑（第 4 層 PR 欄變成「不跑」）。#136 追蹤第 3 層缺少的「照部署方式啟動」：用 compose 起 `runtime` service（`env_file`、`init`、`restart` 等）目前沒有任何測試執行。
 
@@ -775,6 +776,37 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `gates: the module docstring says the runner labels are at least self-hosted and gpu` | owv#232 -- 以 `ast.get_docstring` 讀 checker 模組 docstring（不 import 執行、不 regex 掃原始碼），第 7 項要寫成「至少含 `self-hosted` 與 `gpu`」（`at least `self-hosted` and `gpu``），不再寫成恰好 `[self-hosted, gpu]` |
 
 `script/ci/check_release_gates.sh` and `script/ci/check_release_gates.py` are the checker, not counted specs.
+
+## test/bats/smoke/devel-test/required_check_name.bats (24)
+
+`script/ci/required_checks.json` 抄錄 main 的 merge queue ruleset 28318076 與 tag ruleset 22380777 的 required check。離線測試不查 GitHub 上生效的 ruleset，變更任一 ruleset 的 required check 時必須同步更新 JSON。Tag ruleset 保留 `call-docker-build / docker-build`，直接要求 reusable workflow 的 build check。若 tag 改用 `gate`，就會要求包含 GPU job 的總結檢查。內層的 `docker-build` 無法離線驗證。
+
+| Test | Expected result | Rationale |
+|------|-----------------|-----------|
+| `shipped workflow pins the required check name` | Pass (0) | `# why:` The shipped workflow explicitly pins the required merge queue context (`gate`). |
+| `gate without an explicit name fails` | Fail (1), `[explicit-name-missing]` | `# why:` The job key alone cannot pin the required check name. |
+| `gate renamed to gate2 fails` | Fail (1), `[name-mismatch]` | `# why:` The diagnostic must identify the required name and the renamed check. |
+| `gate key renamed to summary with quoted gate name passes` | Pass (0), reports `required check declarations hold` and `not verifiable offline` | `# why:` A quoted literal preserves the context through a job-key rename. |
+| `gate key renamed to summary without a name fails` | Fail (1), `[missing-context]` | `# why:` Once the key changes, the implicit name no longer produces gate. |
+| `gate with an expression name fails` | Fail (1), `[nonliteral-name]` | `# why:` Even an expression that evaluates to gate does not pin a literal name. |
+| `gate with an integer name fails` | Fail (1), `[nonliteral-name]` | `# why:` YAML can parse a job name as an integer. |
+| `second ordinary job named gate fails` | Fail (1), `[duplicate-context]` | `# why:` The required context must have a unique ordinary producer. |
+| `reusable workflow caller named gate fails as sole producer` | Fail (1), `[missing-context]` | `# why:` A caller's display name cannot supply an ordinary job context. |
+| `declaration requiring no-such-check fails` | Fail (1), `[missing-context]` | `# why:` The ordinary context comes from the declaration. |
+| `renamed call-docker-build key fails` | Fail (1), `[missing-workflow-call]` | `# why:` The tag context includes the caller's job key. |
+| `call-docker-build without uses fails` | Fail (1), `[missing-workflow-call]` | `# why:` The tag context requires a reusable workflow invocation at that key. |
+| `missing declaration file is an input error` | Fail (2), `error: [Errno 2] No such file or directory: '<path>'` | `# why:` The checker needs the declaration to establish the required contexts. |
+| `declaration containing invalid JSON is an input error` | Fail (2), `error: Expecting value: line 1 column 1` | `# why:` A JSON syntax error must produce a parser diagnostic. |
+| `declaration with a non-object root is an input error` | Fail (2), `error: <path> must contain a nonempty required_checks list` | `# why:` The checker requires an object containing the checks list. |
+| `declaration with an empty required_checks list is an input error` | Fail (2), `error: <path> must contain a nonempty required_checks list` | `# why:` An empty list would let the checker succeed without checking a context. |
+| `declaration with a string integration_id is an input error` | Fail (2), `error: <path> has an invalid required_checks[0] record` | `# why:` Integration IDs must be JSON integers. |
+| `declaration with an unknown kind is an input error` | Fail (2), `error: unknown required check kind 'unknown-kind'` | `# why:` The declaration must select an implemented kind of check. |
+| `declaration with no reusable context separator is an input error` | Fail (2), `error: invalid reusable workflow context 'call-docker-build'` | `# why:` The reusable context must identify both the caller and the inner check. |
+| `declaration with a blank reusable inner check is an input error` | Fail (2), `error: invalid reusable workflow context 'call-docker-build / '` | `# why:` A separator with a blank inner check is also malformed. |
+| `workflow without a jobs mapping is an input error` | Fail (2), `error: <path> must contain a jobs mapping` | `# why:` A workflow without a jobs mapping cannot produce the declared checks. |
+| `workflow with a scalar gate job is an input error` | Fail (2), `error: <path> has an invalid job entry for 'gate'` | `# why:` Job entries must be mappings before their fields can be checked. |
+| `missing workflow file is an input error` | Fail (2), `check_release_gates: cannot read workflow <path> (No such file or directory)` | `# why:` An unreadable workflow should identify the input that could not be read. |
+| `importing the checker does not run the CLI` | Pass (0), empty output | `# why:` Importing the checker must leave CLI argument parsing to the entry point. |
 
 ## test/bats/smoke/devel-test/serve_parentage.bats (2)
 
