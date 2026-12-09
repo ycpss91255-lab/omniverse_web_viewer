@@ -43,7 +43,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `examples/embedded-site-demo/test/`（`node --test`，經 `example_demo.bats` 在映像內執行） | 1 `unit` | 只測 example 自己的 `resolveTarget` |
 | `derive_image_tag.bats` | 1 `unit` | 單一腳本 `derive_image_tag.sh`，輸入是 ref 表 |
 | `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
-| `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分；stage / camera / streaming 留給第 4 層 |
+| `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
 | `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
@@ -355,9 +355,9 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `under set -e the tbv_* functions never abort the caller, in every abnormal mode` | In a child bash with `set -e`, start, stop and report run in sequence for each of error, garbage, empty, crlf and absent nvidia-smi modes and the trailing `echo reached` is still executed. The plain-call child carries the guarantee (no `||` guard; dropping the `|| peak=""` guard at `tier_b_vram.sh:114` makes the mode=error report abort it); the `( ... ) || true` form the callers use is kept for AC parity but proves only runnability, since `set -e` is suppressed on the left of `||`. Failures name the mode (owv#228, Refs #176) |
 | `more than one GPU warns and measures nothing, returns 0` | A fake `nvidia-smi` answering `1000` and `24000` (2 GPUs), the same with CRLF and trailing spaces, and three lines (3 GPUs): start warns with the GPU count (`2 GPUs` / `3 GPUs`) and `owv#226`, prints no `VRAM baseline:` line, starts no sampler (`TBV_SAMPLER_PID`, `TBV_BASELINE` empty, sample file empty), then stop returns 0 and report on a file that was never created warns and prints no `VRAM peak:`. Samples carry no GPU identity, so GPU 0's baseline against any GPU's peak would report 23000 MiB for a card that never held more than 1000 (owv#226, Refs #176) |
 
-## test/bats/smoke/devel-test/tier_b_producer.bats (13)
+## test/bats/smoke/devel-test/tier_b_producer.bats (14)
 
-The contract of `test/e2e/producer/tier_b_producer.py`, the scene Tier B looks at (#103). It used to be isaac's, baked into `isaac-stream-source` and tested there; moving it here moves the obligation, because the only other thing that runs it is Tier B -- nightly, on a GPU, where a wrong Kit setting is a 15-minute boot timeout. Checks what can be checked without Isaac Sim, in the devel-test image (copied to `/e2e-producer/`). The stage, camera and streaming need Kit and a GPU; Tier B's frame thresholds are their test.
+The contract of `test/e2e/producer/tier_b_producer.py`, the scene Tier B looks at (#103). It used to be isaac's, baked into `isaac-stream-source` and tested there; moving it here moves the obligation, because the only other thing that runs it is Tier B -- nightly, on a GPU, where a wrong Kit setting is a 15-minute boot timeout. Checks what can be checked without Isaac Sim, in the devel-test image (copied to `/e2e-producer/`). Stage authoring is checked against fake `omni.usd` and `pxr` modules (owv#265). Real USD behaviour, the camera, streaming and the rendered frame need Kit and a GPU. Tier B's frame thresholds are their test.
 
 | Test | Description |
 |------|-------------|
@@ -374,6 +374,7 @@ The contract of `test/e2e/producer/tier_b_producer.py`, the scene Tier B looks a
 | `main prints the start line before Isaac Sim, the app line after it` | Runs `main()` against a stand-in `isaacsim` that announces its import and its construction: the start line comes before the import, the app line right after `SimulationApp()` returns, and the app is still closed when the scene then fails |
 | `--help works without Isaac Sim` | Cheapest proof the file parses and its top level imports nothing heavy |
 | `the scene's patch colour is the one the verdict counts (owv#143)` | `PATCH_RGB` (the emissive magenta panel the scene adds) must equal `patchColor` in `visual_thresholds.json`, the colour the spec's final assertion and the verifier count (the warm-up and the spec's picture poll deliberately stay luma-only: they judge session health, and reloading cannot fix a wrong scene); a scene painting the patch another colour would fail every real frame on the patch check with nothing hosted saying why |
+| `the empty lit stage authors a magenta ColorPatch cube (owv#265)` | Runs the real `_build_empty_lit_stage()` against fake `omni.usd` and `pxr` modules injected into `sys.modules`, recording `Define`, `CreateInput`, `Set` and `Bind` calls. Asserts exactly one `Cube` Define at `/World/ColorPatch`, that the last `emissiveColor` write on `/World/Looks/ColorPatch/Shader` equals the literal `Vec3f(1.0, 0.0, 1.0)` independently of `PATCH_RGB` (unscaled bytes or a wrong colour fail with expected and actual values in the message), that the input type is `Color3f`, and that the patch is bound to `/World/Looks/ColorPatch`. Real USD authoring and the rendered frame stay with Tier B. |
 
 ## test/bats/smoke/devel-test/tier_b_warmup.bats (6)
 

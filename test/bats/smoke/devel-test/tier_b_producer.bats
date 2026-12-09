@@ -11,9 +11,10 @@
 # "booted fine". So the parts that can be checked without Isaac Sim are checked
 # here, in the devel-test image, which has python3 and no Isaac at all.
 #
-# What is NOT here, because it cannot be: the stage, the camera and the
-# streaming itself need Kit and a GPU. Tier B is their test, and its frame
-# thresholds are the assertion that the scene is not black.
+# Stage authoring (_build_empty_lit_stage) is checked here on CPU against fake
+# omni.usd and pxr modules (owv#265). Real USD behaviour, the camera, streaming
+# and the rendered frame need Kit and a GPU and stay with Tier B. Its frame
+# thresholds assert that the scene is not black.
 #
 # The scene is copied into the image at /e2e-producer/ by the `devel-test`
 # stage; the Tier B driver is at /ci/.
@@ -66,6 +67,204 @@ print("verdict=" + ",".join(str(c) for c in want))'
   assert_success
   assert_output "scene=255,0,255
 verdict=255,0,255"
+}
+
+# why: Nothing hosted ran _build_empty_lit_stage, so a wrong prim path or
+# emissive value could pass CPU tests (owv#265). Run the real function against
+# fake omni.usd and pxr modules and check the recorded calls. Real USD and the
+# rendered frame remain Tier B's job.
+@test "tier_b_producer: the empty lit stage authors a magenta ColorPatch cube (owv#265)" {
+  run _py '
+from types import ModuleType, SimpleNamespace
+
+events = []
+
+
+class Vec3f:
+    def __init__(self, x, y, z):
+        self.components = (x, y, z)
+
+    def __eq__(self, other):
+        return type(self) is type(other) and self.components == other.components
+
+    def __repr__(self):
+        return f"{type(self).__name__}{self.components}"
+
+
+class Vec3d(Vec3f):
+    pass
+
+
+class NoOpAttribute:
+    def Set(self, value):
+        pass
+
+
+class ShaderInput:
+    def __init__(self, owner_path, name):
+        self.owner_path = owner_path
+        self.name = name
+
+    def Set(self, value):
+        events.append(("Set", self.owner_path, self.name, value))
+
+
+class SurfaceOutput:
+    def ConnectToSource(self, *args):
+        pass
+
+
+class Handle:
+    def __init__(self, kind, path):
+        self.kind = kind
+        self.path = path
+
+    def GetPrim(self):
+        return self
+
+    def CreateSizeAttr(self, value=None):
+        return NoOpAttribute()
+
+    def CreateIntensityAttr(self, value=None):
+        return NoOpAttribute()
+
+    def CreateAngleAttr(self, value=None):
+        return NoOpAttribute()
+
+    def CreateGravityDirectionAttr(self, value=None):
+        return NoOpAttribute()
+
+    def CreateGravityMagnitudeAttr(self, value=None):
+        return NoOpAttribute()
+
+    def AddTranslateOp(self):
+        return NoOpAttribute()
+
+    def AddScaleOp(self):
+        return NoOpAttribute()
+
+    def AddRotateZOp(self):
+        return NoOpAttribute()
+
+    def AddRotateXYZOp(self):
+        return NoOpAttribute()
+
+    def CreateIdAttr(self, value):
+        pass
+
+    def CreateSurfaceOutput(self):
+        return SurfaceOutput()
+
+    def ConnectableAPI(self):
+        return self
+
+    def CreateInput(self, name, type_):
+        events.append(("CreateInput", self.path, name, type_))
+        return ShaderInput(self.path, name)
+
+
+def prim_schema(kind):
+    def define(stage, path):
+        events.append(("Define", kind, path))
+        return Handle(kind, path)
+
+    return SimpleNamespace(Define=define)
+
+
+class MaterialBindingAPI:
+    def __init__(self, prim):
+        self.prim = prim
+
+    @staticmethod
+    def Apply(prim):
+        return MaterialBindingAPI(prim)
+
+    def Bind(self, material):
+        events.append(("Bind", self.prim.path, material.path))
+
+
+class Context:
+    def new_stage(self):
+        self.stage = object()
+
+    def get_stage(self):
+        return self.stage
+
+
+def fake_module(name, parent=None):
+    qualified_name = name if parent is None else f"{parent.__name__}.{name}"
+    module = ModuleType(qualified_name)
+    sys.modules[qualified_name] = module
+    if parent is not None:
+        setattr(parent, name, module)
+    return module
+
+
+omni = fake_module("omni")
+usd = fake_module("usd", omni)
+context = Context()
+usd.get_context = lambda: context
+
+pxr = fake_module("pxr")
+Gf = fake_module("Gf", pxr)
+Gf.Vec3f = Vec3f
+Gf.Vec3d = Vec3d
+Sdf = fake_module("Sdf", pxr)
+Sdf.ValueTypeNames = SimpleNamespace(Color3f="Color3f", Float="Float")
+UsdGeom = fake_module("UsdGeom", pxr)
+UsdGeom.Tokens = SimpleNamespace(z="z")
+UsdGeom.SetStageUpAxis = lambda stage, axis: None
+UsdGeom.Xform = prim_schema("Xform")
+UsdGeom.Cube = prim_schema("Cube")
+UsdGeom.Xformable = lambda prim: prim
+UsdLux = fake_module("UsdLux", pxr)
+UsdLux.DomeLight = prim_schema("DomeLight")
+UsdLux.DistantLight = prim_schema("DistantLight")
+UsdPhysics = fake_module("UsdPhysics", pxr)
+UsdPhysics.Scene = prim_schema("Scene")
+UsdShade = fake_module("UsdShade", pxr)
+UsdShade.Material = prim_schema("Material")
+UsdShade.Shader = prim_schema("Shader")
+UsdShade.MaterialBindingAPI = MaterialBindingAPI
+
+p._build_empty_lit_stage()
+
+patch_path = "/World/ColorPatch"
+material_path = "/World/Looks/ColorPatch"
+shader_path = material_path + "/Shader"
+expected_definition = ("Define", "Cube", patch_path)
+definitions = [
+    event for event in events if event[0] == "Define" and event[2] == patch_path
+]
+assert definitions == [expected_definition], (
+    f"patch definitions expected {[expected_definition]!r} actual {definitions!r}"
+)
+
+colors = [
+    event[3] for event in events if event[:3] == ("Set", shader_path, "emissiveColor")
+]
+actual_color = colors[-1] if colors else None
+expected_color = Gf.Vec3f(1.0, 0.0, 1.0)
+assert expected_color == actual_color, (
+    f"emissiveColor expected {expected_color!r} actual {actual_color!r}"
+)
+
+input_types = [
+    event[3]
+    for event in events
+    if event[:3] == ("CreateInput", shader_path, "emissiveColor")
+]
+expected_input_types = ["Color3f"]
+assert input_types == expected_input_types, (
+    f"emissiveColor input types expected {expected_input_types!r} actual {input_types!r}"
+)
+
+expected_binding = ("Bind", patch_path, material_path)
+bindings = [event for event in events if event[:2] == ("Bind", patch_path)]
+assert expected_binding in bindings, (
+    f"patch bindings expected to include {expected_binding!r} actual {bindings!r}"
+)'
+  assert_success
 }
 
 # why: The driver passes nothing but the environment, so the defaults are the
