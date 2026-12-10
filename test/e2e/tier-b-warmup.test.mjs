@@ -244,6 +244,47 @@ test('owv#143: reduceFrame counts patch-coloured pixels within tolerance, at the
   assert.equal(warmup.reduceFrame(board, THRESHOLDS, 40, 1).patchFraction, 0);
 });
 
+test('owv#267: reduceFrame counts pixels at channel diff 64', () => {
+  // owv#267: These fixtures assume patchColor [255, 0, 255] and
+  // patchTolerance 64 from script/ci/visual_thresholds.json. The <= boundary
+  // includes pixels with a channel difference of 64.
+  assert.deepEqual(THRESHOLDS.patchColor, [255, 0, 255]);
+  assert.equal(THRESHOLDS.patchTolerance, 64);
+
+  const cases = [
+    { channel: 'R', diff: 64, pixel: [191, 0, 255, 255] },
+    { channel: 'R', diff: 63, pixel: [192, 0, 255, 255] },
+    { channel: 'G', diff: 64, pixel: [255, 64, 255, 255] },
+    { channel: 'G', diff: 63, pixel: [255, 63, 255, 255] },
+    { channel: 'B', diff: 64, pixel: [255, 0, 191, 255] },
+    { channel: 'B', diff: 63, pixel: [255, 0, 192, 255] },
+  ];
+  for (const { channel, diff, pixel } of cases) {
+    const rgba = new Uint8ClampedArray(pixel);
+    const { sampled, patchFraction } = warmup.reduceFrame(rgba, THRESHOLDS, 40, 1);
+    assert.equal(sampled, 1, `${channel} diff ${diff} samples one pixel`);
+    assert.equal(patchFraction, 1, `${channel} diff ${diff} counts as patch`);
+  }
+});
+
+test('owv#267: reduceFrame counts only diff 64 in adjacent 64/65 pairs', () => {
+  // owv#267: These fixtures assume patchColor [255, 0, 255] and
+  // patchTolerance 64 from script/ci/visual_thresholds.json.
+  assert.deepEqual(THRESHOLDS.patchColor, [255, 0, 255]);
+  assert.equal(THRESHOLDS.patchTolerance, 64);
+
+  const cases = [
+    { channel: 'R', buf: [191, 0, 255, 255, 190, 0, 255, 255] },
+    { channel: 'G', buf: [255, 64, 255, 255, 255, 65, 255, 255] },
+    { channel: 'B', buf: [255, 0, 191, 255, 255, 0, 190, 255] },
+  ];
+  for (const { channel, buf } of cases) {
+    const { sampled, patchFraction } = warmup.reduceFrame(new Uint8ClampedArray(buf), THRESHOLDS, 40, 1);
+    assert.equal(sampled, 2, `${channel} diff 64/65 pair samples two pixels`);
+    assert.equal(patchFraction, 0.5, `${channel} diff 64/65 pair counts only diff 64 as patch`);
+  }
+});
+
 test('owv#264: reduceFrame rebuilt from toString() (as the spec injects it) matches the direct call', () => {
   // owv#264 mirrors source assembly in tier-b-visual.spec.ts:282 and
   // reconstruction at tier-b-visual.spec.ts:271. This only catches free
