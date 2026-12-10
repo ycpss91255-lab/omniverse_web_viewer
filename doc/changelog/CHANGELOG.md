@@ -10,6 +10,7 @@
 ### Added
 - test：新增 bats 測試，以假 `omni.usd` / `pxr` 模組實際執行 `tier_b_producer.py` 的 `_build_empty_lit_stage()`，驗證 `/World/ColorPatch` 以 Cube 建立、其 shader 的 `emissiveColor` 為 `Vec3f(1.0, 0.0, 1.0)` 並綁定到 ColorPatch 材質；此前沒有 hosted 測試執行 stage 建構（owv#265，Refs #242）。僅測試，無使用者可見的行為變更。
 - test：新增 Node 端等價測試，驗證以 `toString()` 注入的 Tier B 畫面取樣函式與直接呼叫結果一致，並偵測對模組作用域的依賴（owv#264）。僅測試，無使用者可見的行為變更。
+- test：新增 Tier B 畫面取樣的逐通道容許值邊界測試，驗證 R、G、B 任一通道與色塊顏色差值剛好 64 的像素計入色塊比例（owv#267）。僅測試，無使用者可見的行為變更。
 - CI：新增 `script/ci/check_no_gitlink_overlay.sh`，git index 內有 mode 160000 的 gitlink 即以 exit 1 失敗並印出 `::error::tracked gitlink: <path>`；index 內追蹤 `overlay/` 下的檔案也以 exit 1 失敗並印出 `::error::tracked overlay: <path>`；index 內追蹤根目錄或任意子目錄的 `.gitmodules` 也以 exit 1 失敗並印出 `::error::tracked .gitmodules: <path>`（owv#221，Refs #191 項目 2；接線在 `changes` job 的 `Check no gitlink/overlay/.gitmodules` step，失敗會讓 `changes` 紅、進而讓 `gate` 紅；Dockerfile ctx-listing 與 `no_upstream_submodule.bats` 的註解改為點名此步驟）。
 - test：`release_gate_workflow.bats` 新增 tier-b-visual-e2e bare checkout 的 `with` 突變案例（注入 `ref:` 後須回報 `[gate-job-runs-only-declared-steps]` 與 `gate job 'tier-b-visual-e2e'`），並讓 runtime-boot 的既有案例額外斷言 `gate job 'runtime-boot'`；`repointing a declared checkout` 案例補上涵蓋範圍註解（owv#218）
 - test：新增 `app_dir_permissions.bats`，鎖定 devel-test 映像內 `/app` 與 `/app/stream-only` 的擁有者、群組與權限模式（擁有者與群組皆為 image 使用者，權限 755），並確認映像設定的非 root 使用者可讀取 `/app/stream-only/dist/index.html`（owv#222，Refs #191）。runtime 映像不在測試範圍內。僅新增測試，無使用者可見的行為變更。
