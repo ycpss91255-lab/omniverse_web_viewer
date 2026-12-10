@@ -481,14 +481,14 @@ Refusal-branch coverage for `script/ci/verify_tier_b_attestation.py`, the Python
 | `meanLuma below threshold is refused` | Below `OWV_MIN_MEAN_LUMA` default (8) |
 | `maxLuma below threshold is refused` | Below `OWV_MIN_MAX_LUMA` default (32) |
 | `brightFraction below threshold is refused` | Below `OWV_MIN_BRIGHT_FRACTION` default (0.1) |
-| `luma ok but patchFraction below threshold is refused (owv#143)` | 亮度過關但 `patchFraction` 低於 `minPatchFraction`（0.01）：isaac 預設灰格情形，exit 1 |
+| `luma ok but patchFraction below threshold is refused (owv#143)` | 亮度過關時，以門檻／略低比例配對 0.01/0.0099 或 0.016/0.0159 寫入略低值，驗證 exit 1 與診斷 `patchFraction <略低比例> < <門檻>`；其他門檻值使測試失敗 |
 | `custom threshold raises the bar` | `OWV_MIN_MEAN_LUMA=100` makes a passing frame fail |
 | `non-numeric threshold env is refused` | `env_float` rejects junk |
 | `valid doc without binding is accepted` | No `GITHUB_SHA` / `GITHUB_RUN_ID` in env |
 | `valid doc with correct binding is accepted` | Both bindings match |
-| `boundary values at threshold are accepted` | Exactly at threshold passes (>=, not >) |
+| `boundary values at threshold are accepted` | 1×1 畫面的亮度與色塊比例剛好達門檻時通過；依 0.01/0.0099 或 0.016/0.0159 配對選用門檻值，其他門檻值使測試失敗 |
 | `missing patchFraction is refused (owv#143)` | 缺 `patchFraction` 欄位的 attestation 被拒（`no 'patchFraction' field`），偽造的 attestation 不能靠省略欄位跳過色塊檢查 |
-| `patchFraction exactly at the threshold is accepted (owv#143)` | `patchFraction` 剛好等於 `minPatchFraction`（0.01）通過，下界為含邊界 |
+| `patchFraction exactly at the threshold is accepted (owv#143)` | `patchFraction` 剛好等於 `minPatchFraction` 時通過；依 0.01/0.0099 或 0.016/0.0159 配對選用門檻值，其他門檻值使測試失敗 |
 | `OWV_MIN_PATCH_FRACTION override raises the bar (owv#143)` | 同一份 attestation 預設通過，`OWV_MIN_PATCH_FRACTION=0.5` 後被拒，證明 env 覆寫真的接線 |
 
 ## test/bats/smoke/devel-test/ci_scope.bats (17)
@@ -873,6 +873,8 @@ The kernel's contract -- the ONLY package touching the NVIDIA streaming library 
 ## test/e2e/tier-b-warmup.test.mjs (17, node --test)
 
 The Tier B session warm-up decision (#126), run in the `devel-test` image by `tier_b_warmup.bats`. The frame readings are copied from the log of run 46061434067 (attempt 1 failed, attempt 2 passed), and the thresholds are read from `script/ci/visual_thresholds.json`, not restated. Covers: a session with advancing black frames that then dies is rejected and the next session accepted (the #126 regression); a session with a picture is accepted on its first advancing reading, whether it is already decoding or starts from zero frames; a frozen picture is never accepted; a producer that is black on every session fails closed after the last attempt; each session gets exactly its window; `isPicture` passes the observed picture and fails the observed black and empty frames, with inclusive bounds and both luma bounds required; `classifyReading` never treats a session's first reading as advancing, and tells advancing black frames apart from a usable session. Also: a frame whose luma passes every threshold but whose known-colour patch fraction is absent is not a verified picture (`isVerifiedPicture`, owv#143, the isaac default-grey-grid case of isaac#173); `reduceFrame` counts patch-coloured pixels within `patchTolerance` (exact, inside, just outside) at the given stride and reports 0 for the producer's grey checkerboard (owv#143). The owv#264 case rebuilds `reduceFrame` in Node from the `toString()` output of `isPatchPixel` and `reduceFrame` as the spec does, checks that it has a different function identity and returns a deeply equal result to the direct call on a 100-pixel RGBA buffer at strides 1 (`sampled: 100`, `patchFraction: 0.1`) and 2 (`sampled: 50`, `patchFraction: 0.16`), and checks for `ReferenceError: isPatchPixel is not defined` when the reducer is rebuilt without the helper and called. The first owv#267 case checks that `reduceFrame` counts a pixel whose R, G or B channel differs from `patchColor` by exactly 64 (the inclusive `patchTolerance` boundary, `<=`) as well as 63, one channel at a time, at stride 1 (`sampled: 1`, `patchFraction: 1`). The second owv#267 case places a diff-64 pixel next to a diff-65 pixel, one channel at a time, and checks at stride 1 that both pixels are sampled and only the diff-64 pixel counts toward the patch (`sampled: 2`, `patchFraction: 0.5`), excluding diff 65.
+
+The inclusive patch threshold test (owv#143, owv#279) temporarily supports the literal threshold/just-below pairs 0.01/0.0099 and 0.016/0.0159. It checks that `hasPatch` and `isVerifiedPicture` accept the exact boundary and 0.05 and reject the just-below value. Any other configured threshold fails with an explicit diagnostic.
 
 ## test/e2e/tier-b-producer-loss.test.mjs (12, node --test)
 

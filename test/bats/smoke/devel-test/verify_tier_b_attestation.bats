@@ -23,8 +23,39 @@ _valid_doc() {
 DOC
 }
 
+# owv#279: Accepting both pairs (0.01/0.0099 and 0.016/0.0159) is temporary.
+# The owv#266 PR changes minPatchFraction from 0.01 to 0.016 and narrows the
+# accepted pairs to 0.016/0.0159 alone. The owv#279 PR must merge first.
+_select_patch_pair() {
+  local threshold
+  threshold="$(python3 - "${VERIFIER%/*}/visual_thresholds.json" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+try:
+    with open(path, encoding="utf-8") as thresholds:
+        value = json.load(thresholds)["minPatchFraction"]
+    if type(value) not in (int, float):
+        raise ValueError("expected a JSON number")
+except (OSError, ValueError, KeyError, TypeError) as err:
+    sys.exit(f"cannot read numeric minPatchFraction from {path}: {err}")
+print(value)
+PY
+  )" || return 1
+
+  case "$threshold" in
+    0.01) PATCH_AT=0.01 PATCH_BELOW=0.0099 ;;
+    0.016) PATCH_AT=0.016 PATCH_BELOW=0.0159 ;;
+    *)
+      printf 'unsupported minPatchFraction %s: expected one of 0.01, 0.016\n' "$threshold" >&2
+      return 1
+      ;;
+  esac
+}
+
 _run_verifier() {
-  env -u GITHUB_SHA -u GITHUB_RUN_ID \
+  env -u GITHUB_SHA -u GITHUB_RUN_ID -u OWV_MIN_PATCH_FRACTION \
       OWV_ATTESTATION="$ATTESTATION_FILE" \
       python3 "$VERIFIER" "$@"
 }
@@ -224,13 +255,17 @@ _run_verifier_with_binding() {
 }
 
 # why: owv#143 -- luma passes (isaac default grey grid equivalent) but the
-# known-colour patch is below minPatchFraction (0.01 in visual_thresholds.json)
+# known-colour patch is just below the selected threshold.
+# Accepting both pairs (0.01/0.0099 and 0.016/0.0159) is temporary.
+# The owv#266 PR changes minPatchFraction from 0.01 to 0.016 and narrows the
+# accepted pairs to 0.016/0.0159 alone. The owv#279 PR must merge first.
 @test "verify_attestation: luma ok but patchFraction below threshold is refused (owv#143)" {
-  printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":0.0099}' \
-    > "$ATTESTATION_FILE"
+  _select_patch_pair || return 1
+  printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":%s}' \
+    "$PATCH_BELOW" > "$ATTESTATION_FILE"
   run _run_verifier
   [ "$status" -eq 1 ]
-  [[ "$output" == *"patchFraction"* ]]
+  [[ "$output" == *"patchFraction $PATCH_BELOW < $PATCH_AT"* ]]
 }
 
 # -- refusal: binding mismatch --------------------------------------------
@@ -346,10 +381,11 @@ _run_verifier_with_binding() {
   [[ "$output" == *"1920x1080"* ]]
 }
 
-# why: Exactly at threshold passes (>=, not >)
+# why: All boundaries are inclusive, including the selected patch threshold (owv#279).
 @test "verify_attestation: boundary values at threshold are accepted" {
-  printf '{"width":1,"height":1,"meanLuma":8,"maxLuma":32,"brightFraction":0.1,"patchFraction":0.01}' \
-    > "$ATTESTATION_FILE"
+  _select_patch_pair || return 1
+  printf '{"width":1,"height":1,"meanLuma":8,"maxLuma":32,"brightFraction":0.1,"patchFraction":%s}' \
+    "$PATCH_AT" > "$ATTESTATION_FILE"
   run _run_verifier
   [ "$status" -eq 0 ]
 }
@@ -364,10 +400,11 @@ _run_verifier_with_binding() {
   [[ "$output" == *"no 'patchFraction' field"* ]]
 }
 
-# why: owv#143 -- patchFraction exactly at minPatchFraction passes (inclusive)
+# why: owv#143 -- patchFraction exactly at the selected threshold passes (owv#279).
 @test "verify_attestation: patchFraction exactly at the threshold is accepted (owv#143)" {
-  printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":0.01}' \
-    > "$ATTESTATION_FILE"
+  _select_patch_pair || return 1
+  printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":%s}' \
+    "$PATCH_AT" > "$ATTESTATION_FILE"
   run _run_verifier
   [ "$status" -eq 0 ]
 }
