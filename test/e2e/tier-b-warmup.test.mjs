@@ -4,8 +4,9 @@
 // readings below are not invented: they are copied from the log of the run in
 // which #126 was observed (run 46061434067, attempt 1, job
 // `tier-b-visual-e2e`) and from the passing rerun (attempt 2). The thresholds
-// are read from the same script/ci/visual_thresholds.json the spec, the driver
-// and the attestation verifier read, never restated here.
+// are loaded from the same script/ci/visual_thresholds.json the spec, the driver
+// and the attestation verifier read. The expected boundary fixtures are literals
+// written in the test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -331,17 +332,24 @@ test('owv#264: reduceFrame rebuilt from toString() (as the spec injects it) matc
 });
 
 test('owv#143: the patch threshold is inclusive, through hasPatch and isVerifiedPicture', () => {
-  // The threshold is read from visual_thresholds.json; the boundary values
-  // below are written out as literals against the 0.01 asserted here, so the
-  // test does not compute its own answer.
-  assert.equal(THRESHOLDS.minPatchFraction, 0.01);
+  // The threshold is read from visual_thresholds.json. The two supported
+  // literal fixture sets are 0.01 (just below: 0.0099) and 0.016 (just below:
+  // 0.0159). Any other threshold fails.
+  // Accepting both is temporary. The owv#266 PR will keep only 0.016 after
+  // its prerequisite, owv#279.
+  const EXPECTED = new Map([
+    [0.01, { at: 0.01, below: 0.0099 }],
+    [0.016, { at: 0.016, below: 0.0159 }],
+  ]);
+  const pair = EXPECTED.get(THRESHOLDS.minPatchFraction);
+  assert.ok(pair, `unsupported minPatchFraction ${THRESHOLDS.minPatchFraction}: expected one of 0.01, 0.016`);
   const lit = { ...OBSERVED_PICTURE };
 
-  const atBound = { ...lit, patchFraction: 0.01 };
+  const atBound = { ...lit, patchFraction: pair.at };
   assert.equal(warmup.hasPatch(atBound, THRESHOLDS), true);
   assert.equal(warmup.isVerifiedPicture(atBound, THRESHOLDS), true);
 
-  const justBelow = { ...lit, patchFraction: 0.0099 };
+  const justBelow = { ...lit, patchFraction: pair.below };
   assert.equal(warmup.hasPatch(justBelow, THRESHOLDS), false);
   assert.equal(warmup.isVerifiedPicture(justBelow, THRESHOLDS), false);
 
