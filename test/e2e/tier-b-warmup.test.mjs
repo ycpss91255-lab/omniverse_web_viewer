@@ -332,11 +332,11 @@ test('owv#264: reduceFrame rebuilt from toString() (as the spec injects it) matc
 });
 
 test('owv#143: the patch threshold is inclusive, through hasPatch and isVerifiedPicture', () => {
-  // The threshold is read from visual_thresholds.json. The two supported
-  // literal fixture sets are 0.01 (just below: 0.0099) and 0.016 (just below:
-  // 0.0159). Any other threshold fails.
-  // Accepting both is temporary. The owv#266 PR will keep only 0.016 after
-  // its prerequisite, owv#279.
+  // The threshold is read from visual_thresholds.json.
+  // Accepting both pairs (0.01/0.0099 and 0.016/0.0159) is temporary.
+  // Any other threshold fails. The owv#266 PR changes minPatchFraction
+  // from 0.01 to 0.016 and narrows the accepted pairs to 0.016/0.0159 alone.
+  // The owv#279 PR must merge first.
   const EXPECTED = new Map([
     [0.01, { at: 0.01, below: 0.0099 }],
     [0.016, { at: 0.016, below: 0.0159 }],

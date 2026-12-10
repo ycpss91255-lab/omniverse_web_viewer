@@ -23,8 +23,9 @@ _valid_doc() {
 DOC
 }
 
-# owv#279: The tests temporarily accept two literal pairs (0.01/0.0099 and
-# 0.016/0.0159). The owv#266 PR will keep only 0.016 after owv#279.
+# owv#279: Accepting both pairs (0.01/0.0099 and 0.016/0.0159) is temporary.
+# The owv#266 PR changes minPatchFraction from 0.01 to 0.016 and narrows the
+# accepted pairs to 0.016/0.0159 alone. The owv#279 PR must merge first.
 _select_patch_pair() {
   local threshold
   threshold="$(python3 - "${VERIFIER%/*}/visual_thresholds.json" <<'PY'
@@ -253,9 +254,11 @@ _run_verifier_with_binding() {
   [[ "$output" == *"not a whole number of pixels"* ]]
 }
 
-# why: owv#143 -- luma passes (isaac default grey grid equivalent) but the known-colour patch is just below the selected threshold.
-# Accepting both literal pairs (0.01/0.0099 and 0.016/0.0159) is temporary.
-# The owv#266 PR keeps only the 0.016 threshold and requires owv#279.
+# why: owv#143 -- luma passes (isaac default grey grid equivalent) but the
+# known-colour patch is just below the selected threshold.
+# Accepting both pairs (0.01/0.0099 and 0.016/0.0159) is temporary.
+# The owv#266 PR changes minPatchFraction from 0.01 to 0.016 and narrows the
+# accepted pairs to 0.016/0.0159 alone. The owv#279 PR must merge first.
 @test "verify_attestation: luma ok but patchFraction below threshold is refused (owv#143)" {
   _select_patch_pair || return 1
   printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":%s}' \
