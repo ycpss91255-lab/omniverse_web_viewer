@@ -23,9 +23,7 @@ _valid_doc() {
 DOC
 }
 
-# owv#279: Accepting both pairs (0.01/0.0099 and 0.016/0.0159) is temporary.
-# The owv#266 PR changes minPatchFraction from 0.01 to 0.016 and narrows the
-# accepted pairs to 0.016/0.0159 alone. The owv#279 PR must merge first.
+# owv#266 narrowed the owv#279 helper to the 0.016/0.0159 pair.
 _select_patch_pair() {
   local threshold
   threshold="$(python3 - "${VERIFIER%/*}/visual_thresholds.json" <<'PY'
@@ -45,10 +43,9 @@ PY
   )" || return 1
 
   case "$threshold" in
-    0.01) PATCH_AT=0.01 PATCH_BELOW=0.0099 ;;
     0.016) PATCH_AT=0.016 PATCH_BELOW=0.0159 ;;
     *)
-      printf 'unsupported minPatchFraction %s: expected one of 0.01, 0.016\n' "$threshold" >&2
+      printf 'unsupported minPatchFraction %s: expected 0.016\n' "$threshold" >&2
       return 1
       ;;
   esac
@@ -256,9 +253,7 @@ _run_verifier_with_binding() {
 
 # why: owv#143 -- luma passes (isaac default grey grid equivalent) but the
 # known-colour patch is just below the selected threshold.
-# Accepting both pairs (0.01/0.0099 and 0.016/0.0159) is temporary.
-# The owv#266 PR changes minPatchFraction from 0.01 to 0.016 and narrows the
-# accepted pairs to 0.016/0.0159 alone. The owv#279 PR must merge first.
+# owv#266 set the threshold to 0.016 and narrowed the helper to 0.016/0.0159.
 @test "verify_attestation: luma ok but patchFraction below threshold is refused (owv#143)" {
   _select_patch_pair || return 1
   printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":%s}' \
@@ -405,6 +400,21 @@ _run_verifier_with_binding() {
   _select_patch_pair || return 1
   printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":%s}' \
     "$PATCH_AT" > "$ATTESTATION_FILE"
+  run _run_verifier
+  [ "$status" -eq 0 ]
+}
+
+# why: owv#266 measured patchFraction 0.03281079110462997 on RTX 5090 and
+# RTX 2000 Ada (4 jobs). The default floor must refuse 0.0159 and accept the measured value.
+@test "verify_attestation: default minPatchFraction is calibrated to half the measured 0.0328 (owv#266)" {
+  printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":0.0159}' \
+    > "$ATTESTATION_FILE"
+  run _run_verifier
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"patchFraction"* ]]
+
+  printf '{"width":1920,"height":1080,"meanLuma":42.5,"maxLuma":200,"brightFraction":0.65,"patchFraction":0.03281079110462997}' \
+    > "$ATTESTATION_FILE"
   run _run_verifier
   [ "$status" -eq 0 ]
 }

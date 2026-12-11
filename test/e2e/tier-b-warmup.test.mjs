@@ -333,16 +333,12 @@ test('owv#264: reduceFrame rebuilt from toString() (as the spec injects it) matc
 
 test('owv#143: the patch threshold is inclusive, through hasPatch and isVerifiedPicture', () => {
   // The threshold is read from visual_thresholds.json.
-  // Accepting both pairs (0.01/0.0099 and 0.016/0.0159) is temporary.
-  // Any other threshold fails. The owv#266 PR changes minPatchFraction
-  // from 0.01 to 0.016 and narrows the accepted pairs to 0.016/0.0159 alone.
-  // The owv#279 PR must merge first.
+  // owv#266 narrowed the accepted pair to 0.016/0.0159.
   const EXPECTED = new Map([
-    [0.01, { at: 0.01, below: 0.0099 }],
     [0.016, { at: 0.016, below: 0.0159 }],
   ]);
   const pair = EXPECTED.get(THRESHOLDS.minPatchFraction);
-  assert.ok(pair, `unsupported minPatchFraction ${THRESHOLDS.minPatchFraction}: expected one of 0.01, 0.016`);
+  assert.ok(pair, `unsupported minPatchFraction ${THRESHOLDS.minPatchFraction}: expected 0.016`);
   const lit = { ...OBSERVED_PICTURE };
 
   const atBound = { ...lit, patchFraction: pair.at };
