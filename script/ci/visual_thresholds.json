@@ -4,5 +4,5 @@
   "minBrightFraction": 0.1,
   "patchColor": [255,0,255],
   "patchTolerance": 64,
-  "minPatchFraction": 0.01
+  "minPatchFraction": 0.016
 }
