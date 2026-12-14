@@ -56,6 +56,7 @@ import { isPatchPixel, isVerifiedPicture, reduceFrame } from './tier-b-warmup.mj
 // producer 消失階段的判定與逾時預算 (owv#198)。
 import { detectionToleranceMs, judgeProducerLoss, pollUntil, producerLossBudgetMs, toObservation } from './tier-b-producer-loss.mjs';
 import { recordPictureEvidence } from './tier-b-picture-evidence.mjs';
+import { captureStatusEvidence } from './tier-b-status-evidence.mjs';
 import { captureWindow } from './tier-b-window-capture.mjs';
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
@@ -342,12 +343,23 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
     // clean recorder and everything asserted below belongs to the session that
     // actually carried a picture.
     const startedAt = Date.now();
+    let statusEvidenceCaptured = false;
     const session = await warmUpSession({
       maxAttempts: MAX_SESSION_ATTEMPTS,
       attemptWindowMs: SESSION_ATTEMPT_TIMEOUT_MS,
       thresholds: visualThresholds,
       openSession: async () => {
         await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+        if (ARTIFACT_DIR && testInfo.project.name === 'chromium-tier-b-headed' && !statusEvidenceCaptured) {
+          statusEvidenceCaptured = true;
+          await captureStatusEvidence({
+            page,
+            capture: captureWindow,
+            display: process.env.DISPLAY ?? '',
+            artifactDir: ARTIFACT_DIR,
+            screen: { width: 1280, height: 720 },
+          });
+        }
       },
       observe: async () => {
         await page.waitForTimeout(FRAME_PROGRESS_SAMPLE_MS);

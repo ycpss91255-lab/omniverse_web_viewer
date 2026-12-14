@@ -16,3 +16,13 @@ setup() {
   run grep -cF 'await recordPictureEvidence({' "${E2E}/tier-b-visual.spec.ts"
   assert_output "1"
 }
+
+@test "tier_b_spec_wiring: the spec captures the startup status through captureStatusEvidence on the headed project only" {
+  run grep -cE "^[[:blank:]]*import[[:blank:]]*\{[[:blank:]]*captureStatusEvidence[[:blank:]]*,?[[:blank:]]*\}[[:blank:]]*from[[:blank:]]*(['\"])\./tier-b-status-evidence\.mjs\1[[:blank:]]*;?" \
+    "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run grep -cF 'await captureStatusEvidence({' "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run grep -cF "testInfo.project.name === 'chromium-tier-b-headed'" "${E2E}/tier-b-visual.spec.ts"
+  [ "${output}" -ge 1 ]
+}

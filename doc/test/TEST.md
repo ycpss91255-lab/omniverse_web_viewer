@@ -47,7 +47,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `tier_b_mode_evidence.bats` | 1 `unit` | 以固定輸入與暫存目錄驗證 `writeModeEvidence` 的檔名及 JSON 內容 |
 | `tier_b_status_evidence.bats` | 1 `unit` | 驗證 `captureStatusEvidence` 的視窗狀態截圖檔名、DOM 文字、PNG 寬高與 Xvfb 畫面尺寸比對結果 |
 | `tier_b_picture_evidence.bats` | 1 `unit` | 驗證 `recordPictureEvidence` 依專案名稱選擇模式、擷取視窗與決定是否繼續產生 attestation |
-| `tier_b_spec_wiring.bats` | 1 `unit` | 檢查 Playwright spec 的畫面證據與視窗擷取函式匯入，以及畫面證據函式的呼叫次數 |
+| `tier_b_spec_wiring.bats` | 2 `unit` | 檢查 Playwright spec 的畫面證據、啟動狀態證據與視窗擷取函式匯入，以及證據函式的呼叫次數與有頭專案的名稱判斷 |
 | `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
 | `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
@@ -344,13 +344,14 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 |---|---|
 | `tier_b_picture_evidence: unit tests pass (node --test)` | 執行 `tier-b-picture-evidence.test.mjs` 並確認結束碼為 0 |
 
-## test/bats/smoke/devel-test/tier_b_spec_wiring.bats (1)
+## test/bats/smoke/devel-test/tier_b_spec_wiring.bats (2)
 
 在 `devel-test` 讀取 `/tierb/test/e2e/tier-b-visual.spec.ts`，檢查畫面證據的接線（owv#283）。
 
 | 測試 | 說明 |
 |---|---|
 | `tier_b_spec_wiring: the spec imports the evidence and window capture helpers` | 用 `grep` 確認 spec 分別從 `tier-b-picture-evidence.mjs` 與 `tier-b-window-capture.mjs` 各匯入一次 `recordPictureEvidence` 與 `captureWindow`，且只有一行含有 `await recordPictureEvidence({` |
+| `tier_b_spec_wiring: the spec captures the startup status through captureStatusEvidence on the headed project only` | 用 `grep` 確認 spec 從 `tier-b-status-evidence.mjs` 匯入一次 `captureStatusEvidence`，只有一行含有 `await captureStatusEvidence({`，且包含 `testInfo.project.name === 'chromium-tier-b-headed'` 的專案名稱判斷 |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 
