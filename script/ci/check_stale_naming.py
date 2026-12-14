@@ -44,6 +44,10 @@ def main():
 
         for name in filter(None, file_list.split(b"\0")):
             relpath = os.fsdecode(name)
+            for rule_id, pattern in rules:
+                if pattern.search(relpath):
+                    print(f"{relpath}: [{rule_id}] path")
+                    found = True
             content = (args.root / relpath).read_bytes().decode(errors="replace")
             for lineno, line in enumerate(content.splitlines(), start=1):
                 for rule_id, pattern in rules:

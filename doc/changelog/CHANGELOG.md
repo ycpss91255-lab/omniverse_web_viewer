@@ -8,7 +8,7 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
-- CI：新增 script/ci/check_stale_naming.py，讀取 `script/ci/stale_naming.json` 並掃描 Git 追蹤的檔案。目前僅有 `old-org` 規則，命中舊 org `ycpss91255-docker` 即以 exit 1 結束並印出 `path:line`（Refs owv#303）。
+- CI：新增 script/ci/check_stale_naming.py，讀取 `script/ci/stale_naming.json` 並掃描 Git 追蹤檔案的相對路徑與內容。目前僅有 `old-org` 規則，命中舊 org `ycpss91255-docker` 即以 exit 1 結束。相對路徑（含檔名）命中時印出 `path`，內容命中時印出 `path:line`（Refs owv#303）。
 - test：新增 bats 測試，以假 `omni.usd` / `pxr` 模組實際執行 `tier_b_producer.py` 的 `_build_empty_lit_stage()`，驗證 `/World/ColorPatch` 以 Cube 建立、其 shader 的 `emissiveColor` 為 `Vec3f(1.0, 0.0, 1.0)` 並綁定到 ColorPatch 材質；此前沒有 hosted 測試執行 stage 建構（owv#265，Refs #242）。僅測試，無使用者可見的行為變更。
 - test：新增 Node 端等價測試，驗證以 `toString()` 注入的 Tier B 畫面取樣函式與直接呼叫結果一致，並偵測對模組作用域的依賴（owv#264）。僅測試，無使用者可見的行為變更。
 - test：新增 Tier B 畫面取樣的逐通道容許值邊界測試，驗證 R、G、B 任一通道與色塊顏色差值剛好 64 的像素計入色塊比例（owv#267）。僅測試，無使用者可見的行為變更。

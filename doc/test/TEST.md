@@ -561,13 +561,14 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
-## test/bats/smoke/devel-test/stale_naming.bats (1)
+## test/bats/smoke/devel-test/stale_naming.bats (2)
 
 執行 `/ci/check_stale_naming.py`，用 NUL 分隔的檔案清單指定暫存目錄中要掃描的檔案（owv#303）。
 
 | Test | Description |
 |------|-------------|
 | `check_stale_naming.py: 舊 org ycpss91255-docker 出現在一般檔案會 exit 1 並指名 notes.txt:1 (#303)` | 將舊 org 名稱寫入 `notes.txt` 第一行，檢查程式須以 exit 1 結束並印出 `notes.txt:1` |
+| `check_stale_naming.py: 檔名含大小寫混用的舊 org 而內容乾淨也會 exit 1 並指名該路徑 (#303)` | 透過 NUL 分隔的檔案清單掃描內容不含舊名稱的 `docs/YCPSS91255-Docker-notes.txt`。檢查程式對相對路徑與檔案內容皆以不區分大小寫的方式比對規則，因此須以 exit 1 結束並印出該相對路徑。 |
 
 ## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
 

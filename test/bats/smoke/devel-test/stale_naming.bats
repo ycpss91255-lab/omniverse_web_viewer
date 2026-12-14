@@ -19,3 +19,17 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "notes.txt:1"
 }
+
+@test "check_stale_naming.py: 檔名含大小寫混用的舊 org 而內容乾淨也會 exit 1 並指名該路徑 (#303)" {
+  local tree="${BATS_TEST_TMPDIR}/tree"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+
+  mkdir -p "${tree}/docs"
+  printf '%s\n' 'nothing special here' > "${tree}/docs/YCPSS91255-Docker-notes.txt"
+  printf 'docs/YCPSS91255-Docker-notes.txt\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "docs/YCPSS91255-Docker-notes.txt"
+}
