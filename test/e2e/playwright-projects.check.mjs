@@ -51,3 +51,40 @@ for (const [name, headless] of [
         `${name} did not list any tests from tier-b-visual.spec.ts`);
   });
 }
+
+test('chromium-tier-b-headed sizes its window to the Xvfb screen', () => {
+  const loadArgs = (env) => {
+    const result = spawnSync('node', ['--input-type=module', '-e', `
+      import playwrightCommon from 'playwright/lib/common';
+
+      const { config } = await playwrightCommon.configLoader.loadConfigFromFile(
+          process.argv[1]);
+      const project = config.projects.find(
+          (candidate) => candidate.name === 'chromium-tier-b-headed');
+      console.log(JSON.stringify(project.use.launchOptions.args));
+    `, configPath], { cwd: e2eDir, encoding: 'utf8', env });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    return JSON.parse(result.stdout);
+  };
+
+  const customArgs = loadArgs({ ...process.env, OWV_XVFB_SCREEN: '1024x768' });
+  const defaultEnv = { ...process.env };
+  delete defaultEnv.OWV_XVFB_SCREEN;
+  const defaultArgs = loadArgs(defaultEnv);
+
+  assert.deepEqual(
+      customArgs.filter((arg) => arg.startsWith('--window-size=')),
+      ['--window-size=1024,768']);
+  assert.deepEqual(
+      defaultArgs.filter((arg) => arg.startsWith('--window-size=')),
+      ['--window-size=1280,720']);
+
+  for (const args of [customArgs, defaultArgs]) {
+    assert.deepEqual(
+        args.filter((arg) => arg.startsWith('--window-position=')),
+        ['--window-position=0,0']);
+    assert.ok(!args.some((arg) => arg === '--disable-dev-shm-usage' ||
+      arg.startsWith('--disable-dev-shm-usage=')));
+  }
+});

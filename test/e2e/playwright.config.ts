@@ -17,6 +17,7 @@ const baseURL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
 // tier-1 gate keeps Playwright's default `test-results`, which it never writes
 // to on a passing run.
 const artifactDir = process.env.OWV_ARTIFACT_DIR || '';
+const [windowWidth, windowHeight] = (process.env.OWV_XVFB_SCREEN || '1280x720').split('x');
 
 export default defineConfig({
   testDir: '.',
@@ -116,7 +117,7 @@ export default defineConfig({
             '--disable-features=WebRtcHideLocalIpsWithMdns',
             '--autoplay-policy=no-user-gesture-required',
             '--window-position=0,0',
-            '--window-size=1280,720',
+            `--window-size=${windowWidth},${windowHeight}`,
           ],
         },
       },
