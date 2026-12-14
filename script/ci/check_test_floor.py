@@ -64,6 +64,13 @@ def main():
                 for path in missing:
                     print(f"{suite['id']}: missing: {path}", file=sys.stderr)
                     exit_code = 1
+    for suite in floor["suites"]:
+        if suite["stage"] != args.stage or suite["runner"] != "playwright":
+            continue
+        report_name = f"playwright-{suite['id']}.json"
+        if not (args.reports / report_name).is_file():
+            print(f"{suite['id']}: missing report: {report_name}", file=sys.stderr)
+            exit_code = 1
     return exit_code
 
 

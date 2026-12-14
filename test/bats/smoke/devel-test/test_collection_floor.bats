@@ -68,3 +68,17 @@ setup() {
   assert_output --partial "node-core"
   assert_output --partial "packages/x/test/b.test.js"
 }
+
+@test "check_test_floor.py: e2e-test 階段缺少 chromium-loopback 專案的 Playwright 報告時以狀態碼 1 結束並回報該專案 ID (#302)" {
+  local reports="${BATS_TEST_TMPDIR}/reports"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${reports}"
+  printf '%s\n' '{"suites":[{"id":"chromium","runner":"playwright","stage":"e2e-test","min":1,"files":["test/e2e/config-dial.spec.ts"]},{"id":"chromium-loopback","runner":"playwright","stage":"e2e-test","min":1,"files":["test/e2e/status-loopback.spec.ts"]}]}' > "${floor}"
+  printf '%s\n' '{"config":{"projects":[{"name":"chromium"}]},"suites":[{"title":"config-dial.spec.ts","file":"config-dial.spec.ts","specs":[{"title":"dial","file":"config-dial.spec.ts","tests":[{"projectName":"chromium","status":"expected","results":[{"status":"passed"}]}]}]}]}' > "${reports}/playwright-chromium.json"
+
+  run python3 /ci/check_test_floor.py check --stage e2e-test --reports "${reports}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "chromium-loopback"
+}

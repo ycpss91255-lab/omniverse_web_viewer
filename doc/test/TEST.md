@@ -571,6 +571,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_test_floor.py: 清查發現未列入任何套件的 Bats 測試檔時以狀態碼 1 結束並回報該檔案 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證清查發現未列入任何套件的 Bats 測試檔時，會回報該檔案的相對路徑並以狀態碼 1 結束。 |
 | `check_test_floor.py: 清查發現 Bats 測試檔重複列入兩個套件時以狀態碼 1 結束並回報兩個套件 ID 與檔案路徑 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證同一檔案列入兩個套件時，會回報 `duplicate`、檔案路徑與兩個套件 ID，並以狀態碼 1 結束。 |
 | `check_test_floor.py: Node 套件的測試數已達下限但缺少一個檔案時以狀態碼 1 結束並回報缺少的檔案 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證 Node 套件即使達到下限，仍會在報告缺少宣告的檔案時回報套件 ID 與檔案路徑，並以狀態碼 1 結束。 |
+| `check_test_floor.py: e2e-test 階段缺少 chromium-loopback 專案的 Playwright 報告時以狀態碼 1 結束並回報該專案 ID (#302)` | 執行 `/ci/check_test_floor.py check`，驗證缺少 `playwright-chromium-loopback.json` 時會回報 `chromium-loopback` 並以狀態碼 1 結束。 |
 
 ## test/bats/smoke/devel-test/stale_naming.bats (15)
 
