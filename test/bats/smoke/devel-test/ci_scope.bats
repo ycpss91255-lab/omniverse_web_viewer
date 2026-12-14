@@ -60,9 +60,9 @@ _scope() {
   assert_output $'viewer=true\nbuild=true'
 }
 
-# why: 只改文件的 PR 不 build -- 文件的三種形式都要認得（Tier B 不在 PR 上
-# 跑，#142）
-@test "scope: a PR touching only docs selects nothing" {
+# why: 只改文件的 PR 不選 viewer，
+# 改到 README.md 或命令表檔案（doc/test/commands.toml、doc/test/COMMANDS.md）時才選 build
+@test "scope: a docs-only PR touching README selects the build only" {
   head="$(_pr_with README.md doc/test/TEST.md LICENSE)"
   run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
   assert_success
@@ -97,9 +97,9 @@ _scope() {
   assert_output $'viewer=true\nbuild=true'
 }
 
-# why: merge queue（#109）裡的每一筆和 PR 一樣依範圍選：只改文件的 PR 在
-# 佇列裡也不佔 GPU
-@test "scope: a merge_group touching only docs selects nothing" {
+# why: merge queue（#109）與 PR 使用相同規則。只改文件時不選 viewer，
+# 改到 README.md 或命令表檔案（doc/test/commands.toml、doc/test/COMMANDS.md）時才選 build
+@test "scope: a docs-only merge_group touching README selects the build only" {
   head="$(_pr_with README.md doc/test/TEST.md)"
   run _scope EVENT_NAME=merge_group BASE_SHA="${BASE}" HEAD_SHA="${head}"
   assert_success
