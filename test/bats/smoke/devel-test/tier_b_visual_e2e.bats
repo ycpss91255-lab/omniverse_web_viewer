@@ -1861,9 +1861,6 @@ _log_script() {
   grep -qF "900s in all" "${DRIVER_LOG}"
 }
 
-# why: On GitHub Actions the producer's whole timestamped log goes into the
-# job log, folded in a group, on success too: it is where the phase markers
-# come from, and the evidence upload happens only on failure
 @test "tier_b: in CI the producer's timestamped log is printed, folded" {
   _write_passing_docker_stub
   _write_attestation

@@ -3647,3 +3647,369 @@ s/^      - if: \${{ github\.ref_type == .tag. }}$/      - name: release-tree/
   assert_output --partial "verify-release-tree"
   assert_output --partial "github.ref_type == 'tag'"
 }
+
+@test "tier-b upload evidence contract: success also uploads the evidence dir, hidden files included" {
+  run python3 - "${WORKFLOW}" "/tier-b-spec/tier-b-visual.spec.ts" <<'PY'
+from pathlib import Path
+import sys
+
+import yaml
+
+workflow = yaml.safe_load(Path(sys.argv[1]).read_text(encoding="utf-8"))
+steps = workflow["jobs"]["tier-b-visual-e2e"]["steps"]
+uploads = [
+    step for step in steps
+    if step.get("uses", "").startswith("actions/upload-artifact@")
+    and step.get("with", {}).get("name") == "tier-b-visual-e2e-evidence"
+]
+if len(uploads) != 1:
+    sys.exit(f"Expected one tier-b-visual-e2e-evidence upload step, found {len(uploads)}")
+
+upload = uploads[0]
+inputs = upload["with"]
+errors = []
+for key, expected in (("path", ".tier-b-artifacts"), ("if-no-files-found", "warn")):
+    if inputs.get(key) != expected:
+        errors.append(f"{key} must be {expected!r}, got {inputs.get(key)!r}")
+
+hidden = inputs.get("include-hidden-files")
+if hidden is not True and not (isinstance(hidden, str) and hidden.lower() == "true"):
+    errors.append(f"include-hidden-files must be true, got {hidden!r}")
+
+condition = str(upload.get("if")).strip()
+if condition.startswith("${{") and condition.endswith("}}"):
+    condition = condition[3:-2].strip()
+
+flags = []
+for term in condition.split("||"):
+    term = term.strip()
+    left, operator, right = term.partition("==")
+    if term == "failure()":
+        flags.append(0)
+    elif term == "cancelled()":
+        flags.append(1)
+    elif (
+        operator
+        and left.strip() == "steps.acceptance.outcome"
+        and right.strip() in ("'success'", '"success"')
+    ):
+        flags.append(2)
+    else:
+        sys.exit(f"Unknown Tier B upload condition term: {term!r}")
+
+for environment, expected in (
+    ((False, False, True), True),
+    ((True, False, False), True),
+    ((False, True, False), True),
+    ((False, False, False), False),
+):
+    runs = any(environment[flag] for flag in flags)
+    if runs != expected:
+        failure, cancelled, acceptance_succeeded = environment
+        errors.append(
+            f"failure={failure}, cancelled={cancelled}, "
+            f"acceptance_succeeded={acceptance_succeeded}: "
+            f"expected upload to run={expected}, got {runs}"
+        )
+
+spec = Path(sys.argv[2]).read_text(encoding="utf-8")
+for call in ("saveArtifact('tier-b-frame-stats.json'", "saveArtifact('tier-b-frame.png'"):
+    if call not in spec:
+        errors.append(f"Tier B spec is missing {call!r}")
+
+if errors:
+    sys.exit("\n".join(errors))
+PY
+  assert_success
+}
+
+@test "tier_b: no source text claims the evidence upload runs only on failure" {
+  run grep -inF -e 'upload runs only on failure' -e 'upload happens only on failure' \
+    "${CHECK%/*}/tier_b_visual_e2e.sh" \
+    "${BATS_TEST_DIRNAME}/tier_b_visual_e2e.bats" \
+    "${WORKFLOW}"
+  assert_failure 1
+}
+
+@test "tier-b queue ref parsing: merge-queue refs yield the PR number, other refs yield none" {
+  local failed=0
+
+  _check_queue_ref() {
+    local ref="$1" expected="$2"
+    run python3 -I /ci/tier_b_pr_evidence.py parse-ref "${ref}"
+    if ! assert_success; then
+      printf 'parse-ref failed for %q\n' "${ref}" >&2
+      failed=1
+    elif [[ "${output}" != "${expected}" ]]; then
+      printf 'parse-ref %q expected %q, got %q\n' "${ref}" "${expected}" "${output}" >&2
+      failed=1
+    fi
+  }
+
+  _check_queue_ref 'refs/heads/gh-readonly-queue/main/pr-282-a1b2c3d' '282'
+  _check_queue_ref 'gh-readonly-queue/main/pr-7-deadbeef' '7'
+  _check_queue_ref 'refs/heads/gh-readonly-queue/main/pr-1234-0123456789abcdef0123456789abcdef01234567' '1234'
+  _check_queue_ref 'refs/heads/main' ''
+  _check_queue_ref 'gh-readonly-queue/main/pr-0-deadbeef' ''
+  _check_queue_ref 'gh-readonly-queue/main/pr-12-nothex' ''
+  _check_queue_ref 'gh-readonly-queue/main/pr-12-deadbeef/extra' ''
+  _check_queue_ref 'gh-readonly-queue/other/pr-12-deadbeef' ''
+  _check_queue_ref '' ''
+
+  return "${failed}"
+}
+
+@test "tier-b PR comment rendering: renders verdict, metrics and distinct artifact/run links; missing stats shown as unavailable" {
+  local stats="${BATS_TEST_TMPDIR}/stats.json"
+  local invalid_stats="${BATS_TEST_TMPDIR}/invalid-stats.json"
+  local hostile_stats="${BATS_TEST_TMPDIR}/hostile-stats.json"
+  local artifact_url='https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123/artifacts/456'
+  local run_url='https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123'
+
+  cat >"${stats}" <<'JSON'
+{
+  "width": 1920,
+  "height": 1080,
+  "meanLuma": 87.5,
+  "maxLuma": 255,
+  "brightFraction": 0.4125,
+  "patchFraction": 0.0625,
+  "sampled": 4096
+}
+JSON
+  printf '%s\n' '{invalid JSON' >"${invalid_stats}"
+  cat >"${hostile_stats}" <<'JSON'
+{
+  "width": "@evil [x](http://x)",
+  "height": 1080,
+  "meanLuma": "@evil [x](http://x)",
+  "brightFraction": "0.4125",
+  "patchFraction": "@evil [x](http://x)"
+}
+JSON
+
+  _assert_pr_comment() {
+    local result="$1" stats_path="$2" artifact="$3" expected
+    expected="$(cat)"
+    run python3 -I /ci/tier_b_pr_evidence.py render --result "${result}" \
+      --stats "${stats_path}" --artifact-url "${artifact}" --run-url "${run_url}"
+    assert_success || return 1
+    assert_output "${expected}"
+  }
+
+  _assert_pr_comment success "${stats}" "${artifact_url}" <<'MARKDOWN'
+### Tier B 視覺驗收：成功
+
+- 解析度：1920 x 1080
+- 平均亮度：87.5
+- 亮區比例：0.4125
+- 區塊比例：0.0625
+- 驗收產物：[下載驗收產物](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123/artifacts/456)
+- 工作流程：[查看執行紀錄](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123)
+MARKDOWN
+
+  _assert_pr_comment failure "${BATS_TEST_TMPDIR}/missing-stats.json" "${artifact_url}" <<'MARKDOWN'
+### Tier B 視覺驗收：失敗
+
+- 解析度：不可用
+- 平均亮度：不可用
+- 亮區比例：不可用
+- 區塊比例：不可用
+- 驗收產物：[下載驗收產物](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123/artifacts/456)
+- 工作流程：[查看執行紀錄](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123)
+MARKDOWN
+
+  _assert_pr_comment cancelled "${invalid_stats}" '' <<'MARKDOWN'
+### Tier B 視覺驗收：取消
+
+- 解析度：不可用
+- 平均亮度：不可用
+- 亮區比例：不可用
+- 區塊比例：不可用
+- 驗收產物：不可用
+- 工作流程：[查看執行紀錄](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123)
+MARKDOWN
+
+  _assert_pr_comment success "${hostile_stats}" "${artifact_url}" <<'MARKDOWN'
+### Tier B 視覺驗收：成功
+
+- 解析度：不可用
+- 平均亮度：不可用
+- 亮區比例：不可用
+- 區塊比例：不可用
+- 驗收產物：[下載驗收產物](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123/artifacts/456)
+- 工作流程：[查看執行紀錄](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123)
+MARKDOWN
+  refute_output --partial '@evil'
+
+  run python3 -I - "${stats}" /tier-b-spec/tier-b-visual.spec.ts <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+
+stats_keys = set(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
+spec = Path(sys.argv[2]).read_text(encoding="utf-8")
+interface = re.search(r"\binterface\s+FrameStats\s*\{([^}]*)\}", spec)
+if interface is None:
+    sys.exit("FrameStats interface is missing")
+
+frame_stats_keys = set(re.findall(r"^\s*(\w+)\s*\??:", interface[1], re.MULTILINE))
+if stats_keys != frame_stats_keys:
+    sys.exit(f"Stats fixture keys {sorted(stats_keys)} differ from FrameStats {sorted(frame_stats_keys)}")
+PY
+  assert_success
+}
+
+@test "tier-b PR evidence wiring: a hosted, non-gating reporter job posts the PR comment non-fatally" {
+  run python3 -B - "${WORKFLOW}" "${CHECKER_PY}" <<'PY'
+import importlib.util
+from pathlib import Path
+import re
+import sys
+
+import yaml
+
+
+def unwrapped(value):
+    value = str(value).strip()
+    if value.startswith("${{") and value.endswith("}}"):
+        return value[3:-2].strip()
+    return value
+
+
+def is_boolean(value, expected):
+    return value is expected or (
+        isinstance(value, str) and value.lower() == str(expected).lower()
+    )
+
+
+def dependencies(job):
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else needs
+
+
+workflow = yaml.safe_load(Path(sys.argv[1]).read_text(encoding="utf-8"))
+jobs = workflow["jobs"]
+reporter_name = "tier-b-pr-evidence"
+if reporter_name not in jobs:
+    sys.exit(f"job {reporter_name} is missing")
+
+reporter = jobs[reporter_name]
+tier_b_name = "tier-b-visual-e2e"
+tier_b = jobs.get(tier_b_name, {})
+artifact_name = "tier-b-visual-e2e-evidence"
+result_ref = f"needs.{tier_b_name}.result"
+errors = []
+
+if reporter.get("runs-on") != "ubuntu-latest":
+    errors.append(f"{reporter_name} must run on ubuntu-latest")
+if dependencies(reporter) != [tier_b_name]:
+    errors.append(f"{reporter_name} must depend only on {tier_b_name}")
+if reporter.get("permissions") != {"contents": "read", "pull-requests": "write"}:
+    errors.append(f"{reporter_name} permissions must be contents: read and pull-requests: write")
+if not is_boolean(reporter.get("continue-on-error"), True):
+    errors.append(f"{reporter_name} must have continue-on-error: true")
+
+condition = unwrapped(reporter.get("if", ""))
+terms = {" ".join(term.split()) for term in condition.split("&&")}
+if "||" in condition or terms != {
+    "always()",
+    "github.event_name == 'merge_group'",
+    f"{result_ref} != 'skipped'",
+}:
+    errors.append(f"{reporter_name} must always run on merge_group unless Tier B was skipped")
+
+if tier_b.get("permissions") != {"contents": "read"}:
+    errors.append(f"{tier_b_name} permissions must be contents: read")
+outputs = tier_b.get("outputs")
+if not isinstance(outputs, dict) or outputs.keys() != {"attestation"}:
+    errors.append("tier-b-visual-e2e outputs must stay attestation only")
+uploads = [
+    step for step in tier_b.get("steps", [])
+    if step.get("uses", "").startswith("actions/upload-artifact@")
+    and step.get("with", {}).get("name") == artifact_name
+]
+if len(uploads) != 1:
+    errors.append(f"{tier_b_name} must have one {artifact_name} upload step")
+
+if "GH_TOKEN" in reporter.get("env", {}):
+    errors.append(f"{reporter_name} must scope GH_TOKEN to the comment step")
+
+post_steps = []
+for index, step in enumerate(reporter.get("steps", []), start=1):
+    label = step.get("name") or f"step {index}"
+    action = step.get("uses", "")
+    if "uses" in step and not re.fullmatch(r".+@[0-9a-f]{40}", action):
+        errors.append(f"{label} must pin uses to a 40-hex SHA")
+    if action.startswith("actions/checkout@") and not is_boolean(
+        step.get("with", {}).get("persist-credentials"), False
+    ):
+        errors.append(f"{label} must have persist-credentials: false")
+    if action.startswith("actions/download-artifact@"):
+        if step.get("with", {}).get("name") != artifact_name:
+            errors.append(f"{label} must download {artifact_name}")
+        if not is_boolean(step.get("continue-on-error"), True):
+            errors.append(f"{label} must have continue-on-error: true")
+        if "outputs.artifact-url" in unwrapped(step.get("if", "")):
+            errors.append(f"{label} condition must not reference outputs.artifact-url")
+
+    run_text = step.get("run", "")
+    if all(marker in run_text for marker in (
+        "script/ci/tier_b_pr_evidence.py", "parse-ref", "render", "gh pr comment",
+    )):
+        post_steps.append(step)
+    elif "GH_TOKEN" in step.get("env", {}):
+        errors.append(f"{label} must not have GH_TOKEN")
+
+if len(post_steps) != 1:
+    errors.append(f"expected one comment step, found {len(post_steps)}")
+else:
+    post = post_steps[0]
+    run_text = post["run"]
+    env = post.get("env", {})
+    if "--body-file" not in run_text:
+        errors.append("comment step must use --body-file")
+    if not is_boolean(post.get("continue-on-error"), True):
+        errors.append("comment step must have continue-on-error: true")
+    if not env.get("GH_TOKEN"):
+        errors.append("comment step must provide GH_TOKEN")
+    if "${{" in run_text:
+        errors.append("comment step must pass workflow expressions through env")
+    references = {unwrapped(value) for value in env.values()}
+    if not references.intersection({"github.ref", "github.event.merge_group.head_ref"}):
+        errors.append("comment step env must carry the merge queue ref")
+    if "github.run_id" not in references:
+        errors.append("comment step env must carry github.run_id")
+    if any(".outputs.artifact-url" in reference for reference in references):
+        errors.append("comment step env must not reference .outputs.artifact-url")
+    if not re.search(
+        r"script/ci/tier_b_pr_evidence\.py[ \t]+render[ \t]+[^\n;|&]*?(?<!\S)--artifact-url(?=\s|=|$)",
+        run_text.replace("\\\n", " "),
+    ) or "#artifacts" not in run_text:
+        errors.append("comment step must pass the run's #artifacts link to render --artifact-url")
+    render_result = re.search(
+        r"""--result(?:\s+|=)["']?\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))(?=["'\s]|$)""",
+        run_text.replace("\\\n", " ").partition("render")[2],
+    )
+    if render_result is None or unwrapped(
+        env.get(render_result[1] or render_result[2])
+    ) != result_ref:
+        errors.append(f"render --result must receive {result_ref} via env")
+
+for name, job in jobs.items():
+    if name != reporter_name and reporter_name in dependencies(job):
+        errors.append(f"{name} must not depend on {reporter_name}")
+
+spec = importlib.util.spec_from_file_location("check_release_gates", sys.argv[2])
+checker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(checker)
+reason = checker.publishing_reason(checker.Workflow(sys.argv[1]), reporter_name)
+if reason:
+    errors.append(f"{reporter_name} must not publish: {reason}")
+
+if errors:
+    sys.exit("\n".join(errors))
+PY
+  assert_success
+}

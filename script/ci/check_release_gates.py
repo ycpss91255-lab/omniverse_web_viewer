@@ -2877,8 +2877,8 @@ GATE_JOB_ALLOWED_STEPS = {
     "tier-b-visual-e2e": (
         "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
         "uses:actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
-        " with:if-no-files-found=warn,name=tier-b-visual-e2e-evidence,"
-        "path=.tier-b-artifacts",
+        " with:if-no-files-found=warn,include-hidden-files=true,"
+        "name=tier-b-visual-e2e-evidence,path=.tier-b-artifacts",
         "run:docker run --rm -v \"${GITHUB_WORKSPACE}\":/w -w /w "
         "busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d"
         "11b1ab28616 sh -c ' rm -rf .tier-b-artifacts 2>/dev/null true'",
