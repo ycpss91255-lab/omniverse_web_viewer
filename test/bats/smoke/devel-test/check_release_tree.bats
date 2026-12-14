@@ -73,3 +73,35 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial 'checked-out'
 }
+
+@test "release tree rejects ambiguous rc numbering" {
+  cd "${REPO}"
+
+  git tag -a v1.2.3-rc01 -m rc 'v1.2.3-rc1^{commit}'
+  STUB_RC_SHA="$(git rev-parse 'v1.2.3-rc1^{commit}')"
+  export STUB_RC_SHA
+
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'printf "%s\n" "$*" >> "${STUB_GH_LOG}"' \
+    'if [[ "${1:-}" != run || "${2:-}" != list ]]; then' \
+    '  printf "Unexpected gh arguments: %s\n" "$*" >&2' \
+    '  exit 99' \
+    'fi' \
+    'shift 2' \
+    'while (( $# >= 2 )); do' \
+    '  if [[ "$1" == --branch ]]; then' \
+    '    printf "[{\"headBranch\":\"%s\",\"headSha\":\"%s\",\"status\":\"completed\",\"conclusion\":\"success\"}]\n" "$2" "${STUB_RC_SHA}"' \
+    '    exit 0' \
+    '  fi' \
+    '  shift' \
+    'done' \
+    'exit 99' \
+    > "${STUB_BIN}/gh"
+  chmod +x "${STUB_BIN}/gh"
+
+  run env GITHUB_REF_NAME=v1.2.3 GITHUB_REPOSITORY=ycpss91255-lab/omniverse_web_viewer /ci/check_release_tree.sh
+  assert_equal "${status}" 1
+  assert_output --partial 'rc01'
+  [[ ! -s "${STUB_GH_LOG}" ]]
+}

@@ -18,6 +18,7 @@ main() {
   fi
 
   local tags tag rc_tag='' rc_number='' number
+  local tied_tags=''
   local rc_pattern="^${release_tag//./[.]}-rc([0-9]+)$"
   if ! tags="$(git for-each-ref --format='%(refname:strip=2)' refs/tags)"; then
     printf 'Could not enumerate local tags.\n' >&2
@@ -34,9 +35,18 @@ main() {
         { (( ${#number} == ${#rc_number} )) && [[ "${number}" > "${rc_number}" ]]; }; then
         rc_tag="${tag}"
         rc_number="${number}"
+        tied_tags=''
+      elif [[ "${number}" == "${rc_number}" ]]; then
+        tied_tags+=", ${tag}"
       fi
     fi
   done <<< "${tags}"
+
+  if [[ -n "${tied_tags}" ]]; then
+    printf 'Ambiguous release candidate numbering for %s: %s%s.\n' \
+      "${release_tag}" "${rc_tag}" "${tied_tags}" >&2
+    return 1
+  fi
 
   if [[ -z "${rc_tag}" ]]; then
     printf 'No local release candidate tag found for %s.\n' "${release_tag}" >&2

@@ -564,12 +564,13 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
-## test/bats/smoke/devel-test/check_release_tree.bats (2)
+## test/bats/smoke/devel-test/check_release_tree.bats (3)
 
 | Test | Description |
 |------|-------------|
 | `release tree accepts identical content at different commits` | 正式 tag 與同版本 rc 指向不同 commit，但 Git tree 相同，且 `gh` 替身回報該 rc commit 的 CI run 已成功完成時，檢查須以 exit 0 結束。 |
 | `release tree rejects a final tag whose tree differs from the checked-out tree` | 正式 tag 的 Git tree 與 CI checkout 的 Git tree（`HEAD^{tree}`）不同時，檢查須以 exit 1 結束，並在 stderr 以 `checked-out` 指出 checkout 的 tree。 |
+| `release tree rejects ambiguous rc numbering` | 同版本的 `rc1` 與 `rc01` 並列最大 rc 編號時，檢查須以 exit 1 結束，在 stderr 列出衝突的 tag，且不得呼叫 `gh`。 |
 
 ## test/bats/smoke/devel-test/stale_naming.bats (15)
 
