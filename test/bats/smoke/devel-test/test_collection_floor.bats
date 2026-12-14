@@ -289,3 +289,17 @@ setup() {
   assert_output --partial "bats-repo"
   assert_output --partial "no collected tests: test/bats/smoke/devel-test/b.bats"
 }
+
+@test "check_test_floor.py: Playwright 報告的測試全屬其他專案時不計入該套件，以狀態碼 1 結束並回報 chromium 的 0 < 1 (#302)" {
+  local reports="${BATS_TEST_TMPDIR}/reports"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${reports}"
+  printf '%s\n' '{"suites":[{"id":"chromium","runner":"playwright","stage":"e2e-test","min":1,"files":["test/e2e/config-dial.spec.ts"]}]}' > "${floor}"
+  printf '%s\n' '{"config":{"projects":[{"name":"chromium-loopback"}]},"suites":[{"title":"config-dial.spec.ts","file":"config-dial.spec.ts","specs":[{"title":"dial","file":"config-dial.spec.ts","tests":[{"projectName":"chromium-loopback","status":"expected","results":[{"status":"passed"}]}]}]}]}' > "${reports}/playwright-chromium.json"
+
+  run python3 /ci/check_test_floor.py check --stage e2e-test --reports "${reports}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "chromium: 0 < 1"
+}
