@@ -54,3 +54,22 @@ setup() {
   assert_output --partial '--branch v1.2.3-rc1'
   assert_output --partial '--repo ycpss91255-lab/omniverse_web_viewer'
 }
+
+@test "release tree rejects a final tag whose tree differs from the checked-out tree" {
+  cd "${REPO}"
+
+  printf '%s' 'checked-out-different-bytes' > payload.txt
+  git add payload.txt
+  git commit -q -m 'change checked-out payload'
+
+  local head_tree release_tree
+  STUB_RC_SHA="$(git rev-parse 'v1.2.3-rc1^{commit}')"
+  export STUB_RC_SHA
+  head_tree="$(git rev-parse 'HEAD^{tree}')"
+  release_tree="$(git rev-parse 'v1.2.3^{tree}')"
+  [[ "${head_tree}" != "${release_tree}" ]]
+
+  run env GITHUB_REF_NAME=v1.2.3 GITHUB_REPOSITORY=ycpss91255-lab/omniverse_web_viewer /ci/check_release_tree.sh
+  assert_equal "${status}" 1
+  assert_output --partial 'checked-out'
+}

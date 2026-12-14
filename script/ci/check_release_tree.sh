@@ -43,12 +43,22 @@ main() {
     return 1
   fi
 
-  local release_tree rc_tree rc_commit
+  local release_tree rc_tree rc_commit head_tree
   if ! release_tree="$(git rev-parse --verify "refs/tags/${release_tag}^{tree}")" ||
     ! rc_tree="$(git rev-parse --verify "refs/tags/${rc_tag}^{tree}")" ||
     ! rc_commit="$(git rev-parse --verify "refs/tags/${rc_tag}^{commit}")"; then
     printf 'Could not resolve release tree or candidate commit for %s and %s.\n' \
       "${release_tag}" "${rc_tag}" >&2
+    return 1
+  fi
+
+  if ! head_tree="$(git rev-parse --verify 'HEAD^{tree}')"; then
+    printf 'Could not resolve the checked-out tree.\n' >&2
+    return 1
+  fi
+
+  if [[ "${release_tree}" != "${head_tree}" ]]; then
+    printf 'Release tree for %s differs from the checked-out tree.\n' "${release_tag}" >&2
     return 1
   fi
 
