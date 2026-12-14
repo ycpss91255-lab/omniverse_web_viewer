@@ -9,6 +9,7 @@
 
 ### Added
 - test：Playwright spec 透過 `parseXvfbScreen(OWV_XVFB_SCREEN)` 取得有頭模式的狀態截圖尺寸，並由 `tier_b_spec_wiring.bats` 驗證此接線（owv#283）。
+- test：有頭模式的畫面樣本日誌使用 `[tier-b-headed] sample:` 前綴，headless 模式保留 `[tier-b] sample:` 前綴，並由 `tier_b_spec_wiring.bats` 驗證（owv#283）。
 - test：新增 `parseXvfbScreen`（`test/e2e/tier-b-screen.mjs`），用於解析 Tier B 有頭模式的 Xvfb 畫面尺寸。未設定或空字串時採用 1280×720，格式無效時拋出錯誤，並附 Node 單元測試（owv#283）。
 - test：新增 `captureStatusEvidence`（`test/e2e/tier-b-status-evidence.mjs`），擷取視窗狀態截圖 `headed-tier-b-window-status.png`，並寫出 `headed-tier-b-window-status.json`，記錄 `#stream-status` 的 DOM 文字、PNG 寬高、尺寸是否與 Xvfb 畫面相符，以及 `statusCaptured`。截圖失敗時記錄 `statusCaptured: false` 與 `captureError`。Playwright spec 只在有頭專案且已設定 `OWV_ARTIFACT_DIR` 時，在首次暖機嘗試開啟工作階段時，緊接在首次頁面導覽後呼叫此函式一次（owv#283）。
 - test：Playwright spec `test/e2e/tier-b-visual.spec.ts` 在畫面斷言通過且已設定 `OWV_ARTIFACT_DIR` 時呼叫 `recordPictureEvidence`（`test/e2e/tier-b-picture-evidence.mjs`），依專案名稱寫出對應模式的證據，並傳入 `captureWindow`。有頭模式會擷取 `headed-tier-b-window.png`，回傳 `continueToAttestation: false`，讓 spec 在 attestation 與 producer 消失判定階段之前結束（owv#283）。 有頭視窗擷取拋出錯誤時，保留已寫出的證據 JSON，回傳 `windowCaptured: false` 與 `captureError`，不中止整個執行（owv#283）。

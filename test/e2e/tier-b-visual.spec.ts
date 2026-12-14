@@ -440,7 +440,11 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
         async () => {
           stats = await sampleFrame(page);
           // eslint-disable-next-line no-console
-          console.log(`[tier-b] sample: ${JSON.stringify(stats)}`);
+          console.log(
+            testInfo.project.name === 'chromium-tier-b-headed'
+              ? `[tier-b-headed] sample: ${JSON.stringify(stats)}`
+              : `[tier-b] sample: ${JSON.stringify(stats)}`,
+          );
           return isPicture(stats, visualThresholds);
         },
         {

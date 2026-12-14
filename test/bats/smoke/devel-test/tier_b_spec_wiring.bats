@@ -78,3 +78,11 @@ setup() {
   run grep -cE 'height:[[:blank:]]*720' "${E2E}/tier-b-visual.spec.ts"
   assert_output "0"
 }
+
+@test "tier_b_spec_wiring: headed picture samples are logged with the [tier-b-headed] prefix and the headless sample line keeps [tier-b]" {
+  run grep -cF '[tier-b-headed] sample:' "${E2E}/tier-b-visual.spec.ts"
+  [ "${output}" -ge 1 ]
+  run grep -cF '[tier-b] sample:' "${E2E}/tier-b-visual.spec.ts"
+  assert_success
+  [ "${output}" -ge 1 ]
+}

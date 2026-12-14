@@ -48,7 +48,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `tier_b_screen.bats` | 1 `unit` | 驗證 `parseXvfbScreen` 的尺寸解析、預設值與格式檢查 |
 | `tier_b_status_evidence.bats` | 1 `unit` | 驗證 `captureStatusEvidence` 的視窗狀態截圖檔名、DOM 文字、PNG 寬高與 Xvfb 畫面尺寸比對結果，並確認截圖失敗時記錄 `statusCaptured: false` 與 `captureError` |
 | `tier_b_picture_evidence.bats` | 1 `unit` | 驗證 `recordPictureEvidence` 依專案名稱選擇模式、擷取視窗與決定是否繼續產生 attestation |
-| `tier_b_spec_wiring.bats` | 3 `unit` | 檢查 Playwright spec 的畫面證據、啟動狀態證據與視窗擷取函式匯入，證據函式的呼叫次數與有頭專案的名稱判斷，以及既有首幀日誌與影格產物只由 headless 專案輸出 |
+| `tier_b_spec_wiring.bats` | 5 `unit` | 檢查 Playwright spec 的畫面證據、啟動狀態證據與視窗擷取函式匯入，證據函式的呼叫次數與有頭專案的名稱判斷，以及既有首幀日誌與影格產物只由 headless 專案輸出，並確認有頭模式的畫面樣本日誌使用 `[tier-b-headed] sample:` 前綴 |
 | `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
 | `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
@@ -354,7 +354,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 |---|---|
 | `tier_b_picture_evidence: unit tests pass (node --test)` | 執行 `tier-b-picture-evidence.test.mjs` 並確認結束碼為 0 |
 
-## test/bats/smoke/devel-test/tier_b_spec_wiring.bats (4)
+## test/bats/smoke/devel-test/tier_b_spec_wiring.bats (5)
 
 在 `devel-test` 讀取 `/tierb/test/e2e/tier-b-visual.spec.ts`，檢查畫面證據的接線（owv#283）。
 
@@ -364,6 +364,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `tier_b_spec_wiring: the spec captures the startup status through captureStatusEvidence on the headed project only` | 用 `grep` 確認 spec 從 `tier-b-status-evidence.mjs` 匯入一次 `captureStatusEvidence`，只有一行含有 `await captureStatusEvidence({`，且包含 `testInfo.project.name === 'chromium-tier-b-headed'` 的專案名稱判斷 |
 | `tier_b_spec_wiring: the legacy first-frame line and frame artifacts are emitted by the headless project only` | 用 `awk` 確認 spec 中含有 `[tier-b] first frame at`、`saveArtifact('tier-b-frame-stats.json'`、`saveArtifact('tier-b-frame.png'` 的行各出現一次，且皆直接位於 `testInfo.project.name === 'chromium-tier-b'` 的條件區塊內 |
 | `tier_b_spec_wiring: the spec derives the status capture screen from parseXvfbScreen(OWV_XVFB_SCREEN), not a literal` | 用 `grep` 確認 spec 匯入 `parseXvfbScreen` 並以 `process.env.OWV_XVFB_SCREEN` 呼叫一次，且未寫死寬度 1280 或高度 720 |
+| `tier_b_spec_wiring: headed picture samples are logged with the [tier-b-headed] prefix and the headless sample line keeps [tier-b]` | 用 `grep` 確認 spec 同時含有 `[tier-b-headed] sample:` 與 `[tier-b] sample:` 兩種日誌前綴 |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 
