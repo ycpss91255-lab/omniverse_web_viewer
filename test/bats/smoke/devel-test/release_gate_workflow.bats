@@ -3730,3 +3730,159 @@ if stats_keys != frame_stats_keys:
 PY
   assert_success
 }
+
+# why: owv#282 -- Report merge queue evidence from a hosted job without
+# giving the GPU job PR write access or adding a release dependency.
+@test "tier-b PR evidence wiring: a hosted, non-gating reporter job posts the PR comment non-fatally" {
+  run python3 -B - "${WORKFLOW}" "${CHECKER_PY}" <<'PY'
+import importlib.util
+from pathlib import Path
+import re
+import sys
+
+import yaml
+
+
+def unwrapped(value):
+    value = str(value).strip()
+    if value.startswith("${{") and value.endswith("}}"):
+        return value[3:-2].strip()
+    return value
+
+
+def is_boolean(value, expected):
+    return value is expected or (
+        isinstance(value, str) and value.lower() == str(expected).lower()
+    )
+
+
+def dependencies(job):
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else needs
+
+
+workflow = yaml.safe_load(Path(sys.argv[1]).read_text(encoding="utf-8"))
+jobs = workflow["jobs"]
+reporter_name = "tier-b-pr-evidence"
+if reporter_name not in jobs:
+    sys.exit(f"job {reporter_name} is missing")
+
+reporter = jobs[reporter_name]
+tier_b_name = "tier-b-visual-e2e"
+tier_b = jobs.get(tier_b_name, {})
+artifact_name = "tier-b-visual-e2e-evidence"
+result_ref = f"needs.{tier_b_name}.result"
+errors = []
+
+if reporter.get("runs-on") != "ubuntu-latest":
+    errors.append(f"{reporter_name} must run on ubuntu-latest")
+if dependencies(reporter) != [tier_b_name]:
+    errors.append(f"{reporter_name} must depend only on {tier_b_name}")
+if reporter.get("permissions") != {"contents": "read", "pull-requests": "write"}:
+    errors.append(f"{reporter_name} permissions must be contents: read and pull-requests: write")
+if not is_boolean(reporter.get("continue-on-error"), True):
+    errors.append(f"{reporter_name} must have continue-on-error: true")
+
+condition = unwrapped(reporter.get("if", ""))
+terms = {" ".join(term.split()) for term in condition.split("&&")}
+if "||" in condition or terms != {
+    "always()",
+    "github.event_name == 'merge_group'",
+    f"{result_ref} != 'skipped'",
+}:
+    errors.append(f"{reporter_name} must always run on merge_group unless Tier B was skipped")
+
+if tier_b.get("permissions") != {"contents": "read"}:
+    errors.append(f"{tier_b_name} permissions must be contents: read")
+outputs = tier_b.get("outputs")
+if not isinstance(outputs, dict) or outputs.keys() != {"attestation"}:
+    errors.append("tier-b-visual-e2e outputs must stay attestation only")
+uploads = [
+    step for step in tier_b.get("steps", [])
+    if step.get("uses", "").startswith("actions/upload-artifact@")
+    and step.get("with", {}).get("name") == artifact_name
+]
+if len(uploads) != 1:
+    errors.append(f"{tier_b_name} must have one {artifact_name} upload step")
+
+if "GH_TOKEN" in reporter.get("env", {}):
+    errors.append(f"{reporter_name} must scope GH_TOKEN to the comment step")
+
+post_steps = []
+for index, step in enumerate(reporter.get("steps", []), start=1):
+    label = step.get("name") or f"step {index}"
+    action = step.get("uses", "")
+    if "uses" in step and not re.fullmatch(r".+@[0-9a-f]{40}", action):
+        errors.append(f"{label} must pin uses to a 40-hex SHA")
+    if action.startswith("actions/checkout@") and not is_boolean(
+        step.get("with", {}).get("persist-credentials"), False
+    ):
+        errors.append(f"{label} must have persist-credentials: false")
+    if action.startswith("actions/download-artifact@"):
+        if step.get("with", {}).get("name") != artifact_name:
+            errors.append(f"{label} must download {artifact_name}")
+        if not is_boolean(step.get("continue-on-error"), True):
+            errors.append(f"{label} must have continue-on-error: true")
+        if "outputs.artifact-url" in unwrapped(step.get("if", "")):
+            errors.append(f"{label} condition must not reference outputs.artifact-url")
+
+    run_text = step.get("run", "")
+    if all(marker in run_text for marker in (
+        "script/ci/tier_b_pr_evidence.py", "parse-ref", "render", "gh pr comment",
+    )):
+        post_steps.append(step)
+    elif "GH_TOKEN" in step.get("env", {}):
+        errors.append(f"{label} must not have GH_TOKEN")
+
+if len(post_steps) != 1:
+    errors.append(f"expected one comment step, found {len(post_steps)}")
+else:
+    post = post_steps[0]
+    run_text = post["run"]
+    env = post.get("env", {})
+    if "--body-file" not in run_text:
+        errors.append("comment step must use --body-file")
+    if not is_boolean(post.get("continue-on-error"), True):
+        errors.append("comment step must have continue-on-error: true")
+    if not env.get("GH_TOKEN"):
+        errors.append("comment step must provide GH_TOKEN")
+    if "${{" in run_text:
+        errors.append("comment step must pass workflow expressions through env")
+    references = {unwrapped(value) for value in env.values()}
+    if not references.intersection({"github.ref", "github.event.merge_group.head_ref"}):
+        errors.append("comment step env must carry the merge queue ref")
+    if "github.run_id" not in references:
+        errors.append("comment step env must carry github.run_id")
+    if any(".outputs.artifact-url" in reference for reference in references):
+        errors.append("comment step env must not reference .outputs.artifact-url")
+    if not re.search(
+        r"script/ci/tier_b_pr_evidence\.py[ \t]+render[ \t]+[^\n;|&]*?(?<!\S)--artifact-url(?=\s|=|$)",
+        run_text.replace("\\\n", " "),
+    ) or "#artifacts" not in run_text:
+        errors.append("comment step must pass the run's #artifacts link to render --artifact-url")
+    # Allow quoted or unquoted shell variables, with or without braces.
+    render_result = re.search(
+        r"""--result(?:\s+|=)["']?\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))(?=["'\s]|$)""",
+        run_text.replace("\\\n", " ").partition("render")[2],
+    )
+    if render_result is None or unwrapped(
+        env.get(render_result[1] or render_result[2])
+    ) != result_ref:
+        errors.append(f"render --result must receive {result_ref} via env")
+
+for name, job in jobs.items():
+    if name != reporter_name and reporter_name in dependencies(job):
+        errors.append(f"{name} must not depend on {reporter_name}")
+
+spec = importlib.util.spec_from_file_location("check_release_gates", sys.argv[2])
+checker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(checker)
+reason = checker.publishing_reason(checker.Workflow(sys.argv[1]), reporter_name)
+if reason:
+    errors.append(f"{reporter_name} must not publish: {reason}")
+
+if errors:
+    sys.exit("\n".join(errors))
+PY
+  assert_success
+}
