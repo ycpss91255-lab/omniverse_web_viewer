@@ -455,6 +455,7 @@ RUN apt-get update && \
 
 COPY --from=test-tools-stage /usr/local/bin/shellcheck /usr/local/bin/shellcheck
 COPY --from=test-tools-stage /usr/local/bin/hadolint /usr/local/bin/hadolint
+COPY --from=test-tools-stage /usr/local/bin/just /usr/local/bin/just
 COPY --from=kcov-builder /usr/local/bin/kcov /usr/local/bin/kcov
 
 COPY .hadolint.yaml /lint/.hadolint.yaml

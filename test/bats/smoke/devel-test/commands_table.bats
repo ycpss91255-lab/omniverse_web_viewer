@@ -80,3 +80,71 @@ TOML
   assert_output --partial "${doc}"
   grep -qF 'runtime-boot' "${doc}"
 }
+
+@test "public recipes match the command table" {
+  local justfile_dir="${BATS_TEST_TMPDIR}"
+  local table="${BATS_TEST_TMPDIR}/commands.toml"
+  local module="${justfile_dir}/docker/mod.just"
+
+  mkdir -p "${justfile_dir}/docker"
+  cat > "${justfile_dir}/justfile" <<'JUST'
+mod docker
+
+default:
+    @true
+JUST
+  cat > "${module}" <<'JUST'
+build:
+    @true
+
+stop:
+    @true
+JUST
+  cat > "${table}" <<'TOML'
+[[command]]
+checkout = "owv"
+command = "just default"
+kind = "recipe"
+job = "call-docker-build"
+
+[[command]]
+checkout = "owv"
+command = "just docker build"
+kind = "recipe"
+job = "call-docker-build"
+
+[[command]]
+checkout = "owv"
+command = "just docker stop"
+kind = "recipe"
+job = "call-docker-build"
+
+[[command]]
+checkout = "isaac"
+command = "just run stream"
+kind = "invocation"
+reason = "Streaming requires an Isaac checkout"
+manual_step = "Run just run stream from the Isaac checkout"
+TOML
+
+  run python3 "${GENERATOR}" recipes "${table}" --justfile-dir "${justfile_dir}"
+  assert_success
+
+  printf '\ndeploy:\n    @true\n' >> "${module}"
+  run python3 "${GENERATOR}" recipes "${table}" --justfile-dir "${justfile_dir}"
+  assert_failure 1
+  assert_output --partial "just docker deploy"
+
+  cat > "${module}" <<'JUST'
+build:
+    @true
+JUST
+  run python3 "${GENERATOR}" recipes "${table}" --justfile-dir "${justfile_dir}"
+  assert_failure 1
+  assert_output --partial "just docker stop"
+
+  rm "${justfile_dir}/justfile" "${module}"
+  rmdir "${justfile_dir}/docker"
+  run python3 "${GENERATOR}" recipes "${table}" --justfile-dir "${justfile_dir}"
+  assert_failure
+}

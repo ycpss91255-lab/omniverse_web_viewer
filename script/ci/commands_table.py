@@ -1,5 +1,6 @@
 import argparse
 from pathlib import Path
+import subprocess
 import sys
 import tomllib
 
@@ -72,6 +73,51 @@ def generate(table_path: Path, output_path: Path, check: bool) -> int:
     return 1
 
 
+def recipes(table_path: Path, justfile_dir: Path) -> int:
+    try:
+        listing = subprocess.run(
+            ["just", "--list", "--list-submodules"],
+            cwd=justfile_dir,
+            capture_output=True,
+            text=True,
+        )
+    except OSError as error:
+        print(f"just: {error}", file=sys.stderr)
+        return 2
+    if listing.returncode != 0:
+        print(listing.stderr.rstrip() or f"just exited with status {listing.returncode}", file=sys.stderr)
+        return 2
+
+    listed = set()
+    modules = []
+    for line in listing.stdout.splitlines():
+        content = line.lstrip(" ")
+        level = (len(line) - len(content)) // 4
+        if not content.strip() or content.strip() == "Available recipes:":
+            continue
+        name = content.split(maxsplit=1)[0]
+        del modules[level - 1:]
+        if name.endswith(":"):
+            modules.append(name[:-1])
+        else:
+            listed.add("just " + " ".join([*modules, name]))
+
+    if not listed:
+        print("just did not list any public recipes", file=sys.stderr)
+        return 2
+
+    expected = {
+        row["command"]
+        for row in read_rows(table_path)
+        if row.get("checkout") == "owv" and row.get("kind") == "recipe"
+    }
+    for command in sorted(listed - expected):
+        print(f"{command}: recipe is not in the command table", file=sys.stderr)
+    for command in sorted(expected - listed):
+        print(f"{command}: table row is not a public recipe", file=sys.stderr)
+    return int(listed != expected)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     subcommands = parser.add_subparsers(dest="subcommand", required=True)
@@ -82,9 +128,14 @@ def main() -> int:
     generate_parser.add_argument("table", type=Path)
     generate_parser.add_argument("--output", type=Path, required=True)
     generate_parser.add_argument("--check", action="store_true")
+    recipes_parser = subcommands.add_parser("recipes")
+    recipes_parser.add_argument("table", type=Path)
+    recipes_parser.add_argument("--justfile-dir", type=Path, required=True)
     args = parser.parse_args()
     if args.subcommand == "validate":
         return validate(args.table, args.workflow)
+    if args.subcommand == "recipes":
+        return recipes(args.table, args.justfile_dir)
     return generate(args.table, args.output, args.check)
 
 
