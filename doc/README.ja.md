@@ -60,6 +60,27 @@ HTTP 200 を返し、映像は永遠に来ません。
 
 その後 `./script/setup.sh apply` を実行して `compose.yaml` を再生成します。
 
+## isaac と組み合わせて使う
+
+isaac をチェックアウトしたディレクトリで、次のコマンドを実行します。
+
+```bash
+just docker build -t stream
+just run stream
+```
+
+`Viewer:` の行に表示された URL をブラウザで開きます。
+
+既定の OWV バージョンは isaac が固定しています。リリース候補の検証などでは、`OWV_IMAGE` を指定して、その実行時だけビューアのイメージを差し替えられます。以下のタグは例なので、検証対象のタグに置き換えてください。
+
+```bash
+OWV_IMAGE=ghcr.io/ycpss91255-lab/omniverse_web_viewer:1.2.3-rc1 just run stream
+```
+
+isaac では、`network.public_ip` でアドレスを、`livestream.ports.signal` でシグナリングポートを設定します。
+
+[isaac docs](https://github.com/ycpss91255-lab/isaac#stream-viewer)
+
 ## 公開イメージ
 
 git tag を打つたびに、同じ commit から同じ CI run のなかで GitHub Release **と**対応するコンテナイメージの両方が公開されます。したがって両者は常に対で存在します — イメージからその元になった release をたどれますし、release からそのイメージも分かります：
@@ -98,13 +119,13 @@ docker run --rm -d --name owv \
 | 変数 | デフォルト値 | 用途 |
 |------|-------------|------|
 | `SIGNALING_SERVER` | `127.0.0.1` | WebRTC シグナリング用ホスト IP |
-| `SIGNALING_PORT` | `49100` | WebRTC シグナリングポート（Kit アプリの `--/app/livestream/port` と一致させる必要があります） |
+| `SIGNALING_PORT` | `49100` | WebRTC シグナリングポート（Kit アプリの `--/app/livestream/port` と一致させる必要があります）。isaac と組み合わせる場合は、isaac の `livestream.ports.signal` を使います。 |
 | `MEDIA_PORT` | null（ネゴシエーション） | WebRTC メディアポート — 未設定なら SDP でネゴシエーション、設定すると固定（D1、`stream-only` アプリのみ） |
 | `SERVE_PORT` | `5173` | 静的ファイルサーバーがリッスンするポート |
 
 `SIGNALING_SERVER`、`SIGNALING_PORT`、`MEDIA_PORT` は注入されるセンチネルです: ビルドはセンチネルを含む各チャンクを `*.js.tmpl` として保存し、entrypoint は起動のたびに `*.js.tmpl -> *.js` を再レンダリングします（冪等 — 再起動や値の変更は次回起動時に反映）。バリデーションがエスケープそのものです: 無効な値はコンテナを失敗させ（`exit 1`）、壊れた JS を焼き込みません。拒否されるのは: `A-Za-z0-9.-` 以外の文字を含む `SIGNALING_SERVER`、および `SIGNALING_PORT` / `MEDIA_PORT` / `SERVE_PORT` のいずれかが「先頭ゼロなしの 1..65535 の整数」でない場合です — したがって `80x`、`0`、`99999`、`049100` はすべて失敗します。先頭ゼロの規則は些末ではありません: ポートのセンチネルは引用符なしで置換されるため、`049100` は裸の `049100` トークンとしてレンダリングされ、strict mode では `SyntaxError` となり、コンテナは正常に起動したのにビューアは真っ黒になります。`SERVE_PORT` は設定されている場合のみ検査されます（`example` ステージは `EXAMPLE_PORT` で配信します）。また、素のポート番号でも `serve -l` のエンドポイントでも構いません — `SERVE_PORT=tcp://127.0.0.1:5173` はループバックのみにバインドし、これがビューアを全インターフェースで待ち受けさせない唯一の方法です。対応する形式はちょうど 2 つ、`<port>` と `tcp://<host>:<port>` です。`serve -l` はさらに 2 形式を挙げていますが、どちらもうっかりではなく明示的に拒否します: UNIX ドメインソケット（`unix:/path/to/socket.sock`）はこのコンテナの利用者から到達できず（ブラウザは URL を叩き、イメージ自身の serve スモークも 2 つの e2e ランナーも `http://127.0.0.1:<port>` を curl します）、Windows の名前付きパイプ（`pipe:\\.\pipe\Name`）は公開される linux/amd64 イメージには存在し得ないためです。メディアセンチネルは `stream-only` バンドル（その `streamTarget.json`）にのみ存在します。配信されるバンドルはそのレンダリング結果のみをターゲットとします: `?server=`/`?port=`/`?media=` のクエリ文字列は `npm run dev` 用の利便機能であり、ビルドされたバンドルでは無視されるため、リンク 1 本で稼働中のビューアを別のホストへ向け直すことはできません。
 
-ポート（`SIGNALING_PORT` / `MEDIA_PORT` / `SERVE_PORT`）は `.env` メカニズム（`[environment]` テーブル / `setup.toml`）で配送され、`host.yaml` でもハードコードの `-e` でもありません。`config/host.yaml` は `public_ip` のみを保持します。優先順位: `public_ip` -> `host.yaml` > env > デフォルト、ポート -> `.env`。`config/host.yaml.example` を参照。このキーは「自分のセクション」からのみ読まれます（`network.public_ip`）。このファイルは設計上ホスト上の他のコンテナと共有されるため、他人のセクションにあるキーには手を出しません。列 0（どのセクションにも属さない位置）に書かれたキーも読まれません。列 0 の `public_ip:` は entrypoint が**起動を拒否**し、そのキーが属すべきセクション名を示します: `network:` セクションが無いこと自体が異常であり（そのセクションこそこのファイルを読む理由です）、無視すれば env / デフォルトのまま誰も選んでいないアドレスへ接続しにいくことになるからです。
+Compose を単独で使う場合、ポート（`SIGNALING_PORT` / `MEDIA_PORT` / `SERVE_PORT`）は `.env` メカニズム（`[environment]` テーブル / `setup.toml`）で配送され、`host.yaml` でもハードコードの `-e` でもありません。`config/host.yaml` は `public_ip` のみを保持します。優先順位: `public_ip` -> `host.yaml` > env > デフォルト、ポート -> `.env`。`config/host.yaml.example` を参照。このキーは「自分のセクション」からのみ読まれます（`network.public_ip`）。このファイルは設計上ホスト上の他のコンテナと共有されるため、他人のセクションにあるキーには手を出しません。列 0（どのセクションにも属さない位置）に書かれたキーも読まれません。列 0 の `public_ip:` は entrypoint が**起動を拒否**し、そのキーが属すべきセクション名を示します: `network:` セクションが無いこと自体が異常であり（そのセクションこそこのファイルを読む理由です）、無視すれば env / デフォルトのまま誰も選んでいないアドレスへ接続しにいくことになるからです。isaac では、`network.public_ip` でアドレスを、`livestream.ports.signal` でシグナリングポートを設定します。
 
 ## マルチインスタンス
 
@@ -116,15 +137,15 @@ docker run --rm -d --name owv \
 
 | Kit アプリケーション | バージョン | 動作 |
 |---------------------|-----------|------|
-| Isaac Sim | 5.1.0+ | 対応 |
+| Isaac Sim | 6.2.0.1 | 対応（owv CI Tier B で digest 固定のイメージを使用して検証済み） |
 | USD Composer | Kit 107.3.1+ | 対応 |
 | USD Viewer (kit-app-template) | Kit 107.3.1+ | 対応（元々このアプリ向けに設計） |
 | NVCF ライブストリーム対応のカスタム Kit アプリ | Kit 107.3.1+ | 対応 |
 
-## 既知の制限事項（Isaac Sim 5.1.0）
+## 既知の制限事項
 
-- Kit インスタンスあたりインタラクティブクライアントは 1 つのみ（2 番目の接続は拒否されます）
-- Firefox は非対応 — Chrome/Chromium を使用してください
+- Kit インスタンスあたりインタラクティブクライアントは 1 つのみ（2 番目の接続は拒否されます）（owv CI unverified、owv CI では未検証）
+- Firefox は非対応 — Chrome/Chromium を使用してください（owv CI unverified、owv CI では未検証）
 
 ## サンプル
 
@@ -132,7 +153,7 @@ docker run --rm -d --name owv \
 
 ## トラブルシューティング
 
-- **接続拒否 / ストリームが表示されない** — `SIGNALING_SERVER` / `SIGNALING_PORT` が動作中の Kit アプリを指していること、およびその Kit アプリで NVCF ライブストリームが有効になっていることを確認してください。リモートブラウザの場合は `host.yaml` で `network.public_ip` を設定してください。`stream-only` では、接続を試みている間は `connecting to <server>:<port>...` と表示されます — 最初のフレームが描画されるまで判断材料がないため、ストリームが成立したとは決して主張しません。約 20 秒経っても映像が届かない場合は `no video from the source -- it never started. Check that it is running, then reload.` に変わります。プロデューサが後から起動した場合、実際のフレームが届いた時点でこのメッセージは自動的に消えます。ビューアはバックグラウンドでセッション開始のリトライを続けており、描画されたフレームはビューア自身が先に下した判断より優先されるためで、このケースで再読み込みは不要です。またフレームが届き続けている間、これらのリトライは沈黙します。再生中の映像はリトライの主張より優先されるため、正常に動作しているストリームの上に読み出しが描き直されることはありません。
+- **接続拒否 / ストリームが表示されない** — `SIGNALING_SERVER` / `SIGNALING_PORT` が動作中の Kit アプリを指していること、およびその Kit アプリで NVCF ライブストリームが有効になっていることを確認してください。リモートのブラウザから接続する場合は、`host.yaml` で `network.public_ip` を設定してください。isaac と組み合わせる場合は、isaac のアドレス設定 `network.public_ip` とシグナリングポート設定 `livestream.ports.signal` を確認してください。`stream-only` では、接続を試みている間は `connecting to <server>:<port>...` と表示されます — 最初のフレームが描画されるまで判断材料がないため、ストリームが成立したとは決して主張しません。約 20 秒経っても映像が届かない場合は `no video from the source -- it never started. Check that it is running, then reload.` に変わります。プロデューサが後から起動した場合、実際のフレームが届いた時点でこのメッセージは自動的に消えます。ビューアはバックグラウンドでセッション開始のリトライを続けており、描画されたフレームはビューア自身が先に下した判断より優先されるためで、このケースで再読み込みは不要です。またフレームが届き続けている間、これらのリトライは沈黙します。再生中の映像はリトライの主張より優先されるため、正常に動作しているストリームの上に読み出しが描き直されることはありません。
 - **セッション中に映像が固まり、`stream stopped -- waiting for frames to resume...` または `stream ended -- the source is gone` と表示される**（`stream-only` のみ） — ストリーム開始後に Kit のプロデューサが消えました。ビューアはストリーミングライブラリからの通知で気づきますが、ライブラリが何も知らせない場合は映像そのものから判断します（約 5 秒間、新しいフレームが来なければ十分です）。前者は映像が戻るかどうかをビューアが待っている状態です。自動で再接続は行われないため、約 15 秒以内に新しいフレームが描画されなければ後者の終了メッセージに切り替わります。Kit アプリの復旧後にページを再読み込みするのが新しいストリームを得る通常の方法ですが、フレームが実際に再び届き始めた場合は、正常に再生されている映像の上に残り続けることなく、このメッセージも自動的に消えます。ストリーミングホスト上の Kit プロセスを確認してください。
 - **コンテナが起動直後に終了する** — エントリポイントはレンダリング前に設定を検証し、無効な値はエラーメッセージとともに拒否され、壊れたビューアは起動しません。拒否されるのは: `SIGNALING_PORT` / `MEDIA_PORT` が「先頭ゼロなしの 1..65535 の整数」でない場合 — `80x`、`0`、`99999`、`049100` はすべて失敗します。`SERVE_PORT` はその整数か、ポート部分が同じ規則を満たす `tcp://<host>:<port>` エンドポイントのどちらかでなければ拒否されます（`serve -l` の残り 2 形式 `unix:` / `pipe:` は理由付きで明示的に拒否します）。ほかに、不正な文字を含む `SIGNALING_SERVER`（`host.yaml` の値末尾に紛れ込んだインライン `#` コメントを含む）、存在するが読み取れない `host.yaml`、あるいは `public_ip` を読み取り対象のセクション（`network:`）の外に書いた `host.yaml`。最後のケースは黙って無視せず拒否します — 無視すれば env / デフォルトのまま起動し、誰も選んでいないアドレスへ接続することになるからです。表示された環境変数 / `host.yaml` の値を修正してください。
 - **ブラウザコンソールを開く**（F12） — WebRTC の接続エラーはそこに記録されます。

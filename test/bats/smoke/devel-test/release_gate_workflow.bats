@@ -115,6 +115,35 @@ _mutate() {
   fi
 }
 
+_drop_tier_b_attestation() {
+  awk '
+    /^[^ #]|^  [^ #]/ { tier_b = ($0 == "  tier-b-visual-e2e:") }
+    in_outputs && (!tier_b || /^    [^ #]/) { flush() }
+    tier_b && /^    outputs:[[:space:]]*$/ { header = $0; in_outputs = 1; next }
+    in_outputs && /^      attestation:/ { removed++; next }
+    in_outputs {
+      if (/^      [^ #]/) sibling = 1
+      body = body $0 ORS
+      next
+    }
+    { print }
+    END { if (in_outputs) flush(); if (removed != 1) exit 1 }
+    function flush() {
+      if (sibling) print header
+      printf "%s", body
+      in_outputs = sibling = 0
+      body = ""
+    }
+  ' "${WORKFLOW}" > "${MUTATED}" || {
+    echo "could not remove exactly one tier-b attestation output" >&2
+    return 1
+  }
+  if cmp -s "${MUTATED}" "${WORKFLOW}"; then
+    echo "mutation matched nothing, so this case proves nothing" >&2
+    return 1
+  fi
+}
+
 # _append_job: append the job on stdin to a copy of the shipped workflow.
 _append_job() {
   { cat "${WORKFLOW}"; cat; } > "${MUTATED}"
@@ -2317,13 +2346,72 @@ JOB
 # maintainer) would make next.
 
 @test "gates: tier-b publishes its attestation as a job output" {
-  # Only the outputs block whose next line is the attestation: since #106 the
-  # `changes` job has an `outputs:` of its own earlier in the file, and a
-  # range starting at the first `outputs:` deleted everything in between.
-  _mutate '/^    outputs:$/{N;/\n      attestation:/d}'
+  _drop_tier_b_attestation
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[picture-leaves-evidence]"
+}
+
+@test "gates: tier-b attestation removal keeps outputs siblings parseable" {
+  local workflow_with_sibling="${TMP}/workflow-with-sibling.yaml"
+  awk '
+    /^  [^ ]/ { in_tier_b = ($0 == "  tier-b-visual-e2e:") }
+    /^    [^ ]/ { in_outputs = in_tier_b && ($0 == "    outputs:") }
+    { print }
+    in_outputs && /^      attestation:/ { print "      artifact-url: example" }
+  ' "${WORKFLOW}" > "${workflow_with_sibling}"
+  if cmp -s "${WORKFLOW}" "${workflow_with_sibling}"; then
+    echo "could not add an artifact-url output to tier-b-visual-e2e" >&2
+    return 1
+  fi
+
+  local WORKFLOW="${workflow_with_sibling}"
+  _drop_tier_b_attestation
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "[picture-leaves-evidence]"
+  assert_output --partial "does not declare an 'attestation' output"
+
+  [ "$(( $(wc -l < "${WORKFLOW}") - $(wc -l < "${MUTATED}") ))" -eq 1 ]
+  run diff "${WORKFLOW}" "${MUTATED}"
+  assert_failure 1
+  [ "$(printf '%s\n' "${output}" | sed -n '/^[<>]/p')" = "< $(grep '^      attestation:' "${WORKFLOW}")" ]
+}
+
+@test "gates: tier-b attestation removal edits only the attestation line" {
+  local shipped_workflow="${WORKFLOW}"
+  _drop_tier_b_attestation
+  [ "$(( $(wc -l < "${WORKFLOW}") - $(wc -l < "${MUTATED}") ))" -eq 2 ]
+  [ "$(grep -c '^    outputs:$' "${MUTATED}")" -eq 1 ]
+  run diff "${WORKFLOW}" "${MUTATED}"
+  assert_failure 1
+  [ "$(printf '%s\n' "${output}" | sed -n '/^[<>]/p')" = "$(printf '<     outputs:\n< %s\n' "$(grep '^      attestation:' "${WORKFLOW}")")" ]
+
+  local WORKFLOW
+  local after
+  for after in 0 1; do
+    WORKFLOW="${TMP}/workflow-with-before-${after}.yaml"
+    awk -v after="${after}" '
+      /^  [^ ]/ { in_tier_b = ($0 == "  tier-b-visual-e2e:") }
+      /^    [^ ]/ { in_outputs = in_tier_b && ($0 == "    outputs:") }
+      { print }
+      in_outputs && /^    outputs:$/ { print "      artifact-url: example" }
+      in_outputs && /^      attestation:/ {
+        if (after) print "      artifact-name: example"
+        inserted++
+      }
+      END { if (inserted != 1) exit 1 }
+    ' "${shipped_workflow}" > "${WORKFLOW}" || return 1
+    _drop_tier_b_attestation
+    run bash "${CHECK}" "${MUTATED}"
+    assert_failure 1
+    assert_output --partial "does not declare an 'attestation' output"
+
+    [ "$(( $(wc -l < "${WORKFLOW}") - $(wc -l < "${MUTATED}") ))" -eq 1 ]
+    run diff "${WORKFLOW}" "${MUTATED}"
+    assert_failure 1
+    [ "$(printf '%s\n' "${output}" | sed -n '/^[<>]/p')" = "< $(grep '^      attestation:' "${WORKFLOW}")" ]
+  done
 }
 
 @test "gates: the acceptance step keeps the id its output is read from" {

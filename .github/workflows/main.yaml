@@ -136,6 +136,9 @@ jobs:
       - name: Check no gitlink/overlay/.gitmodules
         run: bash ./script/ci/check_no_gitlink_overlay.sh
 
+      - name: Check no stale naming
+        run: python3 script/ci/check_stale_naming.py
+
       - name: Select what this run needs
         id: scope
         env:

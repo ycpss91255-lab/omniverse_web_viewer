@@ -48,9 +48,10 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
 | `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
+| `stale_naming.bats` | 15 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
-| `readme_operator_claims.bats` | 2 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現 |
+| `readme_operator_claims.bats` | 8 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現。另比對四語 README 的 isaac 操作說明，檢查指令、環境變數與設定鍵是否齊全。另比對四語 README 的 Isaac Sim 相容性表版本與 Tier B 釘選的版本一致（owv#285）。檢查四語 README 的「已知限制」標題已移除版本號，且每條限制都標註 `owv CI unverified`（owv#285）。 |
 | `app_dir_permissions.bats` | 2 `integration` | `COPY --chown` 只設定 `dist` 的所有權，並隱式建立父目錄 `/app` 與 `/app/stream-only`。目錄權限與入口頁可讀性是出貨的 devel-test 映像建置產物的屬性，在實際建好的映像內用 `stat -c` 與 `test -r` 驗證 |
 | `no_usd_viewer_dist.bats` | 2 `integration` | Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 workflow `build_args` 的副本是兩個自家產物；兩邊各自解碼後必須是同一條只 serve entrypoint 實際 serve 的 dist 的命令。解碼用真的 shell 與 YAML parser，dist 路徑讀 `entrypoint.sh`，不在測試裡手寫 |
 | `no_upstream_submodule.bats` | 2 `integration` | Dockerfile 不得有來源在 `src/` 或 `overlay/` 的 `COPY` / `ADD`（含 `./src/` 前綴、JSON array 寫法、大小寫變體，以及整個 context 的 `COPY . /app`，僅 `ctx-listing` stage 豁免），也不得有未鎖版的 `npm install`（含 `npm i`、`npm add`、多空白寫法；只允許 `npm ci` 與 `npm install -g|--global <pkg>@<x.y.z>`）；先用正反兩組 fixture 證明 matcher 咬得到，再對真的 Dockerfile 斷言 |
@@ -63,7 +64,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `tier-b-visual.spec.ts`（Tier B，`tier-b-visual-e2e` job） | 4 `external` | 接真的外部系統：NVIDIA 的 `nvcr.io/nvidia/isaac-sim` 映像（digest 釘住）在 self-hosted GPU runner 上當 producer，斷言真的畫面不是黑的 |
 | 人工 GPU 驗收 | 5 `acceptance` | 維護者在真的 GPU 主機上開瀏覽器確認：`stream-only` 開機直接進 stream、不用點、有畫面。不在 CI 裡 |
 | 靜態檢查：ShellCheck（`devel-test`：`/lint/`、`/ci/*.sh`）、Hadolint（`devel-test`：`Dockerfile`）、eslint（`stream-only-build`：`stream-only`；`example` stage：`embedded-site-demo`）、`check_release_gates.py` 的 byte-compile（`release_gate_workflow.bats`） | 靜態檢查 | 不執行受測程式 |
-| coverage 門檻 | 門檻（目前沒有） | owv 現在沒有任何 coverage 門檻；#85 追蹤 JS 與 Python 90% 門檻，預定放在 `devel-test` stage 或 CI workflow |
+| coverage 門檻 | JS 與 Python 的行覆蓋率門檻（各 90%） | JS：`stream-core` 的 `npm test` 用 Node 測試執行器量測 `src/**` 的行覆蓋率，`--test-coverage-lines=90` 由 `stream-only-build` 與 `example` 兩個 stage 執行。Python：`test/coverage-gate/python.coveragerc` 設定 `source = /ci` 與 `fail_under = 90`，納入 `/ci` 下每個 `.py`（由 `script/ci/` 複製而來，包含 `script/ci/*.py`），未執行的檔案以 0% 計，沒有排除項目。Dockerfile 的 `devel-test` 透過 `.pth` 收集 bats 啟動的 Python 子行程覆蓋率，合併後以 `coverage report` 執行行覆蓋率門檻。Shell 沒有 coverage 門檻。 |
 
 ### 每一層在哪些階段執行（`main.yaml` 現況）
 
@@ -82,7 +83,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 - 靜態檢查不是全部都有跑：`packages/stream-core` 的 `lint` script 沒有任何 stage 執行，`example` stage 的 eslint 不在 CI 的 build 路徑上（見「與規範不一致的地方」）。
 - merge queue 只等 `gate` 一個 check（`script/ci/gate_result.py`，#109）。Workflow 以 `name: gate` 固定名稱，由 `required_check_name.bats` 離線驗證（owv#244）。
 - 手動 dispatch 跑第 1–3 層；第 4 層只在勾選 `run_tier_b` 或填了 `publish_image_tag` 時跑。
-- **即將改變**：#142 會讓 Tier B 不在 PR 上跑，只在 merge queue、push 到 main、tag、手動 dispatch 跑（第 4 層 PR 欄變成「不跑」）。#136 追蹤第 3 層缺少的「照部署方式啟動」：用 compose 起 `runtime` service（`env_file`、`init`、`restart` 等）目前沒有任何測試執行。
+- **即將改變**：#142 會讓 Tier B 不在 PR 上跑，只在 merge queue、push 到 main、tag、手動 dispatch 跑（第 4 層 PR 欄變成「不跑」）。#136 追蹤第 3 層缺少的「照部署方式啟動」：用 compose 起 `runtime` service（`env_file`、`init`、`restart` 等）尚無測試涵蓋此啟動方式。
 
 ### 指令對應
 
@@ -100,8 +101,8 @@ org 統一介面 `test --changed` / `test --all` / `test --level <unit|integrati
 
 | 規範（.github#55、#56、software_factory#59） | owv 現況 | 理由 |
 |---|---|---|
-| PR 只跑受變更影響的第 1–3 層 | 非文件變更就全量跑 | 第 1–3 層全部是 Docker build 裡的 `RUN`，選擇單位是整個 build；目前沒有依 suite 選擇的函式，也就沒有本機與 CI 共用的 `test --changed`；等 software_factory#59 的參考實作再對齊 |
-| mutation、全量 coverage 門檻在 PR 上只對變更的程式碼 | 沒有 mutation；coverage 門檻還不存在。#85 預定把門檻放在 `devel-test` stage，那裡每個 PR 都跑全量 | #85 的驗收條件只寫門檻放在 `devel-test` stage 或 CI workflow、失敗擋 build，沒有依 diff 選擇；放在 build stage 時本機 `just docker build test` 與 CI 得到同一個結果。是否改成 PR 只檢查變更的程式碼，待 #85 實作時決定 |
+| PR 只跑受變更影響的第 1–3 層 | 非文件變更就全量跑 | 第 1–3 層全部是 Docker build 裡的 `RUN`，選擇單位是整個 build；尚未提供依 suite 選擇的函式，也就沒有本機與 CI 共用的 `test --changed`；等 software_factory#59 的參考實作再對齊 |
+| mutation、全量 coverage 門檻在 PR 上只對變更的程式碼 | 尚無 mutation testing。JS 與 Python 的行覆蓋率門檻已實作（#85），每次建置執行對應 stage 的測試步驟時，都按各自設定的完整範圍檢查。 | 門檻由 Dockerfile 的 stage 執行，未依 PR diff 篩選程式碼。JS 門檻在 `stream-only-build` 與 `example` 執行，其中 `example` 只在 CI 建置，本機 `just docker build test` 不建置它，`stream-only-build` 的同一道門檻本機與 CI 相同；Python 門檻在 `devel-test`，本機與 CI 相同。純文件 PR（`viewer != true`）由 CI 跳過建置。 |
 | 第 4 層不在 PR 上跑 | 同 repo branch 的非文件 PR 會跑 Tier B | 由 #106 照 isaac#434 加入；#142 已決定拿掉（owner 2026-11-29） |
 | 第 5 層「無法在 CI 跑的實機／GPU 驗收須有紀錄，否則不發布」 | 人工驗收沒有 CI 可檢查的紀錄；CI 只強制第 4 層的 attestation（`require-picture-evidence`） | 由正式版 `vX.Y.Z` 必須經 owner 明確同意的流程把關；紀錄方式尚未定 |
 | 靜態檢查涵蓋所有自家程式碼 | `packages/stream-core` 有 `lint` script，但沒有任何 stage 執行它；`example` stage（example 的 eslint）不在 CI 與 `just docker build test` 的路徑上 | 現況記錄，尚未處理 |
@@ -203,9 +204,9 @@ owv#156：移除 `src` submodule、`overlay/` 與 devel 階段的 upstream 安�
 | `example: a failed connect is not rendered with String()` | The library rejects with plain objects (`throw{action,status,info:"..."}`), so `String(e)` is `[object Object]` and the only actionable sentence is discarded. Asserts `describeStreamError` is used instead |
 | `example: stage block names no usd-viewer path (owv#152)` | The example stage borrows the default mode dir as a path alias; its block (incl. comments) must not name `usd-viewer`, an app it does not build |
 
-## test/bats/smoke/devel-test/readme_operator_claims.bats (5)
+## test/bats/smoke/devel-test/readme_operator_claims.bats (8)
 
-The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. Not a doc-sync tool and not a spell check: the four READMEs each told the user to write `SIGNALING_SERVER = <host-ip>` under `[environment]` in `setup.toml`, and the grammar is `env_N = KEY=VALUE` -- base's `setup.sh` collects only keys beginning `env_`, and one that does not is dropped with no warning and exit 0. Reproduced on a scratch copy before this spec was written: with the README's form `./script/setup.sh apply` exits 0 with zero warnings and the generated `compose.yaml` contains no `SIGNALING_SERVER` at all; with the `env_N` form it carries it. An operator following the primary override instruction got a viewer dialling `127.0.0.1`, HTTP 200, and no picture -- indistinguishable from a broken producer. It shipped for four versions because nothing in this repo reads a README. The `devel-test` stage `COPY`s the four READMEs and `setup.toml` to `/doc/`, below the lint RUNs for the same layer-invalidation reason the workflow COPY gives.
+The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. Not a doc-sync tool and not a spell check: the four READMEs each told the user to write `SIGNALING_SERVER = <host-ip>` under `[environment]` in `setup.toml`, and the grammar is `env_N = KEY=VALUE` -- base's `setup.sh` collects only keys beginning `env_`, and one that does not is dropped with no warning and exit 0. Reproduced on a scratch copy before this spec was written: with the README's form `./script/setup.sh apply` exits 0 with zero warnings and the generated `compose.yaml` contains no `SIGNALING_SERVER` at all; with the `env_N` form it carries it. An operator following the primary override instruction got a viewer dialling `127.0.0.1`, HTTP 200, and no picture -- indistinguishable from a broken producer. It shipped for four versions because nothing in this repo reads a README. The `devel-test` stage `COPY`s the four READMEs and `setup.toml` to `/doc/`, below the lint RUNs for the same layer-invalidation reason the workflow COPY gives. The suite also checks that all four READMEs document the isaac viewer workflow (owv#284).
 
 | Test | Description |
 |------|-------------|
@@ -214,6 +215,9 @@ The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. No
 | `readme: every variable the example names exists in setup.toml` | The README cannot name a variable the shipped `setup.toml` does not set |
 | `readme: setup.toml's own [environment] keys are all env_N` | The other direction: the file the README points at must itself hold the grammar |
 | `shipped host.yaml.example offers no ui_mode selector (owv#154)` | 確認映像內的 `/doc/host.yaml.example` 存在，以 YAML 解析檢查頂層 `viewer` mapping 沒有 `ui_mode`，並確認原文（含註解）沒有 `VIEWER_UI_MODE` |
+| `readme: all four editions document the isaac viewer workflow` | Checks that all four READMEs document the stream commands, the `Viewer:` URL, the `OWV_IMAGE` override, and the isaac address and signaling port keys (owv#284) |
+| `readme: the Isaac Sim compatibility row states the version Tier B pins (owv#285)` | Reads the Isaac Sim tag from the comment above PRODUCER_IMAGE_DEFAULT in /ci/tier_b_visual_e2e.sh (fails loudly on zero or multiple matches), checks it against a hand-written version/digest baseline, and requires each README's single Isaac Sim row to carry exactly that version plus a Tier B and digest basis |
+| `readme: Known limitations heading carries no version and each limitation states its basis (owv#285)` | Requires exactly one known-limitations heading per README matching the per-language heading text in full, with no version suffix, and checks that the bullet count is exactly two in all four READMEs. Requires one bullet to name Kit, a separate bullet to name both Firefox and Chrome/Chromium, and every bullet to contain the literal `owv CI unverified`. |
 
 ## test/bats/smoke/devel-test/derive_image_tag.bats (15)
 
@@ -559,6 +563,28 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
+## test/bats/smoke/devel-test/stale_naming.bats (15)
+
+執行 `/ci/check_stale_naming.py`，用 NUL 分隔的檔案清單指定暫存目錄中要掃描的檔案，並在暫存 Git 儲存庫中驗證透過 Git 索引列舉檔案的行為。另驗證 CI 工作流程中的掃描步驟（owv#303）。
+
+| Test | Description |
+|------|-------------|
+| `check_stale_naming.py: 舊 org ycpss91255-docker 出現在一般檔案會 exit 1 並指名 notes.txt:1 (#303)` | 將舊 org 名稱寫入 `notes.txt` 第一行，檢查程式須以 exit 1 結束並印出 `notes.txt:1` |
+| `check_stale_naming.py: 檔名含大小寫混用的舊 org 而內容乾淨也會 exit 1 並指名該路徑 (#303)` | 透過 NUL 分隔的檔案清單掃描內容不含舊名稱的 `docs/YCPSS91255-Docker-notes.txt`。檢查程式對相對路徑與檔案內容皆以不區分大小寫的方式比對規則，因此須以 exit 1 結束並印出該相對路徑。 |
+| `check_stale_naming.py: 一般檔案出現已移除的 VIEWER_UI_MODE 指派會 exit 1 並指名 run_viewer.sh:2 (#303)` | 將 `export VIEWER_UI_MODE=stream-only` 寫入 `run_viewer.sh` 第二行，檢查程式須以 exit 1 結束並印出 `run_viewer.sh:2` |
+| `check_stale_naming.py: README.md 的歷史 org 改名說明行放行為 exit 0，同一行出現在 notes.md 則 exit 1 並指名 notes.md:1 (#303)` | 將歷史 org 改名說明寫入 `README.md` 第一行，檢查程式須以 exit 0 結束。將同一行寫入 `notes.md` 第一行時，須以 exit 1 結束並印出 `notes.md:1` |
+| `check_stale_naming.py: 不帶 --file-list 時走 git index，未追蹤的檔案與 .base、node_modules 底下的追蹤檔不掃，暫存的 stale 檔 exit 1 並指名路徑 (#303)` | 建立暫存 Git 儲存庫，用 `git ls-files` 確認含舊名稱的未追蹤檔案未列入索引，而 `.base` 與 `node_modules` 下含舊名稱的檔案已追蹤。省略 `--file-list` 執行檢查時，這些檔案皆不掃描，程式以 exit 0 結束。將含舊名稱的 `docs/leak.txt` 加入暫存區後，以相同方式執行則以 exit 1 結束並印出 `docs/leak.txt:1`。 |
+| `main.yaml: changes job 在 checkout 之後無條件執行 check_stale_naming.py，且 changes 在 gate.needs (#303)` | 解析 `main.yaml`，確認 `changes` job 在 checkout 後恰好有一個無條件執行掃描的步驟，且 `gate.needs` 包含 `changes`。 |
+| `check_stale_naming.py: 已移除的 usd-viewer app 以連字號或底線拼寫出現在一般檔案都會 exit 1 並指名該行 (#303)` | 分別掃描含 `usd-viewer` 的 `build_notes.txt` 與含 `Usd_Viewer` 的 `deploy.yaml`，兩次皆須以 exit 1 結束並印出對應檔案的第 2 行。 |
+| `check_stale_naming.py: Dockerfile 與 script/entrypoint.sh 的歷史註解行放行為 exit 0，同樣的行出現在 notes.md 則 exit 1 (#303)` | 將 `Dockerfile` 與 `script/entrypoint.sh` 的歷史註解行寫入暫存目錄中的對應檔案，檢查程式須以 exit 0 結束。將相同註解行寫入 `notes.md` 時，須以 exit 1 結束並印出 `notes.md:1`。 |
+| `check_stale_naming.py: 追蹤的 symlink 只讀連結文字，不跟進樹外含舊 org 的目標檔，連結文字含舊 org 則 exit 1 (#303)` | 掃描指向樹外檔案的 `link.txt` 時，即使目標檔內容含舊 org，仍須以 exit 0 結束。掃描連結文字含舊 org 的懸空連結 `named.txt` 時，須以 exit 1 結束並印出 `named.txt:1`。 |
+| `check_stale_naming.py: test/bats/smoke/devel-test/no_usd_viewer_dist.bats 的檔名含 usd_viewer 放行為 exit 0（內容乾淨），同樣檔名換到 test/bats/smoke/devel-test/other_usd_viewer_dist.bats 則 exit 1 並指名該路徑 (#303)` | 掃描內容乾淨、檔名含 usd_viewer 的 `no_usd_viewer_dist.bats`（allowlist 以路徑放行）須以 exit 0 結束；同樣內容改放在 `other_usd_viewer_dist.bats` 則須以 exit 1 結束並印出該相對路徑。 |
+| `check_stale_naming.py: git index 內已追蹤但在工作樹被刪除的檔案會被略過，不影響其他檔案掃描：乾淨樹 exit 0，另有暫存的 stale 檔時 exit 1 並指名該檔 (#303)` | 將 `gone.txt` 加入 Git 索引後從工作樹刪除，掃描須以 exit 0 結束。再將含舊 org 的 `docs/leak.txt` 加入索引，掃描須以 exit 1 結束並印出 `docs/leak.txt:1`。 |
+| `check_stale_naming.py: CHANGELOG、ADR、TEST.md 內的歷史紀錄含舊 org、VIEWER_UI_MODE、usd-viewer 放行為 exit 0，同樣內容出現在 notes.md 則 exit 1 (#303)` | 將同一筆歷史紀錄寫入 `CHANGELOG.md`、`0001-dockerfile-stage-topology.md` 與 `TEST.md` 的對應路徑，掃描須以 exit 0 結束。將相同紀錄寫入 `notes.md` 時，須以 exit 1 結束並印出 `notes.md:1`。 |
+| `check_stale_naming.py: 三份翻譯 README 的歷史 org 改名說明行放行為 exit 0，同樣的行出現在 notes.md 則 exit 1 (#303)` | 將各語言的歷史 org 改名說明寫入暫存目錄中的 `doc/README.zh-TW.md`、`doc/README.zh-CN.md` 與 `doc/README.ja.md`，掃描須以 exit 0 結束。將同樣的行寫入 `notes.md` 第一行時，須以 exit 1 結束並印出 `notes.md:1`。 |
+| `check_stale_naming.py: example_demo、legacy_ui_mode_ignored、no_upstream_submodule、readme_operator_claims、runtime_boot_smoke、runtime_default_cmd 六份回歸 spec 含 usd-viewer 與 VIEWER_UI_MODE 放行為 exit 0，同樣內容出現在 other_spec.bats 則 exit 1 (#303)` | 將同一行含有 `usd-viewer` 與 `VIEWER_UI_MODE` 的內容寫入 `test/bats/smoke/devel-test/` 下六份回歸 spec 的對應路徑，掃描須以 exit 0 結束。將同一行寫入同目錄下的 `other_spec.bats` 時，須以 exit 1 結束並印出 `other_spec.bats:1`。 |
+| `check_stale_naming.py: 以映像內真實的 checker 設定、本 spec、README、CHANGELOG、workflows 依 repo 路徑組成樹掃描為 exit 0 (#303)` | 將測試映像內的 `/ci`、本 spec、README、三份翻譯 README、CHANGELOG 與 workflows 複製到暫存樹中對應的 repo 相對路徑。確認掃描清單包含 `stale_naming.json`、`check_stale_naming.py` 與 `stale_naming.bats`，確保實際掃描這些檔案。掃描須以 exit 0 結束且無輸出，驗證出貨設定會放行設定檔與本 spec 必須包含的舊名稱。 |
+
 ## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
 
 `script/ci/*.py` 的 Python line coverage 關卡（#85）。關卡本身是 devel-test stage 最後的 RUN（在 `COVERAGE_PROCESS_START` 底下跑一次 bats，再 `coverage report`，低於 `test/coverage-gate/python.coveragerc` 的 `fail_under = 90` 就讓 build 失敗）；這裡測那個 RUN 看不到的接線與分母。rcfile 與 `.pth` hook 都是 devel-test 實際安裝的那一份。
@@ -595,7 +621,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
 | `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
 
-## test/bats/smoke/devel-test/release_gate_workflow.bats (225)
+## test/bats/smoke/devel-test/release_gate_workflow.bats (227)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
 
@@ -741,6 +767,9 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `regctl image digest is not publishing` | Acceptance pair: a registry READ is not a publish, so the corrected rows did not widen into `regctl <anything>` |
 | `the checker never exits without saying why` | The awk implementation this replaced could die with status 141 and NO OUTPUT AT ALL -- a SIGPIPE between two of its own helpers, deterministic on the J1 input above. A checker that says nothing and exits non-zero teaches a maintainer to re-run it until it is quiet, which is a gate with a retry button. Every exit says something, and only 0, 1 and 2 are defined |
 
+| `gates: tier-b publishes its attestation as a job output` | Removing the Tier B `attestation` job output triggers `[picture-leaves-evidence]` with exit 1 |
+| `gates: tier-b attestation removal keeps outputs siblings parseable` | A sibling after `attestation` survives the mutation, and the checker reports the missing attestation with exit 1 |
+| `gates: tier-b attestation removal edits only the attestation line` | With a sibling before `attestation` or siblings on both sides, only the attestation line is removed. In the shipped workflow, the Tier B `outputs:` header is also removed and the `changes` job retains its outputs |
 | `a publisher making the evidence gate one arm of an OR is caught` | `[picture-leaves-evidence]` -- the evidence conjunct was compared by SUBSTRING while the tier-b conjunct beside it was compared structurally, and `has_top_level_or` sees a `||` only at depth 0. One pair of parentheses made the picture evidence one ALTERNATIVE, and `publish-image` carries `!cancelled()`, so a failed evidence gate does not skip it. Executed against the shipped workflow before this case existed: `holds the release invariant`, exit 0 |
 | `a publisher requiring the evidence gate only on tags is caught` | Same id, the same shape one level in: a parenthesised alternative that MENTIONS the job without requiring it |
 | `an undeclared job on the self-hosted runner is caught in any case` | `[gate-job-runs-only-declared-steps]` -- the check iterated `runs_on_variants()`, which returns a `(variants, problem)` TUPLE, and matched `self-hosted` case-SENSITIVELY in a file whose own `canon_key()` argues that GitHub matches labels case-insensitively. `[Self-Hosted, GPU]` reached the shared runner undeclared |
