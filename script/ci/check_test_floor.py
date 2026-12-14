@@ -59,7 +59,16 @@ def main():
         })
         for suite_id, path in stale:
             print(f"stale: {suite_id}: {path}", file=sys.stderr)
-        return int(bool(unassigned or duplicates or stale))
+        bats_paths_by_name = {}
+        for path in sorted(discovered):
+            if path.endswith(".bats"):
+                bats_paths_by_name.setdefault(Path(path).name, []).append(path)
+        collisions = sorted(
+            (name, paths) for name, paths in bats_paths_by_name.items() if len(paths) > 1
+        )
+        for name, paths in collisions:
+            print(f"basename collision: {name}: {', '.join(paths)}", file=sys.stderr)
+        return int(bool(unassigned or duplicates or stale or collisions))
 
     exit_code = 0
     for runner in ("bats", "node"):

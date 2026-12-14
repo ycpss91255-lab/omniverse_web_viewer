@@ -134,3 +134,20 @@ setup() {
   assert_output --partial "chromium"
   assert_output --partial "1 < 2"
 }
+
+@test "check_test_floor.py: 清查發現兩個來源目錄有同名 Bats 檔會在 /smoke_test 攤平時互相覆蓋，以狀態碼 1 結束並回報 basename collision 與兩個路徑 (#302)" {
+  local root="${BATS_TEST_TMPDIR}/root"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${root}/test/bats/smoke/devel-test" "${root}/.base/test/smoke/shared"
+  printf '%s\n' '@test "repo" { true; }' > "${root}/test/bats/smoke/devel-test/same.bats"
+  printf '%s\n' '@test "base" { true; }' > "${root}/.base/test/smoke/shared/same.bats"
+  printf '%s\n' '{"suites":[{"id":"bats-repo","runner":"bats","stage":"devel-test","min":1,"files":["test/bats/smoke/devel-test/same.bats"]},{"id":"bats-base","runner":"bats","stage":"devel-test","min":1,"files":[".base/test/smoke/shared/same.bats"]}]}' > "${floor}"
+
+  run python3 /ci/check_test_floor.py inventory --root "${root}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "basename collision"
+  assert_output --partial "test/bats/smoke/devel-test/same.bats"
+  assert_output --partial ".base/test/smoke/shared/same.bats"
+}
