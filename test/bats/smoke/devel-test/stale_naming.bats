@@ -190,3 +190,26 @@ PY
   assert_equal "${status}" 1
   assert_output --partial "notes.md:1"
 }
+
+@test "check_stale_naming.py: 追蹤的 symlink 只讀連結文字，不跟進樹外含舊 org 的目標檔，連結文字含舊 org 則 exit 1 (#303)" {
+  local tree="${BATS_TEST_TMPDIR}/tree"
+  local outside="${BATS_TEST_TMPDIR}/outside.txt"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+
+  mkdir -p "${tree}"
+  printf '%s\n' 'see ycpss91255-docker for details' > "${outside}"
+  ln -s "${outside}" "${tree}/link.txt"
+  printf 'link.txt\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 0
+
+  ln -s "ycpss91255-docker-target" "${tree}/named.txt"
+  printf 'named.txt\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "named.txt:1"
+}

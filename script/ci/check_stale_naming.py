@@ -71,7 +71,11 @@ def main():
                 ):
                     print(f"{relpath}: [{rule_id}] path")
                     found = True
-            content = (args.root / relpath).read_bytes().decode(errors="replace")
+            content = (
+                os.fsdecode(os.readlink(args.root / relpath))
+                if os.path.islink(args.root / relpath)
+                else (args.root / relpath).read_bytes().decode(errors="replace")
+            )
             for lineno, line in enumerate(content.splitlines(), start=1):
                 for rule_id, pattern in rules:
                     if pattern.search(line) and not any(
