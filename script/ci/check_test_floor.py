@@ -39,9 +39,20 @@ def main():
     args = parser.parse_args()
 
     floor = json.loads(args.floor.read_text(encoding="utf-8"))
-    if args.command == "check" and not any(suite["stage"] == args.stage for suite in floor["suites"]):
-        print(f"no suites for stage: {args.stage}", file=sys.stderr)
-        return 1
+    if args.command == "check":
+        stage_suites = [suite for suite in floor["suites"] if suite["stage"] == args.stage]
+        if not stage_suites:
+            print(f"no suites for stage: {args.stage}", file=sys.stderr)
+            return 1
+
+        invalid_minimum = False
+        for suite in stage_suites:
+            minimum = suite["min"]
+            if type(minimum) is not int or minimum < 1:
+                print(f"{suite['id']}: min is not a positive integer: {suite['min']!r}", file=sys.stderr)
+                invalid_minimum = True
+        if invalid_minimum:
+            return 1
 
     if args.command == "inventory":
         owners = {}
