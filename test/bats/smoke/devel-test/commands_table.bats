@@ -46,3 +46,37 @@ TOML
   assert_output --partial "just docker run -t runtime -d"
   assert_output --partial "manual_step"
 }
+
+@test "generated command document is current" {
+  local table="${BATS_TEST_TMPDIR}/commands.toml"
+  local doc="${BATS_TEST_TMPDIR}/COMMANDS.md"
+  local expected="${BATS_TEST_TMPDIR}/expected.md"
+
+  cat > "${table}" <<'TOML'
+[[command]]
+checkout = "owv"
+command = "just docker build"
+kind = "recipe"
+job = "call-docker-build"
+TOML
+
+  run python3 "${GENERATOR}" generate "${table}" --output "${doc}"
+  assert_success
+
+  printf '%s\n' \
+    '# Command coverage' \
+    '' \
+    '| Checkout | Command | Kind | Evidence |' \
+    '|---|---|---|---|' \
+    '| owv | `just docker build` | recipe | job: `call-docker-build` |' > "${expected}"
+  cmp "${expected}" "${doc}"
+
+  run python3 "${GENERATOR}" generate "${table}" --output "${doc}" --check
+  assert_success
+
+  sed -i 's/call-docker-build/runtime-boot/' "${doc}"
+  run python3 "${GENERATOR}" generate "${table}" --output "${doc}" --check
+  assert_failure 1
+  assert_output --partial "${doc}"
+  grep -qF 'runtime-boot' "${doc}"
+}

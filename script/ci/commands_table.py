@@ -6,9 +6,13 @@ import tomllib
 import yaml
 
 
-def validate(table_path: Path, workflow_path: Path) -> int:
+def read_rows(table_path: Path) -> list[dict]:
     with table_path.open("rb") as table_file:
-        rows = tomllib.load(table_file).get("command", [])
+        return tomllib.load(table_file).get("command", [])
+
+
+def validate(table_path: Path, workflow_path: Path) -> int:
+    rows = read_rows(table_path)
     with workflow_path.open(encoding="utf-8") as workflow_file:
         workflow = yaml.safe_load(workflow_file)
     jobs = workflow.get("jobs") if isinstance(workflow, dict) else None
@@ -38,14 +42,50 @@ def validate(table_path: Path, workflow_path: Path) -> int:
     return int(bool(problems))
 
 
+def generate(table_path: Path, output_path: Path, check: bool) -> int:
+    lines = [
+        "# Command coverage",
+        "",
+        "| Checkout | Command | Kind | Evidence |",
+        "|---|---|---|---|",
+    ]
+    rows = sorted(read_rows(table_path), key=lambda row: (row["checkout"], row["command"]))
+    for row in rows:
+        if "job" in row:
+            evidence = f"job: `{row['job']}`"
+        else:
+            evidence = f"manual: {row['reason']}; step: {row['manual_step']}"
+        cells = (row["checkout"], f"`{row['command']}`", row["kind"], evidence)
+        lines.append("| " + " | ".join(cell.replace("|", r"\|") for cell in cells) + " |")
+    document = ("\n".join(lines) + "\n").encode("utf-8")
+
+    if not check:
+        output_path.write_bytes(document)
+        return 0
+
+    try:
+        if output_path.read_bytes() == document:
+            return 0
+    except FileNotFoundError:
+        pass
+    print(f"{output_path} is out of date", file=sys.stderr)
+    return 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     subcommands = parser.add_subparsers(dest="subcommand", required=True)
     validate_parser = subcommands.add_parser("validate")
     validate_parser.add_argument("table", type=Path)
     validate_parser.add_argument("--workflow", type=Path, required=True)
+    generate_parser = subcommands.add_parser("generate")
+    generate_parser.add_argument("table", type=Path)
+    generate_parser.add_argument("--output", type=Path, required=True)
+    generate_parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    return validate(args.table, args.workflow)
+    if args.subcommand == "validate":
+        return validate(args.table, args.workflow)
+    return generate(args.table, args.output, args.check)
 
 
 if __name__ == "__main__":
