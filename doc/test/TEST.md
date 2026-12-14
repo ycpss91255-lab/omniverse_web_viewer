@@ -775,7 +775,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `the runtime-boot success requirement with its operands reversed is accepted` | 運算元前後對調是同一個判斷 |
 | `dropping runtime-boot from call-release's needs is caught` | `[call-release-needs-runtime-boot]` -- 沒有照部署方式啟動過的版本不能切 Release |
 | `dropping runtime-boot from gate's needs is caught` | `[gate-needs-runtime-boot]` -- gate 不 needs 它，PR 與 merge queue 上它失敗也不會紅 |
-| `runtime-boot no longer running when the build does is caught` | `[runtime-boot-runs-when-the-build-does]` -- gate 把被跳過算成通過，條件改窄時 PR 上就再也不跑 |
+| `gates: runtime-boot no longer running on viewer-scope changes is caught` | `[runtime-boot-runs-on-viewer-scope]` -- gate 把被跳過算成通過，條件改窄會讓 viewer 範圍的變更跳過開機檢查 |
 | `runtime-boot's condition written another way is accepted` | 運算元對調、包在 `${{ }}` 裡的同一個範圍判斷 |
 | `a status function on runtime-boot is caught` | `[no-job-needs-a-status-gated-job]` -- 發版端等一個帶 `always()` 的 job，等於繞過預設的 skip 傳遞 |
 | `continue-on-error on runtime-boot is caught` | `[gate-job-has-no-continue-on-error]` -- runtime-boot 列在 `GATE_JOBS` |

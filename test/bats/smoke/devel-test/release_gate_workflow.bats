@@ -3186,13 +3186,13 @@ YAML
   assert_output --partial "[gate-needs-runtime-boot]"
 }
 
-# why: `[runtime-boot-runs-when-the-build-does]` -- 條件改成 `false` 時，
-# gate 把被跳過算成通過，PR 上就再也不跑
-@test "gates: runtime-boot no longer running when the build does is caught" {
+# why: `[runtime-boot-runs-on-viewer-scope]` -- 條件改成 `false` 時，
+# gate 把被跳過算成通過，viewer 範圍的變更就不會執行開機檢查
+@test "gates: runtime-boot no longer running on viewer-scope changes is caught" {
   _mutate '/^  runtime-boot:$/,/^    if:/s/^    if: .*$/    if: false/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
-  assert_output --partial "[runtime-boot-runs-when-the-build-does]"
+  assert_output --partial "[runtime-boot-runs-on-viewer-scope]"
 }
 
 # why: 寫法不同但意思相同的條件（運算元對調、包在 `${{ }}` 裡）要接受
