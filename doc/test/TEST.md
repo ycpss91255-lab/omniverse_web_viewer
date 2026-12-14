@@ -497,7 +497,7 @@ Refusal-branch coverage for `script/ci/verify_tier_b_attestation.py`, the Python
 | `default minPatchFraction is calibrated to half the measured 0.0328 (owv#266)` | 使用預設門檻時，拒絕略低的 0.0159 並通過實測值 0.03281079110462997 |
 | `OWV_MIN_PATCH_FRACTION override raises the bar (owv#143)` | 同一份 attestation 預設通過，`OWV_MIN_PATCH_FRACTION=0.5` 後被拒，證明 env 覆寫真的接線 |
 
-## test/bats/smoke/devel-test/ci_scope.bats (18)
+## test/bats/smoke/devel-test/ci_scope.bats (19)
 
 CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`changed_scope` 的 PR 案例用真的暫存 git repo 產生 diff，不把「變更了哪些檔案」直接餵給腳本。兩支腳本都由 devel-test stage 複製到 `/ci/`。
 
@@ -514,6 +514,7 @@ CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`ch
 | `scope: a PR with no changed file selects the viewer` | 同上 |
 | `scope: a diff that git cannot compute fails the job` | 失敗要讓 job 失敗，不能輸出一個猜的結果 |
 | `scope: command table input changes select the hosted build` | 變更 `README.md`、`doc/test/commands.toml` 或 `doc/test/COMMANDS.md` 會選擇託管建置，runtime-boot 仍依 `viewer` 決定是否執行 |
+| `scope: the changes scope step declares no shell override` | 解析 workflow，確認 `changes` job 的 `scope` 步驟未指定 `shell` |
 | `gate: every selected job succeeding passes` | |
 | `gate: a job skipped by scope passes` | 依範圍被跳過的 job 不能讓 PR 卡住 |
 | `gate: a failed or cancelled job fails` | |

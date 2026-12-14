@@ -141,7 +141,6 @@ jobs:
 
       - name: Select what this run needs
         id: scope
-        shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           # pull_request 與 merge_group 各自只有一邊有值。

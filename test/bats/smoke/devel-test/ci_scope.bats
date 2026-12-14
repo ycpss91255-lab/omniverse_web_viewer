@@ -171,6 +171,19 @@ assert "outputs.build" not in runtime_if, "runtime boot must omit build output"
   assert_success
 }
 
+@test "scope: the changes scope step declares no shell override" {
+  run python3 -c '
+import yaml
+
+with open("/workflows/main.yaml") as workflow:
+    jobs = yaml.safe_load(workflow)["jobs"]
+step = next((step for step in jobs["changes"]["steps"] if step.get("id") == "scope"), None)
+assert step is not None, "changes must declare a scope step"
+assert "shell" not in step, "changes scope step must omit shell"
+'
+  assert_success
+}
+
 # ----------------------------------------------------------------- gate_result
 
 _gate() {
