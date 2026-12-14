@@ -3519,3 +3519,15 @@ PY
   refute_output --partial 'is asserted as a label set'
   refute_output --partial '`[self-hosted, gpu]` is asserted'
 }
+
+@test "release tree workflow requires the job" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print("verify-release-tree" in yaml.safe_load(open(sys.argv[1]))["jobs"])' "${WORKFLOW}"
+  assert_output True
+
+  _mutate '/^  verify-release-tree:$/,/^  [a-z][a-z-]*:$/{/^  verify-release-tree:$/d;/^  [a-z][a-z-]*:$/!d}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+}

@@ -294,6 +294,22 @@ jobs:
           fi
           echo "Confirmed: $GITHUB_SHA is reachable from origin/main"
 
+  verify-release-tree:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: ${{ github.ref_type == 'tag' }}
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - if: ${{ github.ref_type == 'tag' }}
+        run: bash script/ci/check_release_tree.sh
+
   call-release:
     # THE PICTURE GATE (#70). v0.3.0-rc1 was published without the Tier B
     # visual acceptance ever having run for that commit -- a tag push skipped

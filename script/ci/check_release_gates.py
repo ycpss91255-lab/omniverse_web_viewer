@@ -287,6 +287,7 @@ GATE_JOBS = (
     "call-docker-build",
     "verify-tag-shape",
     "verify-tag-on-main",
+    "verify-release-tree",
     "call-release",
     "publish-image",
     "tier-b-visual-e2e",
@@ -346,6 +347,7 @@ GATE_WORK_DRIVERS = {
     "require-picture-evidence": "bash script/ci/require_attestation.sh",
     TIER_B: "bash script/ci/tier_b_visual_e2e.sh",
     "verify-tag-shape": "bash script/ci/derive_image_tag.sh",
+    "verify-release-tree": "bash script/ci/check_release_tree.sh",
     # 工作就是這一行：參數、`env:`（例如把等待時間設成 0）、`|| true` 都會讓
     # job 在什麼都沒驗的情況下 success。
     RUNTIME_BOOT: "bash script/ci/runtime_boot_smoke.sh",
@@ -401,6 +403,7 @@ GATE_WORK_STEP_MODIFIERS = ("shell", "working-directory", "env")
 # is not in this table is refused exactly as before.
 GATE_WORK_DRIVER_ENV = {
     "require-picture-evidence": frozenset(("ATTESTATION",)),
+    "verify-release-tree": frozenset(("GH_TOKEN",)),
 }
 
 # A `--print-<x>` QUERY is the one other spelling a driver job may contain:
@@ -2082,6 +2085,13 @@ def check(wf):
             "must always run. Guard the tag check per-step instead."
             % (wf.condition("verify-tag-on-main") or "<empty>"),
         )
+    if wf.has("verify-release-tree") and wf.body("verify-release-tree").get("if") is not None:
+        violation(
+            "verify-release-tree-has-no-job-level-if",
+            "verify-release-tree has a job-level 'if:' (%s). "
+            "Guard the release tree check per-step."
+            % (wf.condition("verify-release-tree") or "<empty>"),
+        )
 
 
     # --- 10. a gate job's WORK may not be conditionally skipped -----------
@@ -2114,7 +2124,7 @@ def check(wf):
             # the per-step tag guard property 9 requires it to have INSTEAD of
             # a job-level `if:`, so it may carry a condition -- but only a
             # tag-ref test.
-            if job == "verify-tag-shape" and is_tag_ref_test(step_if):
+            if job in ("verify-tag-shape", "verify-release-tree") and is_tag_ref_test(step_if):
                 continue
             violation(
                 "gate-job-work-step-is-unconditional",
@@ -2149,7 +2159,7 @@ def check(wf):
                     % (job, step_if, reason, step_label(step)),
                 )
 
-        if work_steps == 0 and job in (TIER_B, "verify-tag-shape"):
+        if work_steps == 0 and job in (TIER_B, "verify-tag-shape", "verify-release-tree"):
             violation(
                 "gate-job-work-step-is-unconditional",
                 "gate job '%s' no longer runs any script/ci/ helper, so there "
@@ -2343,7 +2353,8 @@ def check(wf):
             if collapsed == driver:
                 found_verbatim = True
                 if step_if and not (
-                    job == "verify-tag-shape" and is_tag_ref_test(step_if)
+                    job in ("verify-tag-shape", "verify-release-tree")
+                    and is_tag_ref_test(step_if)
                 ):
                     violation(
                         "gate-job-runs-its-driver-verbatim",
@@ -2805,6 +2816,11 @@ GATE_JOB_ALLOWED_STEPS = {
     "verify-tag-shape": (
         "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
         "run:bash script/ci/derive_image_tag.sh",
+    ),
+    "verify-release-tree": (
+        "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803"
+        " with:fetch-depth=0,fetch-tags=true",
+        "run:bash script/ci/check_release_tree.sh",
     ),
     "require-picture-evidence": (
         "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
