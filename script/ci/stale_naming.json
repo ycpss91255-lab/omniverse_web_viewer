@@ -7,6 +7,10 @@
     {
       "id": "retired-ui-mode-var",
       "pattern": "VIEWER_UI_MODE"
+    },
+    {
+      "id": "removed-usd-viewer-app",
+      "pattern": "usd[-_]viewer"
     }
   ],
   "allowlist": [

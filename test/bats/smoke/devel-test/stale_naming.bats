@@ -142,3 +142,26 @@ assert "changes" in needs, "changes job is not in gate.needs %s" % (needs,)
 PY
   assert_success
 }
+
+@test "check_stale_naming.py: 已移除的 usd-viewer app 以連字號或底線拼寫出現在一般檔案都會 exit 1 並指名該行 (#303)" {
+  local tree="${BATS_TEST_TMPDIR}/tree"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+
+  mkdir -p "${tree}"
+  printf '%s\n' 'FROM scratch' 'COPY apps/usd''-viewer/dist /srv' > "${tree}/build_notes.txt"
+  printf 'build_notes.txt\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "build_notes.txt:2"
+
+  rm -f "${tree}/build_notes.txt"
+  printf '%s\n' 'image: ghcr.io/ycpss91255-lab/omniverse_web_viewer' 'app: Usd_Viewer' > "${tree}/deploy.yaml"
+  printf 'deploy.yaml\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "deploy.yaml:2"
+}
