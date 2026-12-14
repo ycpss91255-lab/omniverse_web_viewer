@@ -2143,6 +2143,14 @@ def check(wf):
                         "verify-release-tree checkout must be guarded by "
                         "github.ref_type == 'tag' (found %r)." % condition,
                     )
+            if "script/ci/check_release_tree.sh" in as_text(step.get("run") or ""):
+                condition = wf.step_condition(step) or ""
+                if not is_tag_ref_test(condition):
+                    violation(
+                        "verify-release-tree-driver-tag-guard",
+                        "verify-release-tree driver must be guarded by "
+                        "github.ref_type == 'tag' (found %r)." % condition,
+                    )
         job_env = wf.body("verify-release-tree").get("env")
         token = job_env.get("GH_TOKEN") if isinstance(job_env, dict) else None
         if " ".join(as_text(token).split()) != "${{ secrets.GITHUB_TOKEN }}":

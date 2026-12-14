@@ -3631,3 +3631,19 @@ s#^      && needs\.verify-release-tree\.result == 'success'\$#      \&\& (needs.
   assert_output --partial "verify-release-tree"
   assert_output --partial "permissions"
 }
+
+@test "release tree workflow requires the tag guard on the driver step" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; step=yaml.safe_load(open(sys.argv[1]))["jobs"]["verify-release-tree"]["steps"][1]; print(step["if"]); print(step["run"])' "${WORKFLOW}"
+  assert_output "\${{ github.ref_type == 'tag' }}
+bash script/ci/check_release_tree.sh"
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+s/^      - if: \${{ github\.ref_type == .tag. }}$/      - name: release-tree/
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "github.ref_type == 'tag'"
+}
