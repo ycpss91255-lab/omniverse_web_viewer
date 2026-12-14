@@ -54,6 +54,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
 | `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
+| `commands_table.bats` | 11 `integration` | 驗證指令表的 CI job 與手動依據，檢查已提交的指令表和生成文件，並比對公開 recipe 與 README 指令 |
 | `stale_naming.bats` | 15 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
@@ -560,7 +561,7 @@ Refusal-branch coverage for `script/ci/verify_tier_b_attestation.py`, the Python
 | `default minPatchFraction is calibrated to half the measured 0.0328 (owv#266)` | 使用預設門檻時，拒絕略低的 0.0159 並通過實測值 0.03281079110462997 |
 | `OWV_MIN_PATCH_FRACTION override raises the bar (owv#143)` | 同一份 attestation 預設通過，`OWV_MIN_PATCH_FRACTION=0.5` 後被拒，證明 env 覆寫真的接線 |
 
-## test/bats/smoke/devel-test/ci_scope.bats (17)
+## test/bats/smoke/devel-test/ci_scope.bats (19)
 
 CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`changed_scope` 的 PR 案例用真的暫存 git repo 產生 diff，不把「變更了哪些檔案」直接餵給腳本。兩支腳本都由 devel-test stage 複製到 `/ci/`。
 
@@ -576,6 +577,8 @@ CI 依變更範圍執行（#106，對齊 isaac#434）的兩支判斷腳本。`ch
 | `scope: a PR with no base or head selects the viewer` | 判斷不出來時寧可多 build 一次（Tier B 不在 PR 上跑，#142） |
 | `scope: a PR with no changed file selects the viewer` | 同上 |
 | `scope: a diff that git cannot compute fails the job` | 失敗要讓 job 失敗，不能輸出一個猜的結果 |
+| `scope: README and command table input changes select nothing but the viewer line` | 分別只改 `README.md`、`doc/test/commands.toml` 或 `doc/test/COMMANDS.md` 時只輸出 `viewer=false`；改到程式碼時只輸出 `viewer=true` |
+| `scope: the changes scope step declares no shell override` | 解析 workflow，確認 `changes` job 的 `scope` 步驟未指定 `shell` |
 | `gate: every selected job succeeding passes` | |
 | `gate: a job skipped by scope passes` | 依範圍被跳過的 job 不能讓 PR 卡住 |
 | `gate: a failed or cancelled job fails` | |
@@ -626,6 +629,24 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_no_gitlink_overlay.sh: 只追蹤一般檔案的乾淨 git repo 會成功 (#221)` | 暫存 repo 只追蹤一個已 commit 的一般檔案，必須 exit 0 並印出 `OK:`（防止腳本誤判乾淨 repo 而讓 gate 永遠紅） |
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
+
+## test/bats/smoke/devel-test/commands_table.bats (11)
+
+`commands_table.py` 讀取暫存的指令表與 devel-test 映像中的 `/workflows/main.yaml`，驗證每一列都有 CI job 或手動驗證依據。測試也檢查生成文件是否一致，並比對公開 recipe 與指令表。README 指令比對涵蓋不同的旗標順序，以及直接指定環境變數或加上 `env` 的前綴寫法。README 找不到任何 `just` 指令時，比對也會失敗（owv#298）。
+
+| Test | Description |
+|------|-------------|
+| `command table requires evidence` | 指定現有 workflow job 或同時提供非空白的理由與手動步驟時通過。理由或手動步驟為空白時以 exit 1 結束，並指出指令與欄位 |
+| `command table jobs exist in the workflow` | 拒絕不存在或非字串的 job 名稱，以及同時指定 `job` 與 `interim_job` 的列 |
+| `generated command document is current` | 逐位元組比對生成結果與已提交文件。文件過期時，`--check` 以 exit 1 結束並指出文件路徑 |
+| `public recipes match the command table` | 以暫存 justfile 與模組跑真的 `just --list --list-submodules`，與指令表一致時通過。新增模組 recipe 或移除表內 recipe 都以 exit 1 結束並指名該指令，just 本身失敗或列不出 recipe 時以非 0 結束 |
+| `README invocations are in the command table` | 驗證 README 指令的比對規則，以及漏列指令或找不到指令時的錯誤 |
+| `committed command table matches the repository inputs` | 使用映像中的 `commands.toml`、`COMMANDS.md`、workflow 與 README，驗證表格依據、生成文件的位元組一致性及 README 指令收錄情形 |
+| `committed command table links to workflow jobs` | 檢查已提交的指令表以 `interim_job` 連結託管建置與 runtime 啟動，並確認任一 workflow job 改名時驗證會失敗 |
+| `committed command table links the runtime smoke driver to its direct job` | 確認 runtime smoke 指令以 `job` 直接連結 `runtime-boot`，並驗證該 job 改名時檢查會失敗 |
+| `committed command table lists the real just recipes` | devel-test 執行 coverage 量測的 bats 時，將 `ctx-listing` 中的建置上下文唯讀掛載至 `/ctx-snapshot`，測試使用其中的根目錄 `justfile` 比對實際 recipe 與指令表 |
+| `command table catalogue counts match bats` | 以 `bats --count` 取得 commands_table.bats 的測試數，`catalogue` 子命令比對 TEST.md 章節標題與索引表的數字，任一處被改動都以 exit 1 結束並指出 heading 或 index (owv#298) |
+| `gate builds devel-test on pull_request and merge_group` | 檢查 `gate` 在 `ubuntu-latest` 上恰有一個建置 `devel-test` 的步驟，涵蓋 `pull_request` 與 `merge_group`，失敗會使 `gate` 失敗，且步驟位於最後的 `gate_result.py` 之前 |
 
 ## test/bats/smoke/devel-test/stale_naming.bats (15)
 
@@ -1087,6 +1108,7 @@ ONE test that owns ONE session, asserting five properties of it in order. It wra
 ## Where they run
 
 - bats: `devel-test` stage. The single `bats /smoke_test/` run is measured for Python line coverage of `/ci/*.py` and followed by `coverage report`, which fails the stage below 90% (#85; config `test/coverage-gate/python.coveragerc`). The stage `COPY`s `test/bats/smoke/devel-test/` into `/smoke_test/`, on top of `.base/test/smoke/` (the shared specs + `test_helper.bash`); both trees flatten into that one directory, so `load "${BATS_TEST_DIRNAME}/test_helper"` resolves and `bats /smoke_test/` runs repo and base specs together. The directory name IS the stage name (base ADR-00000012): every spec sits under `devel-test/` because that is the only stage in this repo that runs bats. `derive_image_tag.bats`, `tier_b_visual_e2e.bats`, `tier_b_producer.bats`, `tier_b_warmup.bats`, `tier_b_runner.bats`, `tier_b_spec_wiring.bats`, `release_gate_workflow.bats` and `example_demo.bats` could not run anywhere else in any case (`/ci/`, `/e2e-producer/`, `/tierb/`, `/workflows/` and `/examples/` exist only here); `omniverse_web_viewer_env.bats` asserts `/app/*/dist` + `/entrypoint.sh`, which `runtime` also has, but `runtime-test` runs `RUNTIME_SMOKE_CMD` (serve + curl) rather than bats, so a `shared/` tree would name a second consumer that does not exist -- add a runtime-test bats block first, then move that one file. That stage also ShellCheck-lints `script/ci/` (copied to `/ci/`), which nothing was linting before #66.
+- `gate` 在 `pull_request` 與 `merge_group` 上使用 GitHub 託管的 `ubuntu-latest` runner，直接從當次 checkout 建置 `devel-test`。此步驟涵蓋只改文件與來自 fork 的 PR（#298）。
 - `example` stage（#116）：build-worker 的 `extra_stages`（`e2e-test,example`），每個非純文件的 PR（`changes` job 判定 `viewer == true`）在 hosted builder 上 build，跑展示站的 eslint、`npm -w embedded-site-demo test`、`vite build` 與 sentinel 檢查。本機用 `just docker build example`；`just docker build test` 不 build 它，但 `ci_stage_coverage.bats` 會在它被移出 CI 時紅。
 - node: each package's build stage (`stream-only-build` runs stream-core + stream-only tests; the `example` stage runs stream-core + example tests) and locally via `npm -w <pkg> test`. One exception is not a package: `test/e2e/tier-b-warmup.test.mjs` runs under `node --test` in `devel-test`, invoked by `tier_b_warmup.bats` against the `/tierb/` copy (the module, its test, the spec and `script/ci/visual_thresholds.json`, kept at their repo-relative paths). It also checks the `toString()`-injected reducer in Node (owv#264). stream-core's run carries the 90% line-coverage gate in both stages (#85).
 - runtime smoke: `runtime-test` stage serves BOTH app dists and curls each for 200, then runs two POSTURE REGRESSION GUARDS against the same image (none of the three is counted above; they are stage gates, not spec files):
