@@ -146,7 +146,15 @@ trap stop_server EXIT
 echo "=== e2e: load check for the GPU-only Tier B spec (no run) ==="
 (
   cd "${E2E_DIR}"
-  npx playwright test --list --project=chromium-tier-b
+  for project in chromium-tier-b chromium-tier-b-headed; do
+    npx playwright test --list --project="${project}"
+  done
+)
+
+echo "=== e2e: Playwright Tier B project settings check ==="
+(
+  cd "${E2E_DIR}"
+  node --test playwright-projects.check.mjs
 )
 
 # stream-only, with MEDIA_PORT pinned (D1: asserts the media knob round-trips).

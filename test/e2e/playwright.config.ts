@@ -103,5 +103,23 @@ export default defineConfig({
         },
       },
     },
+    {
+      name: 'chromium-tier-b-headed',
+      testMatch: ['**/tier-b-visual.spec.ts'],
+      use: {
+        headless: false,
+        viewport: null,
+        trace: 'retain-on-failure',
+        screenshot: 'only-on-failure',
+        launchOptions: {
+          args: [
+            '--disable-features=WebRtcHideLocalIpsWithMdns',
+            '--autoplay-policy=no-user-gesture-required',
+            '--window-position=0,0',
+            '--window-size=1280,720',
+          ],
+        },
+      },
+    },
   ],
 });

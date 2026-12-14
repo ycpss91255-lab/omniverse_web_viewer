@@ -11,7 +11,7 @@
 > in the spec files, not in this document; a future `sync-doc-counts.sh`
 > will regenerate the bats catalogue sections from those markers.
 
-Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: `test/<tool>/<category>/<stage>/` at the multi-tool repo level, where the leaf names the Dockerfile stage the specs are built to run in, so the specs a stage owns are exactly the ones its `COPY` names. Each npm package still carries its own single-tool `test/`, and `test/e2e/` stays flat (one tool, one category, three suites split by Playwright project rather than by directory; its runners resolve self-relatively).
+Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: `test/<tool>/<category>/<stage>/` at the multi-tool repo level, where the leaf names the Dockerfile stage the specs are built to run in, so the specs a stage owns are exactly the ones its `COPY` names. Each npm package still carries its own single-tool `test/`, and `test/e2e/` stays flat (three browser suites across four Playwright projects, plus Node checks; its runners resolve self-relatively).
 
 ## 測試層級對照（org 五層，ISTQB CTFL v4.0.1 §2.2.1）
 
@@ -60,6 +60,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `required_check_name.bats` | 2 `integration` | `check_required_checks.py` 離線比對出貨的 workflow 和 `required_checks.json`，用這兩份檔案的變異副本驗證違約及格式錯誤會失敗，並確認保留 `name: "gate"` 時可重新命名 job key |
 | base 提供的 specs（`.base/dist/test/bats/smoke/{shared,devel-test}/`：`entrypoint.bats`、`reproducibility.bats`、`display_env.bats`、`script_help.bats`） | 依 base 的分類 | base 擁有，與 owv 的 specs 在同一次 `bats /smoke_test/` 執行；層級由 base 的對照決定（base ADR-18 只採四層，見 software_factory#59 第 7 點），owv 不另行歸類 |
 | `runtime-test` stage（serve stream-only dist + curl 200，加兩個 posture guard） | 3 `e2e` | 對要出貨的 `runtime` 映像本身斷言：serve 起得來、沒有 passwordless root、沒有 toolchain |
+| `playwright-projects.check.mjs`（`node --test`，`e2e-test` stage） | 2 `integration` | 載入實際的 Playwright 設定並列出兩個 Tier B 專案的測試，驗證啟動參數與 spec 選擇，無須啟動瀏覽器 |
 | `config-dial.spec.ts`（Playwright，`e2e-test` stage） | 3 `e2e` | 映像內用正式 entrypoint render 後 serve 真的 dist，headless Chromium 對整個 app 斷言；signaling 是不存在的測試 host（`203.0.113.7:49177`），外部系統是模擬的 |
 | `status-loopback.spec.ts`（Playwright，`e2e-test` stage） | 3 `e2e` | 同上；media 來自瀏覽器內的 WebRTC loopback（canvas `captureStream()`），沒有 GPU / Isaac / Kit |
 | `tier-b-visual.spec.ts`（Tier B，`tier-b-visual-e2e` job） | 4 `external` | 接真的外部系統：NVIDIA 的 `nvcr.io/nvidia/isaac-sim` 映像（digest 釘住）在 self-hosted GPU runner 上當 producer，斷言真的畫面不是黑的 |
@@ -928,12 +929,13 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 - `detectionToleranceMs: poll x samples + stop grace, from the given limits (owv#237)` -- `{1000, 5, 2000}` gives 7000 and `{500, 4, 1000}` gives 3000 (hand-written worked literals), so the helper is not a hard-coded 7000.
 - `producer-loss-limits.json: poll and samples equal the app's FRAME_STALL_* exports, grace is 2000 ms (owv#237)` -- `script/ci/producer-loss-limits.json`, the one file the spec and the driver read the detection tolerance from, must carry `frameStallPollMs` / `frameStallSamples` equal to the app's `FRAME_STALL_POLL_MS` / `FRAME_STALL_SAMPLES` exports and `stopGraceMs` 2000 (the driver's `docker stop --time 2`), so a changed app constant fails a test instead of silently skewing Tier B. The `devel-test` stage copies the file to `/tierb/script/ci/`.
 
-## test/e2e/ (11, Playwright + headless Chromium)
+## test/e2e/ (13, Playwright and Node checks)
 
-Three suites, three Playwright projects, two gates. Standalone and `@nvidia`-free (outside the npm workspaces). All drive the REAL dist served by the `runtime` image.
+Three browser suites across four Playwright projects, plus two Node configuration checks. The browser suites drive the real dist served by the `runtime` image. The test package is standalone and `@nvidia`-free (outside the npm workspaces).
 
-- **Tier 1 (9, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (`203.0.113.7:49177`, media `47998`), serves each mode, then runs Playwright against it. It names its two projects explicitly, so the Tier B project can share the directory without ever being picked up by the per-PR gate. 它另外會對 Tier B 的 project 執行一次 `playwright test --list`：只載入 spec、不執行、不開瀏覽器，所以 Tier B spec 載入失敗（例如 #88 之後 `visual_thresholds.json` 沒進 image、JSON import 少了 import attribute，讓每晚的 GPU job 紅了兩個多月）會在 per-PR 階段就讓 build 失敗。
-- **Tier B (1, self-hosted GPU; PRs by scope, push to main, tags -- #106)** -- `tier-b-visual.spec.ts`. `run-tier-b.sh` serves `stream-only` pointed at a REAL Kit producer and asserts real frames render.
+- **Tier 1 (9, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (`203.0.113.7:49177`, media `47998`), serves each mode, then runs Playwright against it. It selects the two Tier 1 projects explicitly.
+- **Playwright project checks (2, per-PR, no GPU)** -- `run-in-image.sh` separately lists `chromium-tier-b` and `chromium-tier-b-headed` with `playwright test --list`, then runs `node --test playwright-projects.check.mjs`. These checks load the spec without launching a browser and fail the build on configuration or spec-loading errors.
+- **Tier B (2 project runs, self-hosted GPU; PRs by scope, push to main, tags -- #106)** -- `tier-b-visual.spec.ts`. `run-tier-b.sh` serves `stream-only` pointed at a real Kit producer and checks for rendered frames in headed Chromium under Xvfb (1280×720), then in headless Chromium.
 
 ### `config-dial.spec.ts` (1) -- project `chromium`
 
@@ -962,7 +964,14 @@ Its own project because the loopback needs two Chromium switches (`--disable-fea
 
 `run-in-image.sh` is the in-image gate runner (not a counted spec); a non-zero Playwright exit fails the `e2e-test` stage build.
 
-### `tier-b-visual.spec.ts` (1) -- project `chromium-tier-b`
+### `playwright-projects.check.mjs` (2, node --test)
+
+| Test | Description |
+|------|-------------|
+| `chromium-tier-b uses the expected browser settings and lists Tier B tests` | Checks headless mode, the exact Chromium launch arguments, and that the project lists a test from `tier-b-visual.spec.ts` |
+| `chromium-tier-b-headed uses the expected browser settings and lists Tier B tests` | Checks headed mode, the required WebRTC and autoplay switches, and that the project lists a test from `tier-b-visual.spec.ts` |
+
+### `tier-b-visual.spec.ts` (2, one test per project) -- `chromium-tier-b` and `chromium-tier-b-headed`
 
 Tier B visual acceptance (#48): the gate that finally proves there is actually a picture, so a human never has to look at the browser again. The media comes from NVIDIA's official `nvcr.io/nvidia/isaac-sim:6.2.0.1` pinned by DIGEST (registry tags are mutable and that container runs with `--gpus all` on the persistent GPU runner, so the pin lives in `script/ci/tier_b_visual_e2e.sh` and moves only by a deliberate edit), running this repo's scene `test/e2e/producer/tier_b_producer.py` bind-mounted read-only (#103; until then the scene was baked into the isaac repo's `isaac-stream-source` image) -- a Kit streaming experience rendering a deterministic scene (DomeLight + DistantLight over a 12x12 procedurally built checkerboard floor, fixed camera, RTX auto-exposure disabled) chosen precisely so a connecting browser always gets a non-black frame. A black frame here is a real failure, not scene luck.
 
