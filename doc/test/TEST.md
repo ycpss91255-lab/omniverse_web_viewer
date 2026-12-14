@@ -563,6 +563,12 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
+## test/bats/smoke/devel-test/test_collection_floor.bats
+
+| Test | Description |
+|------|-------------|
+| `check_test_floor.py: Bats 套件缺少一個檔案，收集數低於下限時以狀態碼 1 結束並回報 3 < 5 與缺少的檔案 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證缺少的檔案以零計算，並回報套件 ID、`3 < 5` 和缺少的檔案路徑。 |
+
 ## test/bats/smoke/devel-test/stale_naming.bats (15)
 
 執行 `/ci/check_stale_naming.py`，用 NUL 分隔的檔案清單指定暫存目錄中要掃描的檔案，並在暫存 Git 儲存庫中驗證透過 Git 索引列舉檔案的行為。另驗證 CI 工作流程中的掃描步驟（owv#303）。
