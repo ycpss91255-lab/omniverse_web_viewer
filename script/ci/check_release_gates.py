@@ -2143,6 +2143,14 @@ def check(wf):
                         "verify-release-tree checkout must be guarded by "
                         "github.ref_type == 'tag' (found %r)." % condition,
                     )
+        job_env = wf.body("verify-release-tree").get("env")
+        token = job_env.get("GH_TOKEN") if isinstance(job_env, dict) else None
+        if " ".join(as_text(token).split()) != "${{ secrets.GITHUB_TOKEN }}":
+            violation(
+                "verify-release-tree-gh-token-binding",
+                "verify-release-tree must bind job-level GH_TOKEN to "
+                "${{ secrets.GITHUB_TOKEN }}.",
+            )
 
     # --- 10. a gate job's WORK may not be conditionally skipped -----------
     # A job's `result` is all a `needs:` or a `needs.*.result` check can see,

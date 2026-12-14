@@ -3600,3 +3600,19 @@ s#^      && needs\.verify-release-tree\.result == 'success'\$#      \&\& (needs.
   assert_output --partial "verify-release-tree"
   assert_output --partial "github.ref_type == 'tag'"
 }
+
+@test "release tree workflow requires the GH_TOKEN binding" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["jobs"]["verify-release-tree"]["env"]["GH_TOKEN"])' "${WORKFLOW}"
+  assert_output "\${{ secrets.GITHUB_TOKEN }}"
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+/^    env:$/d
+/^      GH_TOKEN: \${{ secrets\.GITHUB_TOKEN }}$/d
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "GH_TOKEN"
+}
