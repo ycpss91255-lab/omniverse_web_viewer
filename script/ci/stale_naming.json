@@ -88,6 +88,14 @@
     {
       "path": "test/bats/smoke/devel-test/runtime_default_cmd.bats",
       "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "script/ci/stale_naming.json",
+      "rules": ["old-org", "retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/stale_naming.bats",
+      "rules": ["old-org", "retired-ui-mode-var", "removed-usd-viewer-app"]
     }
   ]
 }

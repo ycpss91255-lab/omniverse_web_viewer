@@ -334,3 +334,27 @@ PY
   assert_equal "${status}" 1
   assert_output --partial "other_spec.bats:1"
 }
+
+@test "check_stale_naming.py: 以映像內真實的 checker 設定、本 spec、README、CHANGELOG、workflows 依 repo 路徑組成樹掃描為 exit 0 (#303)" {
+  local tree="${BATS_TEST_TMPDIR}/real"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+  local spec="test/bats/smoke/devel-test/stale_naming.bats"
+
+  mkdir -p "${tree}/script/ci" "${tree}/${spec%/*}" "${tree}/doc/changelog" "${tree}/.github/workflows"
+  cp -a /ci/. "${tree}/script/ci/"
+  cp /smoke_test/stale_naming.bats "${tree}/${spec}"
+  cp /doc/README.md "${tree}/README.md"
+  cp /doc/README.zh-TW.md /doc/README.zh-CN.md /doc/README.ja.md "${tree}/doc/"
+  cp /doc/CHANGELOG.md "${tree}/doc/changelog/"
+  cp -a /workflows/. "${tree}/.github/workflows/"
+
+  (cd "${tree}" && find . \( -type f -o -type l \) -printf '%P\0') > "${list}"
+  grep -zFxq -- 'script/ci/stale_naming.json' "${list}"
+  grep -zFxq -- 'script/ci/check_stale_naming.py' "${list}"
+  grep -zFxq -- "${spec}" "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 0
+  assert_output ""
+}
