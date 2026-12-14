@@ -39,6 +39,10 @@ def main():
     args = parser.parse_args()
 
     floor = json.loads(args.floor.read_text(encoding="utf-8"))
+    if args.command == "check" and not any(suite["stage"] == args.stage for suite in floor["suites"]):
+        print(f"no suites for stage: {args.stage}", file=sys.stderr)
+        return 1
+
     if args.command == "inventory":
         owners = {}
         for suite in floor["suites"]:

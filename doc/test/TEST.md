@@ -580,6 +580,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `node_test_floor.mjs: 報告以測試檔路徑為鍵並記錄該檔案通過的兩個測試 (#302)` | 以 `node --test --test-reporter=/ci/node_test_floor.mjs` 執行含兩個通過測試的 fixture 並設定 `NODE_TEST_FLOOR_REPORT`，驗證報告的 `files` 以該測試檔的絕對路徑為鍵、值為 2。 |
 | `check_test_floor.py: devel-test 階段缺少 Node 報告時以狀態碼 1 結束並回報套件 ID 與 node.json (#302)` | 執行 `/ci/check_test_floor.py check --stage devel-test`，驗證報告目錄為空時會回報 `node-example` 與 `missing report: node.json`，並以狀態碼 1 結束。 |
 | `check_test_floor.py: Playwright 套件的案例數已達下限但報告缺少一個宣告的檔案時以狀態碼 1 結束並回報該檔案 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證 Playwright 套件即使達到下限，仍會在報告缺少宣告的檔案時回報套件 ID 與檔案路徑，並以狀態碼 1 結束。 |
+| `check_test_floor.py: 階段名稱在下限檔中沒有任何套件時以狀態碼 1 結束並回報該階段名稱 (#302)` | 執行 `/ci/check_test_floor.py check --stage devel-tset`，驗證下限檔中沒有任何套件屬於該階段時，會在 stderr 回報 `no suites for stage` 與該階段名稱，並以狀態碼 1 結束。 |
 
 ## test/bats/smoke/devel-test/stale_naming.bats (15)
 

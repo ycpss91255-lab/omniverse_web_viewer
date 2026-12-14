@@ -212,3 +212,17 @@ setup() {
   assert_output --partial "chromium-loopback"
   assert_output --partial "extra-loopback.spec.ts"
 }
+
+@test "check_test_floor.py: 階段名稱在下限檔中沒有任何套件時以狀態碼 1 結束並回報該階段名稱 (#302)" {
+  local reports="${BATS_TEST_TMPDIR}/reports"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${reports}"
+  printf '%s\n' '{"suites":[{"id":"bats-repo","runner":"bats","stage":"devel-test","min":1,"files":["test/bats/smoke/devel-test/a.bats"]}]}' > "${floor}"
+  printf '%s\n' '{"files":{"test/bats/smoke/devel-test/a.bats":1}}' > "${reports}/bats.json"
+
+  run python3 /ci/check_test_floor.py check --stage devel-tset --reports "${reports}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "devel-tset"
+}
