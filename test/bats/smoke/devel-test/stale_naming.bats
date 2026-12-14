@@ -33,3 +33,17 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "docs/YCPSS91255-Docker-notes.txt"
 }
+
+@test "check_stale_naming.py: 一般檔案出現已移除的 VIEWER_UI_MODE 指派會 exit 1 並指名 run_viewer.sh:2 (#303)" {
+  local tree="${BATS_TEST_TMPDIR}/tree"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+
+  mkdir -p "${tree}"
+  printf '%s\n' '#!/bin/sh' 'export VIEWER_UI_MODE=stream-only' > "${tree}/run_viewer.sh"
+  printf 'run_viewer.sh\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "run_viewer.sh:2"
+}

@@ -3,6 +3,10 @@
     {
       "id": "old-org",
       "pattern": "ycpss91255-docker"
+    },
+    {
+      "id": "retired-ui-mode-var",
+      "pattern": "VIEWER_UI_MODE"
     }
   ]
 }
