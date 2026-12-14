@@ -42,6 +42,7 @@ SERVE_LOG="/tmp/serve-tier-b.log"
 server_pid=""
 xvfb_pid=""
 playwright_pid=""
+settle_pid=""
 XVFB_FD_FILE=""
 
 stop_xvfb() {
@@ -53,6 +54,10 @@ stop_xvfb() {
 }
 
 stop_server() {
+  if [ -n "${settle_pid}" ]; then
+    kill "${settle_pid}" 2>/dev/null || true
+    wait "${settle_pid}" 2>/dev/null || true
+  fi
   if [ -n "${playwright_pid}" ]; then
     kill -TERM -- "-${playwright_pid}" 2>/dev/null || true
     wait "${playwright_pid}" 2>/dev/null || true
@@ -149,6 +154,11 @@ stop_xvfb
 if [ "${headed_rc}" -ne 0 ]; then
   echo "=== tier-b: headed run FAILED (playwright exit ${headed_rc}); continuing to the headless gate ===" >&2
 fi
+
+sleep "${OWV_HEADED_SETTLE_SECONDS:-5}" &
+settle_pid="$!"
+wait "${settle_pid}"
+settle_pid=""
 
 rc=0
 (
