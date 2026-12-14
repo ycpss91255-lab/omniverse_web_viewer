@@ -436,11 +436,11 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | `GITHUB_SHA appears in success message` | Commit hash propagated to stdout |
 | `step summary is written on success` | `GITHUB_STEP_SUMMARY` file written |
 
-## test/bats/smoke/devel-test/runtime_default_cmd.bats (10)
+## test/bats/smoke/devel-test/runtime_default_cmd.bats (11)
 
 `script/ci/runtime_default_cmd_smoke.sh` 的覆蓋（#115）。這支腳本把 `runtime` stage 的 `ENTRYPOINT` + `CMD` 從 Dockerfile 讀出來、照 Docker 的方式執行，要求 `SERVE_PORT` 回的頁面就是 stream-only 的 `index.html`。`e2e-test` stage（FROM runtime）用真的 image ENV 跑它；這裡證明它分辨得出壞掉的啟動指令。每個壞掉的 Dockerfile 都是從真的 `/lint/Dockerfile` 在單一 stage 內 sed 一行衍生，並檢查確實有改到。
 
-界線：這些 case 在 `devel-test`（FROM devel）裡跑，所以執行的是 `runtime` stage 的 `CMD` / `ENTRYPOINT` 文字，搭配的卻是 `devel` stage 的 ENV 與 `/entrypoint.sh`。它們抓得到 runtime 啟動指令文字的錯誤；runtime stage 自己的 ENV 壞掉（例如刪掉 `ENV SERVE_PORT`）只有 `e2e-test` stage 的那一步抓得到（腳本會因 `SERVE_PORT is unset` 以 exit 2 讓 build 失敗）。
+界線：以下 runtime case 在 `devel-test`（FROM devel）裡跑，所以執行的是 `runtime` stage 的 `CMD` / `ENTRYPOINT` 文字，搭配的卻是 `devel` stage 的 ENV 與 `/entrypoint.sh`。它們抓得到 runtime 啟動指令文字的錯誤；runtime stage 自己的 ENV 壞掉（例如刪掉 `ENV SERVE_PORT`）只有 `e2e-test` stage 的那一步抓得到（腳本會因 `SERVE_PORT is unset` 以 exit 2 讓 build 失敗）。
 
 | Test | Description |
 |------|-------------|
@@ -453,7 +453,8 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | `a broken CMD in another stage does not change the runtime verdict` | 改壞 `devel` 的 CMD 不影響結果，證明讀的是 `runtime` stage |
 | `a Dockerfile with no runtime stage is a usage error` | 沒有 runtime stage 是 exit 2，不是通過 |
 | `a shell-form runtime CMD is refused rather than guessed at` | 只接受單行 exec form，其他 exit 2 |
-| `a SERVE_PORT that is already answering is refused, not passed` | port 已被佔用時 serve 會換 port，不能拿別人的 200 當通過 |
+| `a SERVE_PORT that is already answering is refused, not passed` | 探針在啟動前已有服務回應時拒絕執行，避免把既有服務的 HTTP 回應算成通過 |
+| `the shipped devel CMD fails startup when SERVE_PORT is already occupied (#318)` | 先占用 `SERVE_PORT`，執行 devel 的啟動指令，確認以非零狀態結束、日誌包含 `EADDRINUSE` 及被占用的連接埠，且沒有新增監聽埠 |
 
 ## test/bats/smoke/devel-test/verify_tier_b_attestation.bats (35)
 

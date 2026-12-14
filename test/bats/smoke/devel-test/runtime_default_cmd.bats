@@ -168,3 +168,113 @@ _mutate_stage() {
   assert_failure 2
   assert_output --partial "already answering"
 }
+
+_devel_start_argv() {
+  local instructions
+  instructions="$(awk '
+    toupper($1) == "FROM" {
+      in_devel = (NF >= 4 && toupper($(NF - 1)) == "AS" && $NF == "devel")
+      next
+    }
+    in_devel && toupper($1) == "ENTRYPOINT" { entrypoint = $0 }
+    in_devel && toupper($1) == "CMD" { cmd = $0 }
+    END {
+      if (entrypoint == "" || cmd == "") exit 1
+      print entrypoint
+      print cmd
+    }
+  ' "${DOCKERFILE}")" || return 1
+  node -e '
+    for (const line of process.argv[1].split("\n")) {
+      const args = JSON.parse(line.replace(/^\s*\S+\s+/, ""));
+      if (!Array.isArray(args) || !args.length ||
+          args.some((arg) => typeof arg !== "string")) process.exit(1);
+      process.stdout.write(args.join("\0") + "\0");
+    }
+  ' "${instructions}"
+}
+
+_listen_ports() {
+  local -a tables=(/proc/net/tcp)
+  if [ -r /proc/net/tcp6 ]; then
+    tables+=(/proc/net/tcp6)
+  fi
+  awk '$4 == "0A" { split($2, address, ":"); print address[2] }' "${tables[@]}" |
+    LC_ALL=C sort -u
+}
+
+@test "the shipped devel CMD fails startup when SERVE_PORT is already occupied (#318)" {
+  local blocker_log="${WORK_DIR}/blocker.log"
+  local serve_log="${WORK_DIR}/serve.log"
+  local baseline="${WORK_DIR}/listen-before"
+  local sample="${WORK_DIR}/listen-sample"
+  local delta="${WORK_DIR}/listen-delta"
+  local attempt pid deadline exit_status=0 timed_out=0 failed=0
+  local -a argv
+
+  node -e '
+    require("net").createServer().listen(5199, "0.0.0.0", () => {
+      console.log("listening");
+    });
+  ' > "${blocker_log}" 2>&1 &
+  BLOCKER_PID="$!"
+  for ((attempt = 0; attempt < 40; attempt++)); do
+    grep -qx 'listening' "${blocker_log}" && break
+    sleep 0.25
+  done
+  if ! grep -qx 'listening' "${blocker_log}" || ! kill -0 "${BLOCKER_PID}" 2>/dev/null; then
+    echo "The TCP blocker did not listen on 0.0.0.0:5199." >&2
+    cat "${blocker_log}" >&2
+    return 1
+  fi
+
+  if ! _devel_start_argv > "${WORK_DIR}/argv"; then
+    echo "Could not read the devel ENTRYPOINT and CMD as JSON argv." >&2
+    return 1
+  fi
+  mapfile -d '' -t argv < "${WORK_DIR}/argv"
+  _listen_ports > "${baseline}"
+  : > "${delta}"
+
+  SERVE_PORT=5199 setsid "${argv[@]}" > "${serve_log}" 2>&1 &
+  pid="$!"
+  deadline=$((SECONDS + 10))
+  while [ "${SECONDS}" -lt "${deadline}" ] && kill -0 "${pid}" 2>/dev/null; do
+    _listen_ports > "${sample}"
+    LC_ALL=C comm -13 "${baseline}" "${sample}" >> "${delta}"
+    sleep 0.25
+  done
+  if kill -0 "${pid}" 2>/dev/null; then
+    timed_out=1
+    kill -TERM -- "-${pid}" 2>/dev/null || true
+    sleep 0.25
+    kill -KILL -- "-${pid}" 2>/dev/null || true
+  fi
+  wait "${pid}" || exit_status=$?
+  _listen_ports > "${sample}"
+  LC_ALL=C comm -13 "${baseline}" "${sample}" >> "${delta}"
+
+  if [ "${timed_out}" -ne 0 ]; then
+    echo "The devel start command did not exit before the deadline." >&2
+    failed=1
+  fi
+  if [ "${exit_status}" -eq 0 ] || [ "${exit_status}" -eq 143 ]; then
+    echo "Expected a startup failure, got exit status ${exit_status}." >&2
+    failed=1
+  fi
+  if ! grep -Eq 'EADDRINUSE.*5199|5199.*EADDRINUSE' "${serve_log}"; then
+    echo "Expected EADDRINUSE and 5199 on the same output line." >&2
+    failed=1
+  fi
+  if [ -s "${delta}" ]; then
+    echo "Unexpected new LISTEN ports appeared." >&2
+    failed=1
+  fi
+  if [ "${failed}" -ne 0 ]; then
+    echo "Devel start command output:" >&2
+    cat "${serve_log}" >&2
+    echo "New LISTEN ports (hex):" >&2
+    LC_ALL=C sort -u "${delta}" >&2
+    return 1
+  fi
+}
