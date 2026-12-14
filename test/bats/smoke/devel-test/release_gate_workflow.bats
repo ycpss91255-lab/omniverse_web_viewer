@@ -3520,8 +3520,6 @@ PY
   refute_output --partial '`[self-hosted, gpu]` is asserted'
 }
 
-# why: owv#282 -- Successful acceptance must upload both saved artifacts, and
-# upload-artifact skips the hidden evidence directory unless explicitly enabled.
 @test "tier-b upload evidence contract: success also uploads the evidence dir, hidden files included" {
   run python3 - "${WORKFLOW}" "/tier-b-spec/tier-b-visual.spec.ts" <<'PY'
 from pathlib import Path
@@ -3605,8 +3603,6 @@ PY
   assert_failure 1
 }
 
-# why: owv#282 -- The main merge queue ref supplies the PR number, and an
-# empty result tells the caller to skip the API call.
 @test "tier-b queue ref parsing: merge-queue refs yield the PR number, other refs yield none" {
   local failed=0
 
@@ -3635,8 +3631,6 @@ PY
   return "${failed}"
 }
 
-# why: owv#282 -- PR comments must report the Tier B verdict and evidence links
-# without copying untrusted stats into Markdown.
 @test "tier-b PR comment rendering: renders verdict, metrics and distinct artifact/run links; missing stats shown as unavailable" {
   local stats="${BATS_TEST_TMPDIR}/stats.json"
   local invalid_stats="${BATS_TEST_TMPDIR}/invalid-stats.json"
@@ -3739,8 +3733,6 @@ PY
   assert_success
 }
 
-# why: owv#282 -- Report merge queue evidence from a hosted job without
-# giving the GPU job PR write access or adding a release dependency.
 @test "tier-b PR evidence wiring: a hosted, non-gating reporter job posts the PR comment non-fatally" {
   run python3 -B - "${WORKFLOW}" "${CHECKER_PY}" <<'PY'
 import importlib.util
@@ -3868,7 +3860,6 @@ else:
         run_text.replace("\\\n", " "),
     ) or "#artifacts" not in run_text:
         errors.append("comment step must pass the run's #artifacts link to render --artifact-url")
-    # Allow quoted or unquoted shell variables, with or without braces.
     render_result = re.search(
         r"""--result(?:\s+|=)["']?\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))(?=["'\s]|$)""",
         run_text.replace("\\\n", " ").partition("render")[2],
