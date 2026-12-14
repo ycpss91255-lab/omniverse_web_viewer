@@ -71,7 +71,7 @@ manual_step = "Run the invocation and confirm the e2e-test stage completes succe
 interim_job = "call-docker-build"
 
 [[command]]
-checkout = "owv"
+checkout = "isaac"
 command = "just docker build -t stream"
 kind = "invocation"
 reason = "Run from an isaac checkout to build its stream target"
@@ -151,7 +151,7 @@ manual_step = "Run the recipe after starting a disposable service and verify its
 interim_job = "runtime-boot"
 
 [[command]]
-checkout = "owv"
+checkout = "isaac"
 command = "just run stream"
 kind = "invocation"
 reason = "Run from an isaac checkout with the default viewer image"

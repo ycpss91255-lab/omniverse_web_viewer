@@ -264,6 +264,71 @@ MD
   run python3 "${GENERATOR}" readme "${table}" --readme "${readme}"
   assert_failure
   assert_output --partial "no commands"
+
+  local isaac_table="${BATS_TEST_TMPDIR}/isaac_commands.toml"
+  cat "${isaac_row}" > "${isaac_table}"
+  cat >> "${isaac_table}" <<'TOML'
+
+[[command]]
+checkout = "isaac"
+command = "just run stream"
+kind = "invocation"
+reason = "Needs an isaac checkout"
+manual_step = "Run it from the isaac checkout"
+TOML
+
+  cat > "${readme}" <<'MD'
+## Use with isaac
+
+```bash
+just run stream
+OWV_IMAGE=x just run stream
+```
+
+### Restart
+
+Run `just run stream` again.
+MD
+  run python3 "${GENERATOR}" readme "${isaac_table}" --readme "${readme}"
+  assert_success
+
+  cat > "${readme}" <<'MD'
+## Build
+
+```bash
+just run stream
+```
+
+## Use with isaac
+MD
+  run python3 "${GENERATOR}" readme "${isaac_table}" --readme "${readme}"
+  assert_failure 1
+  assert_output --partial "${readme}:4: just run stream"
+
+  cat > "${readme}" <<'MD'
+## Use with isaac
+
+## Other
+
+```bash
+just run stream
+```
+MD
+  run python3 "${GENERATOR}" readme "${isaac_table}" --readme "${readme}"
+  assert_failure 1
+  assert_output --partial "${readme}:6: just run stream"
+
+  cat > "${readme}" <<'MD'
+## Use with sibling
+
+~~~bash
+## Use with isaac
+just run stream
+~~~
+MD
+  run python3 "${GENERATOR}" readme "${isaac_table}" --readme "${readme}"
+  assert_failure 2
+  assert_output --partial "no isaac heading in ${readme}"
 }
 
 @test "committed command table matches the repository inputs" {

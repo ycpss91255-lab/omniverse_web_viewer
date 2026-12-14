@@ -127,21 +127,24 @@ def recipes(table_path: Path, justfile_dir: Path) -> int:
     return int(listed != expected)
 
 
-def readme_snippets(markdown: str) -> Iterator[tuple[int, str]]:
+def readme_snippets(markdown: str) -> Iterator[tuple[int, str | None, str]]:
+    """Yield line numbers, snippets, and checkouts, using None for Isaac headings."""
     shell_parts = re.compile(r"""((?<!\S)#.*)|'[^']*'|"(?:\\.|[^"\\])*"|\\.""")
-    fence_length = 0
+    fence_marker = ""
+    isaac_level = None
+    checkout = "owv"
     pending = None
     start_line = 0
     for line_number, line in enumerate(markdown.splitlines(), 1):
-        fence = re.fullmatch(r"\s*(`{3,})([^`]*)", line)
-        if fence and not fence_length:
-            fence_length = len(fence[1])
-        elif fence and len(fence[1]) >= fence_length and not fence[2].strip():
+        fence = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        if fence and not fence_marker and (fence[1][0] == "~" or "`" not in fence[2]):
+            fence_marker = fence[1]
+        elif fence_marker and fence and fence[1].startswith(fence_marker) and not fence[2].strip():
             if pending is not None:
-                yield start_line, pending
+                yield start_line, pending, checkout
                 pending = None
-            fence_length = 0
-        elif fence_length:
+            fence_marker = ""
+        elif fence_marker:
             comment = next((part for part in shell_parts.finditer(line) if part[1]), None)
             if comment:
                 line = line[:comment.start()]
@@ -152,16 +155,26 @@ def readme_snippets(markdown: str) -> Iterator[tuple[int, str]]:
             if pending.endswith("\\"):
                 pending = pending[:-1]
                 continue
-            yield start_line, pending
+            yield start_line, pending, checkout
             pending = None
         else:
+            heading = re.match(r"^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)", line)
+            if heading:
+                level = len(heading[1])
+                if isaac_level is not None and level <= isaac_level:
+                    isaac_level = None
+                if re.search(r"\bisaac\b", heading[2], re.IGNORECASE):
+                    if isaac_level is None:
+                        isaac_level = level
+                    yield line_number, None, "isaac"
+                checkout = "isaac" if isaac_level is not None else "owv"
             for span in re.finditer(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", line):
-                yield line_number, span[2]
+                yield line_number, span[2], checkout
     if pending is not None:
-        yield start_line, pending
+        yield start_line, pending, checkout
 
 
-def canonical_invocation(command: str) -> tuple[str, tuple[str, ...]] | None:
+def canonical_invocation(command: str) -> tuple[str | None, tuple[str, ...]] | None:
     try:
         words = shlex.split(command)
     except ValueError:
@@ -172,9 +185,10 @@ def canonical_invocation(command: str) -> tuple[str, tuple[str, ...]] | None:
     just_index = words.index("just")
     prefix = words[:just_index]
     assignments = prefix[1:] if prefix[:1] == ["env"] else prefix
-    checkout = "owv"
+    checkout = None
     if prefix and all(re.match(r"[A-Za-z_]\w*=", word) for word in assignments):
-        checkout = "isaac"
+        if assignments:
+            checkout = "isaac"
         words = [f"{word.split('=', 1)[0]}=<image>" for word in assignments] + words[just_index:]
         just_index = len(assignments)
 
@@ -195,28 +209,42 @@ def canonical_invocation(command: str) -> tuple[str, tuple[str, ...]] | None:
 
 def readme(table_path: Path, readme_path: Path) -> int:
     expected = set()
+    needs_isaac_heading = False
     for row in read_rows(table_path):
         if "checkout" in row and "kind" in row and isinstance(row.get("command"), str):
             invocation = canonical_invocation(row["command"])
             if invocation is not None:
-                expected.add((row["checkout"], invocation[1]))
+                prefix_checkout, tokens = invocation
+                expected.add((row["checkout"], tokens))
+                if row["checkout"] == "isaac" and prefix_checkout is None:
+                    needs_isaac_heading = True
 
     found = False
-    missing = False
-    for line_number, snippet in readme_snippets(readme_path.read_text(encoding="utf-8")):
+    has_isaac_heading = False
+    missing = []
+    markdown = readme_path.read_text(encoding="utf-8")
+    for line_number, snippet, section_checkout in readme_snippets(markdown):
+        if snippet is None:
+            has_isaac_heading = True
+            continue
         command = snippet.strip()
         invocation = canonical_invocation(command)
         if invocation is None:
             continue
         found = True
-        if invocation not in expected:
-            print(f"{readme_path}:{line_number}: {command} is not in the command table", file=sys.stderr)
-            missing = True
+        prefix_checkout, tokens = invocation
+        if (prefix_checkout or section_checkout, tokens) not in expected:
+            missing.append((line_number, command))
 
+    if needs_isaac_heading and not has_isaac_heading:
+        print(f"no isaac heading in {readme_path}", file=sys.stderr)
+        return 2
     if not found:
         print(f"no commands found in {readme_path}", file=sys.stderr)
         return 2
-    return int(missing)
+    for line_number, command in missing:
+        print(f"{readme_path}:{line_number}: {command} is not in the command table", file=sys.stderr)
+    return int(bool(missing))
 
 
 def main() -> int:
