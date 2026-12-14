@@ -18,6 +18,21 @@
       "path": "README.md",
       "rules": ["old-org"],
       "line_contains": "the GitHub org was renamed from"
+    },
+    {
+      "path": "Dockerfile",
+      "rules": ["removed-usd-viewer-app"],
+      "line_contains": "no_usd_viewer_dist.bats for leftover mode env plumbing."
+    },
+    {
+      "path": "script/entrypoint.sh",
+      "rules": ["removed-usd-viewer-app"],
+      "line_contains": "serve-layer selector, owv#153 removed usd-viewer"
+    },
+    {
+      "path": "script/entrypoint.sh",
+      "rules": ["retired-ui-mode-var"],
+      "line_contains": "A leftover VIEWER_UI_MODE / viewer.ui_mode is ignored, never read."
     }
   ]
 }

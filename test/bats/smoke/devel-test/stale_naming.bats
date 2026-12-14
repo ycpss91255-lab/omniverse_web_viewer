@@ -165,3 +165,28 @@ PY
   assert_equal "${status}" 1
   assert_output --partial "deploy.yaml:2"
 }
+
+@test "check_stale_naming.py: Dockerfile 與 script/entrypoint.sh 的歷史註解行放行為 exit 0，同樣的行出現在 notes.md 則 exit 1 (#303)" {
+  local tree="${BATS_TEST_TMPDIR}/tree"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+
+  mkdir -p "${tree}/script"
+  printf '%s\n' '# no_usd_viewer_dist.bats for leftover mode env plumbing.' > "${tree}/Dockerfile"
+  printf '%s\n' \
+    '# serve-layer selector, owv#153 removed usd-viewer): the entrypoint renders the' \
+    '# A leftover VIEWER_UI_MODE / viewer.ui_mode is ignored, never read.' \
+    > "${tree}/script/entrypoint.sh"
+  printf 'Dockerfile\0script/entrypoint.sh\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 0
+
+  cp "${tree}/script/entrypoint.sh" "${tree}/notes.md"
+  printf 'notes.md\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "notes.md:1"
+}
