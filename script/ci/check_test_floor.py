@@ -121,6 +121,11 @@ def main():
                 for path in missing:
                     print(f"{suite['id']}: missing: {path}", file=sys.stderr)
                 exit_code = 1
+            if runner == "bats":
+                for path in suite["files"]:
+                    if counts.get(path) == 0:
+                        print(f"{suite['id']}: no collected tests: {path}", file=sys.stderr)
+                        exit_code = 1
             if runner == "node":
                 for path in missing:
                     print(f"{suite['id']}: missing: {path}", file=sys.stderr)
