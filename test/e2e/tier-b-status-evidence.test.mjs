@@ -71,3 +71,34 @@ test('visible status is captured with its DOM text and PNG size matching the scr
     expected,
   );
 });
+
+test('a failed window capture is recorded as statusCaptured false instead of aborting the headed run', async (t) => {
+  const artifactDir = createArtifactDir(t);
+  const capture = async () => {
+    throw new Error('import failed: no display');
+  };
+
+  const evidence = await captureStatusEvidence({
+    page: fakePage('Connecting to stream...', true),
+    capture,
+    display: ':99',
+    artifactDir,
+    screen: { width: 1280, height: 720 },
+  });
+
+  const expected = {
+    mode: 'headed',
+    statusCaptured: false,
+    statusText: '',
+    width: null,
+    height: null,
+    screenMatches: false,
+    captureError: 'import failed: no display',
+  };
+  assert.deepEqual(evidence, expected);
+  assert.deepEqual(readdirSync(artifactDir), ['headed-tier-b-window-status.json']);
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(artifactDir, 'headed-tier-b-window-status.json'), 'utf8')),
+    expected,
+  );
+});

@@ -45,7 +45,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
 | `tier_b_runner.bats` | 5 `unit` | 以 stub 驗證 runner 的 Playwright 執行順序、`DISPLAY`、子行程清理與 Xvfb 中途退出時的處理，以及有頭模式與 headless 之間的等待時間與 Xvfb 尺寸設定 |
 | `tier_b_mode_evidence.bats` | 1 `unit` | 以固定輸入與暫存目錄驗證 `writeModeEvidence` 的檔名及 JSON 內容 |
-| `tier_b_status_evidence.bats` | 1 `unit` | 驗證 `captureStatusEvidence` 的視窗狀態截圖檔名、DOM 文字、PNG 寬高與 Xvfb 畫面尺寸比對結果 |
+| `tier_b_status_evidence.bats` | 1 `unit` | 驗證 `captureStatusEvidence` 的視窗狀態截圖檔名、DOM 文字、PNG 寬高與 Xvfb 畫面尺寸比對結果，並確認截圖失敗時記錄 `statusCaptured: false` 與 `captureError` |
 | `tier_b_picture_evidence.bats` | 1 `unit` | 驗證 `recordPictureEvidence` 依專案名稱選擇模式、擷取視窗與決定是否繼續產生 attestation |
 | `tier_b_spec_wiring.bats` | 3 `unit` | 檢查 Playwright spec 的畫面證據、啟動狀態證據與視窗擷取函式匯入，證據函式的呼叫次數與有頭專案的名稱判斷，以及既有首幀日誌與影格產物只由 headless 專案輸出 |
 | `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |

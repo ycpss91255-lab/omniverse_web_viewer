@@ -1,4 +1,4 @@
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -6,7 +6,23 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 export async function captureStatusEvidence({page, capture, display, artifactDir, screen}) {
   await mkdir(artifactDir, {recursive: true});
   const pngPath = join(artifactDir, 'headed-tier-b-window-status.png');
-  await capture({display, outputPath: pngPath});
+  const jsonPath = join(artifactDir, 'headed-tier-b-window-status.json');
+  try {
+    await capture({display, outputPath: pngPath});
+  } catch (error) {
+    await rm(pngPath, {force: true});
+    const evidence = {
+      mode: 'headed',
+      statusCaptured: false,
+      statusText: '',
+      width: null,
+      height: null,
+      screenMatches: false,
+      captureError: error.message,
+    };
+    await writeFile(jsonPath, JSON.stringify(evidence, null, 2));
+    return evidence;
+  }
 
   const status = page.locator('#stream-status');
   const visible = await status.isVisible();
@@ -30,7 +46,6 @@ export async function captureStatusEvidence({page, capture, display, artifactDir
     height,
     screenMatches: width === screen.width && height === screen.height,
   };
-  await writeFile(join(artifactDir, 'headed-tier-b-window-status.json'),
-      JSON.stringify(evidence, null, 2));
+  await writeFile(jsonPath, JSON.stringify(evidence, null, 2));
   return evidence;
 }
