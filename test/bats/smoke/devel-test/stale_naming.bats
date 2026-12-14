@@ -236,3 +236,28 @@ PY
   assert_equal "${status}" 1
   assert_output --partial "${other}"
 }
+
+@test "check_stale_naming.py: git index 內已追蹤但在工作樹被刪除的檔案會被略過，不影響其他檔案掃描：乾淨樹 exit 0，另有暫存的 stale 檔時 exit 1 並指名該檔 (#303)" {
+  local repo="${BATS_TEST_TMPDIR}/repo"
+
+  git init -q -b main "${repo}"
+  git -C "${repo}" config user.email t@example.com
+  git -C "${repo}" config user.name t
+  git -C "${repo}" config commit.gpgsign false
+
+  printf '%s\n' 'nothing here' > "${repo}/gone.txt"
+  printf '%s\n' 'nothing here' > "${repo}/clean.txt"
+  git -C "${repo}" add -- gone.txt clean.txt
+  rm "${repo}/gone.txt"
+
+  run python3 /ci/check_stale_naming.py --root "${repo}"
+  assert_equal "${status}" 0
+
+  mkdir -p "${repo}/docs"
+  printf '%s\n' 'see ycpss91255-docker here' > "${repo}/docs/leak.txt"
+  git -C "${repo}" add -- docs/leak.txt
+
+  run python3 /ci/check_stale_naming.py --root "${repo}"
+  assert_equal "${status}" 1
+  assert_output --partial "docs/leak.txt:1"
+}

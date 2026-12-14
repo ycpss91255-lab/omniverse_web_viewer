@@ -63,6 +63,8 @@ def main():
             relpath = os.fsdecode(name)
             if EXCLUDED_COMPONENTS.intersection(relpath.split("/")):
                 continue
+            if not os.path.lexists(args.root / relpath):
+                continue
             exceptions = exceptions_by_path.get(relpath, ())
             for rule_id, pattern in rules:
                 if pattern.search(relpath) and not any(
