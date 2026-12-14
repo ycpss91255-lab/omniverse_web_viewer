@@ -5,6 +5,7 @@
 | isaac | `OWV_IMAGE=ghcr.io/ycpss91255-lab/omniverse_web_viewer:1.2.3-rc1 just run stream` | invocation | manual: Run from an isaac checkout to test an image override; step: Run the invocation and confirm the viewer uses the specified image and displays the stream at the printed URL. |
 | isaac | `just docker build -t stream` | invocation | manual: Run from an isaac checkout to build its stream target; step: Run the invocation in isaac and verify that the stream image builds successfully. |
 | isaac | `just run stream` | invocation | manual: Run from an isaac checkout with the default viewer image; step: Run the invocation and confirm the stream appears at the printed viewer URL. |
+| owv | `bash script/ci/runtime_boot_smoke.sh` | invocation | job: `runtime-boot` |
 | owv | `just base completions` | recipe | manual: Completion depends on the interactive shell; step: Run `just base completions install --shell bash` with a temporary XDG data directory, then load the installed script and tab-complete a recipe name. |
 | owv | `just base default` | recipe | manual: The module listing is checked manually; step: Run the recipe and confirm it lists the base recipes. |
 | owv | `just base help` | recipe | manual: The help text is checked manually; step: Run the recipe and confirm it describes the base subcommands. |

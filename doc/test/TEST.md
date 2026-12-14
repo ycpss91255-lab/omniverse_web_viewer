@@ -48,7 +48,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
 | `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
-| `commands_table.bats` | 8 `integration` | 驗證指令表的 CI job 與手動依據，檢查已提交的指令表和生成文件，並比對公開 recipe 與 README 指令 |
+| `commands_table.bats` | 9 `integration` | 驗證指令表的 CI job 與手動依據，檢查已提交的指令表和生成文件，並比對公開 recipe 與 README 指令 |
 | `stale_naming.bats` | 15 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
@@ -565,7 +565,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
-## test/bats/smoke/devel-test/commands_table.bats (8)
+## test/bats/smoke/devel-test/commands_table.bats (9)
 
 `commands_table.py` 讀取暫存的指令表與 devel-test 映像中的 `/workflows/main.yaml`，驗證每一列都有 CI job 或手動驗證依據。測試也檢查生成文件是否一致，並比對公開 recipe 與指令表。README 指令比對涵蓋不同的旗標順序，以及直接指定環境變數或加上 `env` 的前綴寫法。README 找不到任何 `just` 指令時，比對也會失敗（owv#298）。
 
@@ -578,6 +578,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `README invocations are in the command table` | 驗證 README 指令的比對規則，以及漏列指令或找不到指令時的錯誤 |
 | `committed command table matches the repository inputs` | 使用映像中的 `commands.toml`、`COMMANDS.md`、workflow 與 README，驗證表格依據、生成文件的位元組一致性及 README 指令收錄情形 |
 | `committed command table links to workflow jobs` | 檢查已提交的指令表以 `interim_job` 連結託管建置與 runtime 啟動，並確認任一 workflow job 改名時驗證會失敗 |
+| `committed command table links the runtime smoke driver to its direct job` | 確認 runtime smoke 指令以 `job` 直接連結 `runtime-boot`，並驗證該 job 改名時檢查會失敗 |
 | `committed command table lists the real just recipes` | devel-test 執行 coverage 量測的 bats 時，將 `ctx-listing` 中的建置上下文唯讀掛載至 `/ctx-snapshot`，測試使用其中的根目錄 `justfile` 比對實際 recipe 與指令表 |
 
 ## test/bats/smoke/devel-test/stale_naming.bats (15)

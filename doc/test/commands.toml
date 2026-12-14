@@ -7,6 +7,12 @@ manual_step = "Run the invocation and confirm the viewer uses the specified imag
 
 [[command]]
 checkout = "owv"
+command = "bash script/ci/runtime_boot_smoke.sh"
+kind = "invocation"
+job = "runtime-boot"
+
+[[command]]
+checkout = "owv"
 command = "just base completions"
 kind = "recipe"
 reason = "Completion depends on the interactive shell"

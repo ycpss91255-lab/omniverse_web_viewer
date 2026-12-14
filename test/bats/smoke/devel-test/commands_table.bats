@@ -367,6 +367,29 @@ PY
   done
 }
 
+@test "committed command table links the runtime smoke driver to its direct job" {
+  local workflow="${BATS_TEST_TMPDIR}/main.yaml"
+
+  python3 - "${TABLE}" <<'PY'
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as table:
+    rows = {row["command"]: row for row in tomllib.load(table)["command"]}
+command = "bash script/ci/runtime_boot_smoke.sh"
+assert command in rows
+assert rows[command]["job"] == "runtime-boot"
+PY
+
+  run python3 "${GENERATOR}" validate "${TABLE}" --workflow "${WORKFLOW}"
+  assert_success
+
+  sed "s/^  runtime-boot:$/  runtime-boot-renamed:/" "${WORKFLOW}" > "${workflow}"
+  run python3 "${GENERATOR}" validate "${TABLE}" --workflow "${workflow}"
+  assert_failure 1
+  assert_output --partial "job 'runtime-boot' is not a workflow job"
+}
+
 @test "committed command table lists the real just recipes" {
   local snapshot=/ctx-snapshot
 
