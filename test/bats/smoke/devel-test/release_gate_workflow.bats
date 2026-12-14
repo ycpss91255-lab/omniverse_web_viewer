@@ -461,7 +461,7 @@ _sibling_workflow() {
 # why: `[call-release-needs-tier-b]` -- a Release cut for a commit whose
 # picture was never verified
 @test "gates: dropping tier-b from call-release's needs is caught" {
-  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, require-picture-evidence, runtime-boot]/'
+  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, require-picture-evidence, runtime-boot]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[call-release-needs-tier-b]"
@@ -712,7 +712,7 @@ _sibling_workflow() {
 # carries a status function
 @test "gates: a decoy job named after the gate does not satisfy a needs" {
   {
-    sed 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e-summary, require-picture-evidence, runtime-boot]/' \
+    sed 's/needs: \[verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e-summary, require-picture-evidence, runtime-boot]/' \
       "${WORKFLOW}"
     printf '%s\n' \
       "  tier-b-visual-e2e-summary:" \
@@ -738,7 +738,7 @@ _sibling_workflow() {
 # a membership test that keeps the quotes reports a correct workflow as
 # missing its gate
 @test "gates: a quoted needs list is read as the same list" {
-  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: ["verify-tag-shape", "verify-tag-on-main", "call-docker-build", "tier-b-visual-e2e", "require-picture-evidence", "runtime-boot"]/'
+  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: ["verify-tag-shape", "verify-tag-on-main", "verify-release-tree", "call-docker-build", "tier-b-visual-e2e", "require-picture-evidence", "runtime-boot"]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -3259,7 +3259,7 @@ YAML
 # why: `[call-release-needs-runtime-boot]` -- 沒有照部署方式啟動過的版本不能
 # 切 Release
 @test "gates: dropping runtime-boot from call-release's needs is caught" {
-  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence]/'
+  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[call-release-needs-runtime-boot]"
@@ -3530,4 +3530,17 @@ PY
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "verify-release-tree"
+}
+
+@test "release tree workflow gates call-release" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print("verify-release-tree" in yaml.safe_load(open(sys.argv[1]))["jobs"]["call-release"]["needs"])' "${WORKFLOW}"
+  assert_output True
+
+  _mutate 's|^    needs: \[verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot]|'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "call-release"
 }

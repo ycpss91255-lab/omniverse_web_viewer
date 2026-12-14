@@ -350,7 +350,7 @@ jobs:
     # revisiting this one.
     # runtime-boot（#136）與 call-docker-build 同樣是前提：它沒成功，預設的
     # skip 傳遞就擋住 Release。
-    needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
+    needs: [verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
     if: >-
       startsWith(github.ref, 'refs/tags/')
       && !(github.event_name == 'workflow_dispatch'

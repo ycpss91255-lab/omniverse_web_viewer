@@ -1846,6 +1846,14 @@ def check(wf):
             "booted the way it is deployed. needs: %s"
             % (RUNTIME_BOOT, wf.needs("call-release") or "<absent>"),
         )
+    if not wf.needs_job("call-release", "verify-release-tree"):
+        violation(
+            "call-release-needs-verify-release-tree",
+            "call-release does not have verify-release-tree as an ITEM of its "
+            "needs, so a GitHub Release can be cut for a tag whose tree differs "
+            "from the verified rc. needs: %s"
+            % (wf.needs("call-release") or "<absent>"),
+        )
     if not wf.needs_job("publish-image", RUNTIME_BOOT):
         violation(
             "publish-image-needs-runtime-boot",
