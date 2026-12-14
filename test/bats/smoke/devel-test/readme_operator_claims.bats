@@ -310,10 +310,6 @@ _tier_b_pinned_isaac_version() {
   printf '%s\n' "${matches#nvcr.io/nvidia/isaac-sim:}"
 }
 
-# why: The README compatibility table once said 5.1.0+ while Tier B pins
-# 6.2.0.1 by digest. This case reads the driver pin so the four editions
-# cannot drift from it. A deliberate pin bump must update the hand-written
-# version/digest baseline and the READMEs together (owv#285).
 @test "readme: the Isaac Sim compatibility row states the version Tier B pins (owv#285)" {
   local driver=/ci/tier_b_visual_e2e.sh
   local expected_version=6.2.0.1
@@ -353,8 +349,6 @@ _tier_b_pinned_isaac_version() {
   return "${failed}"
 }
 
-# why: Keep the Kit and browser limitations in all four README editions,
-# with a version-free heading and an explicit verification basis on each bullet.
 @test "readme: Known limitations heading carries no version and each limitation states its basis (owv#285)" {
   local f heading count body bullet bullet_count first_count='' token failed=0
   local kit_found browsers_found matching_bullets
