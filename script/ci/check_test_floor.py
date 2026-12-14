@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check Bats test collection counts against configured minimums."""
+"""Check Bats and Node test collection counts against configured minimums."""
 
 import argparse
 import json
@@ -39,24 +39,31 @@ def main():
             print(f"duplicate: {path} owned by {', '.join(owners[path])}", file=sys.stderr)
         return int(bool(unassigned or duplicates))
 
-    suites = [
-        suite for suite in floor["suites"]
-        if suite["stage"] == args.stage and suite["runner"] == "bats"
-    ]
-    if not suites:
-        return 0
-
-    report = json.loads((args.reports / "bats.json").read_text(encoding="utf-8"))
-    counts = report["files"]
     exit_code = 0
-    for suite in suites:
-        total = sum(counts.get(path, 0) for path in suite["files"])
-        minimum = suite["min"]
-        if total < minimum:
+    for runner in ("bats", "node"):
+        suites = [
+            suite for suite in floor["suites"]
+            if suite["stage"] == args.stage and suite["runner"] == runner
+        ]
+        if not suites:
+            continue
+
+        report_path = args.reports / f"{runner}.json"
+        counts = json.loads(report_path.read_text(encoding="utf-8"))["files"]
+        for suite in suites:
+            total = sum(counts.get(path, 0) for path in suite["files"])
+            minimum = suite["min"]
             missing = [path for path in suite["files"] if path not in counts]
-            detail = f"; missing: {', '.join(missing)}" if missing else ""
-            print(f"{suite['id']}: {total} < {minimum}{detail}", file=sys.stderr)
-            exit_code = 1
+            if total < minimum:
+                detail = ""
+                if runner == "bats" and missing:
+                    detail = f"; missing: {', '.join(missing)}"
+                print(f"{suite['id']}: {total} < {minimum}{detail}", file=sys.stderr)
+                exit_code = 1
+            if runner == "node":
+                for path in missing:
+                    print(f"{suite['id']}: missing: {path}", file=sys.stderr)
+                    exit_code = 1
     return exit_code
 
 
