@@ -29,6 +29,20 @@ def main():
             if not isinstance(rule_id, str):
                 raise ValueError("rule id must be a string")
             rules.append((rule_id, re.compile(rule["pattern"], re.IGNORECASE)))
+        allowlist = config.get("allowlist", [])
+        if not isinstance(allowlist, list):
+            raise ValueError("allowlist must be a list")
+        exceptions_by_path = {}
+        for entry in allowlist:
+            if (
+                not isinstance(entry, dict)
+                or not isinstance(entry.get("path"), str)
+                or not isinstance(entry.get("rules"), list)
+                or not all(isinstance(rule_id, str) for rule_id in entry["rules"])
+                or not isinstance(entry.get("line_contains", ""), str)
+            ):
+                raise ValueError("invalid allowlist entry")
+            exceptions_by_path.setdefault(entry["path"], []).append(entry)
     except (OSError, KeyError, TypeError, ValueError, re.error) as error:
         print(f"Config error in {config_path}: {error}", file=sys.stderr)
         return 2
@@ -44,14 +58,21 @@ def main():
 
         for name in filter(None, file_list.split(b"\0")):
             relpath = os.fsdecode(name)
+            exceptions = exceptions_by_path.get(relpath, ())
             for rule_id, pattern in rules:
-                if pattern.search(relpath):
+                if pattern.search(relpath) and not any(
+                    rule_id in entry["rules"] and "line_contains" not in entry
+                    for entry in exceptions
+                ):
                     print(f"{relpath}: [{rule_id}] path")
                     found = True
             content = (args.root / relpath).read_bytes().decode(errors="replace")
             for lineno, line in enumerate(content.splitlines(), start=1):
                 for rule_id, pattern in rules:
-                    if pattern.search(line):
+                    if pattern.search(line) and not any(
+                        rule_id in entry["rules"] and entry.get("line_contains", "") in line
+                        for entry in exceptions
+                    ):
                         print(f"{relpath}:{lineno}: [{rule_id}] {line.strip()}")
                         found = True
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

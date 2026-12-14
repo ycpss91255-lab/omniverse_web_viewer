@@ -8,5 +8,12 @@
       "id": "retired-ui-mode-var",
       "pattern": "VIEWER_UI_MODE"
     }
+  ],
+  "allowlist": [
+    {
+      "path": "README.md",
+      "rules": ["old-org"],
+      "line_contains": "the GitHub org was renamed from"
+    }
   ]
 }

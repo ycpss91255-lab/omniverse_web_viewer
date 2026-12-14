@@ -47,3 +47,24 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "run_viewer.sh:2"
 }
+
+@test "check_stale_naming.py: README.md 的歷史 org 改名說明行放行為 exit 0，同一行出現在 notes.md 則 exit 1 並指名 notes.md:1 (#303)" {
+  local tree="${BATS_TEST_TMPDIR}/tree"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+
+  mkdir -p "${tree}"
+  printf '%s\n' '**Path change (2026-11-22):** the GitHub org was renamed from `ycpss91255-docker` to `ycpss91255-lab`. The image now lives at `ghcr.io/ycpss91255-lab/omniverse_web_viewer`; the old `ghcr.io/ycpss91255-docker/...` path is no longer pullable, so update any pinned references.' > "${tree}/README.md"
+  printf 'README.md\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 0
+
+  cp "${tree}/README.md" "${tree}/notes.md"
+  printf 'notes.md\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "notes.md:1"
+}
