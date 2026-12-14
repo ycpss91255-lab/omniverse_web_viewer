@@ -403,3 +403,32 @@ PY
   run python3 "${GENERATOR}" recipes "${TABLE}" --justfile-dir "${snapshot}"
   assert_success
 }
+
+@test "command table catalogue counts match bats" {
+  local doc=/ctx-snapshot/doc/test/TEST.md
+  local mutated="${BATS_TEST_TMPDIR}/TEST.md"
+  local count
+
+  assert [ -f "${doc}" ]
+  count="$(bats --count /smoke_test/commands_table.bats)"
+  assert [ "${count}" -gt 0 ]
+
+  run python3 "${GENERATOR}" catalogue "${doc}" --spec commands_table.bats --count "${count}"
+  assert_success
+
+  sed "s/^\(## test\/bats\/smoke\/devel-test\/commands_table.bats\) ([0-9]*)/\1 ($((count + 1)))/" "${doc}" > "${mutated}"
+  run cmp -s "${doc}" "${mutated}"
+  assert_failure
+  run python3 "${GENERATOR}" catalogue "${mutated}" --spec commands_table.bats --count "${count}"
+  assert_failure 1
+  assert_output --partial "heading"
+  assert_output --partial "commands_table.bats"
+
+  sed "s/^\(| \`commands_table.bats\` | \)[0-9]* /\1$((count + 1)) /" "${doc}" > "${mutated}"
+  run cmp -s "${doc}" "${mutated}"
+  assert_failure
+  run python3 "${GENERATOR}" catalogue "${mutated}" --spec commands_table.bats --count "${count}"
+  assert_failure 1
+  assert_output --partial "index"
+  assert_output --partial "commands_table.bats"
+}

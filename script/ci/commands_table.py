@@ -246,6 +246,23 @@ def readme(table_path: Path, readme_path: Path) -> int:
     return int(bool(missing))
 
 
+def catalogue(document_path: Path, spec: str, count: int) -> int:
+    markdown = document_path.read_text(encoding="utf-8")
+    name = re.escape(spec)
+    patterns = {
+        "heading": rf"^## test/bats/smoke/devel-test/{name} \((\d+)\)",
+        "index": rf"^\| `{name}` \| (\d+) ",
+    }
+    status = 0
+    for label, pattern in patterns.items():
+        match = re.search(pattern, markdown, re.MULTILINE)
+        actual = int(match[1]) if match else "missing"
+        if actual != count:
+            print(f"{spec}: {label} count expected {count}, actual {actual}", file=sys.stderr)
+            status = 1
+    return status
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     subcommands = parser.add_subparsers(dest="subcommand", required=True)
@@ -262,6 +279,10 @@ def main() -> int:
     readme_parser = subcommands.add_parser("readme")
     readme_parser.add_argument("table", type=Path)
     readme_parser.add_argument("--readme", type=Path, required=True)
+    catalogue_parser = subcommands.add_parser("catalogue")
+    catalogue_parser.add_argument("document", type=Path)
+    catalogue_parser.add_argument("--spec", required=True)
+    catalogue_parser.add_argument("--count", type=int, required=True)
     args = parser.parse_args()
     if args.subcommand == "validate":
         return validate(args.table, args.workflow)
@@ -269,6 +290,8 @@ def main() -> int:
         return recipes(args.table, args.justfile_dir)
     if args.subcommand == "readme":
         return readme(args.table, args.readme)
+    if args.subcommand == "catalogue":
+        return catalogue(args.document, args.spec, args.count)
     return generate(args.table, args.output, args.check)
 
 
