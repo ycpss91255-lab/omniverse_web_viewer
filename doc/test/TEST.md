@@ -561,9 +561,9 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
-## test/bats/smoke/devel-test/stale_naming.bats (5)
+## test/bats/smoke/devel-test/stale_naming.bats (6)
 
-執行 `/ci/check_stale_naming.py`，用 NUL 分隔的檔案清單指定暫存目錄中要掃描的檔案，並在暫存 Git 儲存庫中驗證透過 Git 索引列舉檔案的行為（owv#303）。
+執行 `/ci/check_stale_naming.py`，用 NUL 分隔的檔案清單指定暫存目錄中要掃描的檔案，並在暫存 Git 儲存庫中驗證透過 Git 索引列舉檔案的行為。另驗證 CI 工作流程中的掃描步驟（owv#303）。
 
 | Test | Description |
 |------|-------------|
@@ -572,6 +572,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_stale_naming.py: 一般檔案出現已移除的 VIEWER_UI_MODE 指派會 exit 1 並指名 run_viewer.sh:2 (#303)` | 將 `export VIEWER_UI_MODE=stream-only` 寫入 `run_viewer.sh` 第二行，檢查程式須以 exit 1 結束並印出 `run_viewer.sh:2` |
 | `check_stale_naming.py: README.md 的歷史 org 改名說明行放行為 exit 0，同一行出現在 notes.md 則 exit 1 並指名 notes.md:1 (#303)` | 將歷史 org 改名說明寫入 `README.md` 第一行，檢查程式須以 exit 0 結束。將同一行寫入 `notes.md` 第一行時，須以 exit 1 結束並印出 `notes.md:1` |
 | `check_stale_naming.py: 不帶 --file-list 時走 git index，未追蹤的檔案與 .base、node_modules 底下的追蹤檔不掃，暫存的 stale 檔 exit 1 並指名路徑 (#303)` | 建立暫存 Git 儲存庫，用 `git ls-files` 確認含舊名稱的未追蹤檔案未列入索引，而 `.base` 與 `node_modules` 下含舊名稱的檔案已追蹤。省略 `--file-list` 執行檢查時，這些檔案皆不掃描，程式以 exit 0 結束。將含舊名稱的 `docs/leak.txt` 加入暫存區後，以相同方式執行則以 exit 1 結束並印出 `docs/leak.txt:1`。 |
+| `main.yaml: changes job 在 checkout 之後無條件執行 check_stale_naming.py，且 changes 在 gate.needs (#303)` | 解析 `main.yaml`，確認 `changes` job 在 checkout 後恰好有一個無條件執行掃描的步驟，且 `gate.needs` 包含 `changes`。 |
 
 ## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
 

@@ -103,3 +103,42 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "docs/leak.txt:1"
 }
+
+@test "main.yaml: changes job 在 checkout 之後無條件執行 check_stale_naming.py，且 changes 在 gate.needs (#303)" {
+  run python3 - <<'PY'
+import sys
+import yaml
+
+with open("/workflows/main.yaml", encoding="utf-8") as f:
+    wf = yaml.safe_load(f)
+
+want = "python3 script/ci/check_stale_naming.py"
+jobs = wf["jobs"]
+job = jobs["changes"]
+steps = job["steps"]
+hits = [
+    index
+    for index, step in enumerate(steps)
+    if isinstance(step.get("run"), str) and step["run"].strip() == want
+]
+if len(hits) != 1:
+    sys.exit("expected exactly one step running %r in changes, found %d" % (want, len(hits)))
+
+index = hits[0]
+step = steps[index]
+assert "if" not in step, "step must be unconditional"
+assert "continue-on-error" not in step, "step must not set continue-on-error"
+assert "if" not in job, "changes job must be unconditional"
+assert "continue-on-error" not in job, "changes job must not set continue-on-error"
+assert job["runs-on"] == "ubuntu-latest", "changes job must run on ubuntu-latest"
+assert any(
+    earlier.get("uses", "").startswith("actions/checkout")
+    for earlier in steps[:index]
+), "stale naming check must run after checkout"
+
+needs = jobs["gate"]["needs"]
+needs = [needs] if isinstance(needs, str) else needs
+assert "changes" in needs, "changes job is not in gate.needs %s" % (needs,)
+PY
+  assert_success
+}
