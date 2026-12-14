@@ -54,10 +54,10 @@ _scope() {
 @test "scope: a push or a dispatch always selects the viewer" {
   run _scope EVENT_NAME=push
   assert_success
-  assert_output "viewer=true"
+  assert_line "viewer=true"
   run _scope EVENT_NAME=workflow_dispatch
   assert_success
-  assert_output "viewer=true"
+  assert_line "viewer=true"
 }
 
 # why: 只改文件的 PR 不 build -- 文件的三種形式都要認得（Tier B 不在 PR 上
@@ -66,7 +66,7 @@ _scope() {
   head="$(_pr_with README.md doc/test/TEST.md LICENSE)"
   run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
   assert_success
-  assert_output "viewer=false"
+  assert_line "viewer=false"
 }
 
 # why: 文件和程式一起改，程式那一半就需要驗畫面
@@ -74,7 +74,7 @@ _scope() {
   head="$(_pr_with README.md apps/stream-only/src/main.ts)"
   run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
   assert_success
-  assert_output "viewer=true"
+  assert_line "viewer=true"
 }
 
 # why: 沒有對應規則的路徑一律歸 viewer，不會變成「什麼都不跑」-- 例如
@@ -83,10 +83,10 @@ _scope() {
   head="$(_pr_with .github/workflows/main.yaml)"
   run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
   assert_success
-  assert_output "viewer=true"
+  assert_line "viewer=true"
   head="$(_pr_with Dockerfile)"
   run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
-  assert_output "viewer=true"
+  assert_line "viewer=true"
 }
 
 # why: 一個只是剛好以 .md 結尾的目錄不是文件；判斷看的是檔案路徑本身
@@ -94,7 +94,7 @@ _scope() {
   head="$(_pr_with notes.md/build.sh)"
   run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
   assert_success
-  assert_output "viewer=true"
+  assert_line "viewer=true"
 }
 
 # why: merge queue（#109）裡的每一筆和 PR 一樣依範圍選：只改文件的 PR 在
@@ -103,7 +103,7 @@ _scope() {
   head="$(_pr_with README.md doc/test/TEST.md)"
   run _scope EVENT_NAME=merge_group BASE_SHA="${BASE}" HEAD_SHA="${head}"
   assert_success
-  assert_output "viewer=false"
+  assert_line "viewer=false"
 }
 
 # why: 佇列裡改到程式的那一筆必須跑 Tier B，畫面壞掉的變更才進不了 main
@@ -111,7 +111,7 @@ _scope() {
   head="$(_pr_with apps/stream-only/src/main.ts)"
   run _scope EVENT_NAME=merge_group BASE_SHA="${BASE}" HEAD_SHA="${head}"
   assert_success
-  assert_output "viewer=true"
+  assert_line "viewer=true"
 }
 
 # why: 拿不到 base / head 時判斷不出來，寧可多 build 一次（Tier B 不在 PR
@@ -119,14 +119,14 @@ _scope() {
 @test "scope: a PR with no base or head selects the viewer" {
   run _scope EVENT_NAME=pull_request
   assert_success
-  assert_output "viewer=true"
+  assert_line "viewer=true"
 }
 
 # why: 沒有任何變更檔案（例如空 commit）也判斷不出來，同樣全跑
 @test "scope: a PR with no changed file selects the viewer" {
   run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${BASE}"
   assert_success
-  assert_output "viewer=true"
+  assert_line "viewer=true"
 }
 
 # why: git diff 本身失敗時 job 要失敗，讓 gate 失敗，而不是輸出一個猜的結果
@@ -134,6 +134,45 @@ _scope() {
   run _scope EVENT_NAME=pull_request BASE_SHA=0000000000000000000000000000000000000000 HEAD_SHA="${BASE}"
   assert_failure
   refute_output --partial "viewer="
+}
+
+# why: 命令表的輸入有變更就要在託管 runner 上建置，只有 viewer 變更才選擇啟動 runtime
+@test "scope: command table input changes select the hosted build" {
+  local file head
+  for file in README.md doc/test/commands.toml doc/test/COMMANDS.md; do
+    head="$(_pr_with "${file}")"
+    run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
+    assert_success
+    assert_line "viewer=false"
+    assert_line "build=true"
+    git -C "${REPO}" reset -q --hard "${BASE}"
+  done
+
+  head="$(_pr_with doc/test/TEST.md)"
+  run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
+  assert_success
+  assert_line "viewer=false"
+  assert_line "build=false"
+
+  git -C "${REPO}" reset -q --hard "${BASE}"
+  head="$(_pr_with apps/stream-only/src/main.ts)"
+  run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
+  assert_success
+  assert_line "viewer=true"
+  assert_line "build=true"
+
+  run python3 -c '
+import yaml
+
+with open("/workflows/main.yaml") as workflow:
+    jobs = yaml.safe_load(workflow)["jobs"]
+assert "build" in jobs["changes"]["outputs"], "changes must declare a build output"
+assert "needs.changes.outputs.build" in jobs["call-docker-build"]["if"], "hosted build must use build output"
+runtime_if = jobs["runtime-boot"]["if"]
+assert "needs.changes.outputs.viewer" in runtime_if, "runtime boot must use viewer output"
+assert "outputs.build" not in runtime_if, "runtime boot must omit build output"
+'
+  assert_success
 }
 
 # ----------------------------------------------------------------- gate_result
