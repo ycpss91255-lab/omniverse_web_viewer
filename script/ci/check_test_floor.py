@@ -4,6 +4,7 @@
 import argparse
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 
@@ -42,9 +43,33 @@ def main():
     inventory = subparsers.add_parser("inventory", help="Find unassigned Bats files.")
     inventory.add_argument("--root", required=True, type=Path)
     inventory.add_argument("--floor", required=True, type=Path)
+    collect_bats = subparsers.add_parser("collect-bats", help="Collect Bats test counts.")
+    collect_bats.add_argument("--smoke-dir", required=True, type=Path)
+    collect_bats.add_argument("--floor", required=True, type=Path)
+    collect_bats.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 
     floor = json.loads(args.floor.read_text(encoding="utf-8"))
+    if args.command == "collect-bats":
+        declared_paths = {
+            Path(path).name: path
+            for suite in floor["suites"]
+            if suite["runner"] == "bats"
+            for path in suite["files"]
+        }
+        counts = {}
+        for path in sorted(args.smoke_dir.glob("*.bats")):
+            if not path.is_file():
+                continue
+            if path.name not in declared_paths:
+                print(f"unassigned: {path.name}", file=sys.stderr)
+                return 1
+            counts[declared_paths[path.name]] = int(
+                subprocess.check_output(["bats", "--count", str(path)], text=True)
+            )
+        args.out.write_text(json.dumps({"files": counts}), encoding="utf-8")
+        return 0
+
     if args.command == "check":
         stage_suites = [suite for suite in floor["suites"] if suite["stage"] == args.stage]
         if not stage_suites:

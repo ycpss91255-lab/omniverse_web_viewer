@@ -332,3 +332,27 @@ for s in suites:
 
   assert_equal "${status}" 0
 }
+
+@test "check_test_floor.py: collect-bats 將攤平的 /smoke_test 檔案依檔名對回下限檔宣告的路徑，並以 bats --count 記錄各檔收集數 (#302)" {
+  local smoke="${BATS_TEST_TMPDIR}/smoke"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+  local report="${BATS_TEST_TMPDIR}/bats.json"
+
+  mkdir -p "${smoke}"
+  printf '%s\n' '#!/usr/bin/env bats' '@test "one" { true; }' '@test "two" { true; }' > "${smoke}/a.bats"
+  printf '%s\n' '#!/usr/bin/env bats' '@test "one" { true; }' > "${smoke}/b.bats"
+  printf '%s\n' '{"suites":[{"id":"bats-repo","runner":"bats","stage":"devel-test","min":3,"files":["test/bats/smoke/devel-test/a.bats","test/bats/smoke/devel-test/b.bats"]}]}' > "${floor}"
+
+  run python3 /ci/check_test_floor.py collect-bats --smoke-dir "${smoke}" --floor "${floor}" --out "${report}"
+  assert_success
+
+  run python3 -c '
+import json
+import sys
+
+files = json.load(open(sys.argv[1], encoding="utf-8"))["files"]
+print(files["test/bats/smoke/devel-test/a.bats"], files["test/bats/smoke/devel-test/b.bats"])
+' "${report}"
+  assert_success
+  assert_output "2 1"
+}

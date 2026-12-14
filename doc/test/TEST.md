@@ -588,6 +588,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_test_floor.py: Playwright 報告的測試全屬其他專案時不計入該套件，以狀態碼 1 結束並回報 chromium 的 0 < 1 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證 chromium 的報告只含 chromium-loopback 的測試時，會回報 `chromium: 0 < 1` 並以狀態碼 1 結束。 |
 | `check_test_floor.py: count 為 collected 的 Playwright 套件以 --list 報告的收集案例數計算，results 為空仍以狀態碼 0 結束 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證下限檔中套件的 `count` 為 `collected` 時，Playwright 報告中同名專案的測試即使狀態為 skipped 且 results 為空也計入收集數，達到下限時以狀態碼 0 結束。 |
 | `test-floor.json: 隨映像放入的下限檔涵蓋 bats、node、playwright 三種執行器，套件 ID 不重複且 min 皆為正整數 (#302)` | 讀取映像內的 `/floor/test-floor.json`，驗證執行器集合恰為這三種、套件 ID 不重複，且每個套件的 `min` 都是正整數、`files` 清單皆非空。 |
+| `check_test_floor.py: collect-bats 將攤平的 /smoke_test 檔案依檔名對回下限檔宣告的路徑，並以 bats --count 記錄各檔收集數 (#302)` | 執行 `/ci/check_test_floor.py collect-bats`，驗證報告以宣告的路徑為鍵，記錄兩個攤平的 Bats 測試檔各自收集到的 2 與 1 個案例。 |
 
 ## test/bats/smoke/devel-test/stale_naming.bats (15)
 
