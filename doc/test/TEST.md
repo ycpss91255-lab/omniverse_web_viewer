@@ -45,6 +45,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
 | `tier_b_runner.bats` | 5 `unit` | 以 stub 驗證 runner 的 Playwright 執行順序、`DISPLAY`、子行程清理與 Xvfb 中途退出時的處理，以及有頭模式與 headless 之間的等待時間與 Xvfb 尺寸設定 |
 | `tier_b_mode_evidence.bats` | 1 `unit` | 以固定輸入與暫存目錄驗證 `writeModeEvidence` 的檔名及 JSON 內容 |
+| `tier_b_screen.bats` | 1 `unit` | 驗證 `parseXvfbScreen` 的尺寸解析、預設值與格式檢查 |
 | `tier_b_status_evidence.bats` | 1 `unit` | 驗證 `captureStatusEvidence` 的視窗狀態截圖檔名、DOM 文字、PNG 寬高與 Xvfb 畫面尺寸比對結果，並確認截圖失敗時記錄 `statusCaptured: false` 與 `captureError` |
 | `tier_b_picture_evidence.bats` | 1 `unit` | 驗證 `recordPictureEvidence` 依專案名稱選擇模式、擷取視窗與決定是否繼續產生 attestation |
 | `tier_b_spec_wiring.bats` | 3 `unit` | 檢查 Playwright spec 的畫面證據、啟動狀態證據與視窗擷取函式匯入，證據函式的呼叫次數與有頭專案的名稱判斷，以及既有首幀日誌與影格產物只由 headless 專案輸出 |
@@ -328,6 +329,14 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | 測試 | 說明 |
 |---|---|
 | `tier_b_mode_evidence: unit tests pass (node --test)` | 執行 `tier-b-mode-evidence.test.mjs` 並確認結束碼為 0 |
+
+## test/bats/smoke/devel-test/tier_b_screen.bats (1)
+
+`devel-test` 將模組與測試複製到 `/tierb/test/e2e/`（owv#283）。
+
+| 測試 | 說明 |
+|---|---|
+| `tier_b_screen: unit tests pass (node --test)` | 執行 `tier-b-screen.test.mjs` 並確認結束碼為 0 |
 
 ## test/bats/smoke/devel-test/tier_b_status_evidence.bats (1)
 
@@ -980,6 +989,12 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 - headed 的影格統計與首幀耗時檔名皆加上 `headed-`，兩份 JSON 皆含 `mode: 'headed'`。
 - 兩種模式的檔案可共存於同一目錄。
 - 傳入未知模式時同步拋出錯誤。
+
+## test/e2e/tier-b-screen.test.mjs (1, node --test)
+
+由 `tier_b_screen.bats` 在 `devel-test` 映像內執行（owv#283）。
+
+- `parseXvfbScreen parses dimensions, supplies defaults, and rejects malformed values`：驗證合法尺寸轉為數值寬高，未設定或空字串採用 1280×720，格式無效時拋出錯誤。
 
 ## test/e2e/tier-b-status-evidence.test.mjs (1, node --test)
 
