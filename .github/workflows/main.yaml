@@ -139,6 +139,9 @@ jobs:
       - name: Check no stale naming
         run: python3 script/ci/check_stale_naming.py
 
+      - name: Check test collection floor inventory
+        run: python3 script/ci/check_test_floor.py inventory --root . --floor test/test-floor.json
+
       - name: Select what this run needs
         id: scope
         env:

@@ -371,3 +371,36 @@ print(files["test/bats/smoke/devel-test/a.bats"], files["test/bats/smoke/devel-t
   [ "${run_line}" -lt "${collect_line}" ]
   [ "${collect_line}" -lt "${check_line}" ]
 }
+
+@test "main.yaml: changes job 以無條件 step 執行 check_test_floor.py inventory 且在 gate.needs (#302)" {
+  run python3 - <<'PY'
+import sys
+import yaml
+
+with open("/workflows/main.yaml", encoding="utf-8") as f:
+    wf = yaml.safe_load(f)
+
+want = "python3 script/ci/check_test_floor.py inventory --root . --floor test/test-floor.json"
+jobs = wf["jobs"]
+hits = [
+    (name, step)
+    for name, job in jobs.items()
+    for step in job.get("steps", [])
+    if isinstance(step.get("run"), str) and step["run"].strip() == want
+]
+if len(hits) != 1:
+    sys.exit("expected exactly one step running %r, found %d" % (want, len(hits)))
+name, step = hits[0]
+job = jobs[name]
+assert name == "changes", "step must live in the changes job, got %s" % name
+assert "if" not in step, "step must be unconditional"
+assert not step.get("continue-on-error"), "step must not continue-on-error"
+assert "if" not in job, "job must be unconditional"
+needs = jobs["gate"]["needs"]
+needs = [needs] if isinstance(needs, str) else needs
+assert name in needs, "job %s is not in gate.needs %s" % (name, needs)
+print("OK job=%s" % name)
+PY
+  assert_success
+  assert_output --partial "OK job=changes"
+}
