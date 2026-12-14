@@ -128,7 +128,6 @@ def recipes(table_path: Path, justfile_dir: Path) -> int:
 
 
 def readme_snippets(markdown: str) -> Iterator[tuple[int, str | None, str]]:
-    """Yield line numbers, snippets, and checkouts, using None for Isaac headings."""
     shell_parts = re.compile(r"""((?<!\S)#.*)|'[^']*'|"(?:\\.|[^"\\])*"|\\.""")
     fence_marker = ""
     isaac_level = None
