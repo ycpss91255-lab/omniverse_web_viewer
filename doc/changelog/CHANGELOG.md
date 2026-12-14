@@ -44,8 +44,12 @@
 - build：移除 `src` submodule（NVIDIA `web-viewer-sample` 1.5.2）、`.gitmodules`、`overlay/stream.config.json` 與 Dockerfile devel 階段的 upstream 安裝（`COPY src/`、無 lockfile 的 `npm install`）（owv#156，Refs #37）。Dockerfile 現在只剩 `npm ci` 與鎖定版本的 `npm install -g`，新增 `no_upstream_submodule.bats` 釘住（Dockerfile 文字，以及由新的 `ctx-listing` stage 列出的 build context 頂層不得有 `src` / `overlay` / `.gitmodules`）。`package.json` description 與相關註解、ADR 0001 一併對齊。
 
 ### Changed
+- CI：Tier B 成功時也上傳 `tier-b-visual-e2e-evidence`，內含畫面截圖 `tier-b-frame.png` 與統計資料 `tier-b-frame-stats.json`。upload-artifact 預設略過隱藏目錄，因此加上 `include-hidden-files: true`，先前失敗路徑的上傳可能一直是空的。成功路徑若上傳失敗，Tier B 與 `gate` 都會變紅，這是刻意採用的 fail-closed 行為，受 gate 檢查的 job 禁用 `continue-on-error`（owv#282）。
+- CI：新增 `script/ci/tier_b_pr_evidence.py parse-ref`，從 merge queue ref（`gh-readonly-queue/main/pr-<N>-<sha>`）解析 PR 編號，供後續的 Tier B PR 留言使用（owv#282）。
+- CI：新增 `script/ci/tier_b_pr_evidence.py render`，產生含 Tier B 驗收結果、畫面統計、驗收產物及工作流程連結的繁體中文 PR 留言（owv#282）。
 - 文件：四語 README 的 Isaac Sim 相容性表由 `5.1.0+` 改為 `6.2.0.1`，並註明這是 owv CI Tier B 以 digest 釘選的映像所驗證的版本，與 `script/ci/tier_b_visual_e2e.sh` 的 pin 一致；新增 `readme_operator_claims.bats` 案例讀取該 pin 比對四語版本，避免再度漂移。「已知限制」標題移除版本號，兩條限制各自標註 `owv CI unverified`（單一 Kit 僅一個互動式 client、Firefox 不相容目前皆未由 owv CI 量測）（owv#285）。
 - 文件：四語 README 新增 isaac 使用說明（#284），涵蓋 `just run stream`、`Viewer:` 網址、`OWV_IMAGE` 映像檔覆寫，以及 isaac 的 `network.public_ip` 和 `livestream.ports.signal` 設定。新增 bats 檢查，確保四個版本都包含這些操作資訊。
+- CI：由獨立的 hosted job 發送 merge queue PR 留言，將 PR 寫入權限與使用唯讀權杖的 GPU job 隔離。留言失敗不影響 gate，每次 merge queue 執行皆新增一則留言（owv#282）。
 - CI：`minPatchFraction` 由 0.01 改為 0.016，約為實測 0.0328 的一半（owv#266）。
 - test：Tier B 色塊門檻測試已收斂至 0.016，並驗證略低於門檻的 0.0159 會被拒絕（owv#279，Refs #266）。
 - CI：merge queue 的 required check 以 `name: gate` 明確固定名稱。`required_check_name.bats` 對照出貨的 workflow 與 `required_checks.json`，用變異副本證實移除或變更名稱、更改 job key 後失去 `gate`、expression 或非字串名稱、重複產生者、僅由 reusable workflow caller 使用該名稱、遺失 reusable workflow 呼叫、宣告的 context 無對應產生者，以及輸入缺失或格式錯誤都會失敗。更改 job key 並保留加引號的 `name: "gate"` 仍會通過（owv#244）。
