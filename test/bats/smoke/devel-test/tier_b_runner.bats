@@ -83,3 +83,78 @@ STUB
     assert_failure
   done
 }
+
+@test "tier_b_runner: TERM during the headed run stops Xvfb, serve and Playwright and skips headless" {
+  local stub_dir="${BATS_TEST_TMPDIR}/bin"
+  local transcript="${BATS_TEST_TMPDIR}/transcript"
+  mkdir -p "${stub_dir}"
+  : > "${transcript}"
+
+  cat > "${stub_dir}/entrypoint" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$$" > "${RUNNER_STUB_DIR}/entrypoint.pid"
+exec sleep 300 >/dev/null 2>&1 3>&-
+STUB
+
+  cat > "${stub_dir}/curl" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+
+  cat > "${stub_dir}/Xvfb" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$$" > "${RUNNER_STUB_DIR}/Xvfb.pid"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -displayfd ]; then
+    fd="${2:?}"
+    printf '99\n' >&"${fd}" || exit 1
+    exec {fd}>&-
+    exec sleep 300 >/dev/null 2>&1 3>&-
+  fi
+  shift
+done
+exit 1
+STUB
+
+  cat > "${stub_dir}/npx" <<'STUB'
+#!/usr/bin/env bash
+for arg; do
+  case "${arg}" in
+    --project=*) project="${arg#--project=}" ;;
+  esac
+done
+printf 'npx start project=%s\n' "${project:?}" >> "${RUNNER_STUB_DIR}/transcript"
+printf '%s\n' "$$" > "${RUNNER_STUB_DIR}/npx.pid"
+exec sleep 300 >/dev/null 2>&1 3>&-
+STUB
+
+  chmod +x "${stub_dir}/"{entrypoint,curl,Xvfb,npx}
+  env PATH="${stub_dir}:${PATH}" RUNNER_STUB_DIR="${BATS_TEST_TMPDIR}" \
+    SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 SERVE_PORT=5999 \
+    OWV_ARTIFACT_DIR="${BATS_TEST_TMPDIR}/art" OWV_ENTRYPOINT="${stub_dir}/entrypoint" \
+    bash /tierb/test/e2e/run-tier-b.sh >/dev/null 2>&1 3>&- &
+  local runner_pid="$!"
+
+  local attempt
+  for attempt in $(seq 1 100); do
+    grep -q 'npx start project=chromium-tier-b-headed' "${transcript}" && break
+    sleep 0.1
+  done
+  grep -q 'npx start project=chromium-tier-b-headed' "${transcript}"
+
+  kill -TERM "${runner_pid}"
+  local runner_rc=0
+  wait "${runner_pid}" || runner_rc=$?
+  [ "${runner_rc}" -ne 0 ]
+
+  sleep 0.5
+  local stub
+  for stub in entrypoint Xvfb npx; do
+    [ -s "${BATS_TEST_TMPDIR}/${stub}.pid" ]
+    run kill -0 "$(<"${BATS_TEST_TMPDIR}/${stub}.pid")"
+    assert_failure
+  done
+
+  run grep -c 'npx start project=chromium-tier-b$' "${transcript}"
+  [ "${output}" = "0" ]
+}

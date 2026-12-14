@@ -41,6 +41,7 @@ SERVE_LOG="/tmp/serve-tier-b.log"
 
 server_pid=""
 xvfb_pid=""
+playwright_pid=""
 XVFB_FD_FILE=""
 
 stop_xvfb() {
@@ -52,6 +53,10 @@ stop_xvfb() {
 }
 
 stop_server() {
+  if [ -n "${playwright_pid}" ]; then
+    kill -TERM -- "-${playwright_pid}" 2>/dev/null || true
+    wait "${playwright_pid}" 2>/dev/null || true
+  fi
   stop_xvfb
   if [ -n "${XVFB_FD_FILE}" ]; then
     rm -f -- "${XVFB_FD_FILE}" || true
@@ -64,6 +69,8 @@ stop_server() {
   server_pid=""
 }
 trap stop_server EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 wait_for_port() {
   local url="$1"
@@ -118,14 +125,18 @@ for ((attempt = 0; attempt <= 100; attempt++)); do
   sleep 0.1
 done
 
+set -m
 headed_rc=0
 (
   cd "${E2E_DIR}"
   DISPLAY=":${display_number}" \
   OWV_BASE_URL="${BASE_URL}" \
   OWV_ARTIFACT_DIR="${OWV_ARTIFACT_DIR:-}" \
-    npx playwright test --project=chromium-tier-b-headed
-) || headed_rc=$?
+    exec npx playwright test --project=chromium-tier-b-headed
+) &
+playwright_pid="$!"
+wait "${playwright_pid}" || headed_rc=$?
+playwright_pid=""
 stop_xvfb
 if [ "${headed_rc}" -ne 0 ]; then
   echo "=== tier-b: headed run FAILED (playwright exit ${headed_rc}); continuing to the headless gate ===" >&2
@@ -137,8 +148,11 @@ rc=0
   unset DISPLAY
   OWV_BASE_URL="${BASE_URL}" \
   OWV_ARTIFACT_DIR="${OWV_ARTIFACT_DIR:-}" \
-    npx playwright test --project=chromium-tier-b
-) || rc=$?
+    exec npx playwright test --project=chromium-tier-b
+) &
+playwright_pid="$!"
+wait "${playwright_pid}" || rc=$?
+playwright_pid=""
 
 if [ "${rc}" -ne 0 ]; then
   echo "=== tier-b: FAILED (playwright exit ${rc}); serve log follows ===" >&2
