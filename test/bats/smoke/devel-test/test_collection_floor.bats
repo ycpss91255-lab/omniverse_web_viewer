@@ -151,3 +151,20 @@ setup() {
   assert_output --partial "test/bats/smoke/devel-test/same.bats"
   assert_output --partial ".base/test/smoke/shared/same.bats"
 }
+
+@test "node_test_floor.mjs: 報告以測試檔路徑為鍵並記錄該檔案通過的兩個測試 (#302)" {
+  local fixture="${BATS_TEST_TMPDIR}/pair.test.mjs"
+  local report="${BATS_TEST_TMPDIR}/node.json"
+
+  printf '%s\n' \
+    "import test from 'node:test';" \
+    "test('one', () => {});" \
+    "test('two', () => {});" > "${fixture}"
+
+  run env NODE_TEST_FLOOR_REPORT="${report}" node --test --test-reporter=/ci/node_test_floor.mjs "${fixture}"
+
+  assert_success
+  run python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["files"][sys.argv[2]])' "${report}" "${fixture}"
+  assert_success
+  assert_output "2"
+}
