@@ -457,12 +457,14 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
     // was sampled. The driver reads this line back out of this container's
     // output (script/ci/tier_b_boot_phases.sh), and tier_b_boot_phases.bats
     // checks the two agree on its exact shape.
-    // eslint-disable-next-line no-console
-    console.log(`[tier-b] first frame at ${new Date().toISOString()}`);
-    // eslint-disable-next-line no-console
-    console.log(`[tier-b] frame stats: ${JSON.stringify(stats)}`);
-    saveArtifact('tier-b-frame-stats.json', JSON.stringify(stats, null, 2));
-    saveArtifact('tier-b-frame.png', await page.screenshot({ fullPage: false }));
+    if (testInfo.project.name === 'chromium-tier-b') {
+      // eslint-disable-next-line no-console
+      console.log(`[tier-b] first frame at ${new Date().toISOString()}`);
+      // eslint-disable-next-line no-console
+      console.log(`[tier-b] frame stats: ${JSON.stringify(stats)}`);
+      saveArtifact('tier-b-frame-stats.json', JSON.stringify(stats, null, 2));
+      saveArtifact('tier-b-frame.png', await page.screenshot({ fullPage: false }));
+    }
 
     expect(stats.width, 'sampled frame width').toBeGreaterThan(0);
     expect(stats.height, 'sampled frame height').toBeGreaterThan(0);

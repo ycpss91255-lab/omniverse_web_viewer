@@ -26,3 +26,43 @@ setup() {
   run grep -cF "testInfo.project.name === 'chromium-tier-b-headed'" "${E2E}/tier-b-visual.spec.ts"
   [ "${output}" -ge 1 ]
 }
+
+@test "tier_b_spec_wiring: the legacy first-frame line and frame artifacts are emitted by the headless project only" {
+  local needle
+  for needle in \
+    '[tier-b] first frame at' \
+    "saveArtifact('tier-b-frame-stats.json'" \
+    "saveArtifact('tier-b-frame.png'"; do
+    run awk -v needle="$needle" '
+      {
+        lines[NR] = $0
+        if (index($0, needle)) {
+          count++
+          matched_line = NR
+        }
+      }
+      END {
+        if (count != 1) {
+          printf "Expected one line containing %s, found %d\n", needle, count
+          exit 1
+        }
+
+        match(lines[matched_line], /^[[:blank:]]*/)
+        indentation = RLENGTH
+        for (line = matched_line - 1; line > 0; line--) {
+          if (lines[line] ~ /^[[:space:]]*$/)
+            continue
+          match(lines[line], /^[[:blank:]]*/)
+          if (RLENGTH < indentation)
+            break
+        }
+
+        if (line == 0 || lines[line] !~ /testInfo\.project\.name === (\047chromium-tier-b\047|"chromium-tier-b")\)/) {
+          printf "Expected a headless project guard for %s on line %d, found: %s\n", needle, matched_line, lines[line]
+          exit 1
+        }
+      }
+    ' "${E2E}/tier-b-visual.spec.ts"
+    assert_success
+  done
+}
