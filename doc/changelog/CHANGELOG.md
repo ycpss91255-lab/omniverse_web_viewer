@@ -8,7 +8,7 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
-- test/ci：新增 `script/ci/commands_table.py` 的 `validate`，驗證指令表（`doc/test/commands.toml`）的每一列皆指定現有的 workflow job，或同時提供非空白的理由與手動步驟。新增 `generate` 產生 Markdown 指令涵蓋表，並可用 `--check` 確認文件是否與生成結果一致。新增 `recipes` 子指令，比對 `just --list --list-submodules` 與指令表，公開 recipe 新增或移除皆會使比對失敗。新增 `readme` 子指令，檢查 README 中的 `just` 指令是否收錄於指令表，支援不同的旗標順序、環境變數前綴及反斜線續行。找不到任何 `just` 指令時會回報失敗。devel-test 映像現在附帶 `just`。 映像也包含指令表與生成的 `doc/test/COMMANDS.md`，供測試驗證實際文件。`commands_table.bats` 固定此契約（owv#298，Refs #298；相關議題 #288；第 4 項拆至 #306）。僅新增測試與 CI 工具，無使用者可見的行為變更。
+- test/ci：新增 `script/ci/commands_table.py` 的 `validate`，驗證指令表（`doc/test/commands.toml`）的每一列皆指定現有的 workflow job，或同時提供非空白的理由與手動步驟。新增 `generate` 產生 Markdown 指令涵蓋表，並可用 `--check` 確認文件是否與生成結果一致。新增 `recipes` 子指令，比對 `just --list --list-submodules` 與指令表，公開 recipe 新增或移除皆會使比對失敗。新增 `readme` 子指令，檢查 README 中的 `just` 指令是否收錄於指令表，支援不同的旗標順序、環境變數前綴及反斜線續行。找不到任何 `just` 指令時會回報失敗。提供手動驗證依據的列可用 `interim_job` 連結暫代的 workflow job，驗證時會檢查該 job 是否存在。devel-test 映像現在附帶 `just`。 映像也包含指令表與生成的 `doc/test/COMMANDS.md`，供測試驗證實際文件。`commands_table.bats` 固定此契約（owv#298，Refs #298；相關議題 #288；第 4 項拆至 #306）。僅新增測試與 CI 工具，無使用者可見的行為變更。
 - test：新增 bats 測試，以假 `omni.usd` / `pxr` 模組實際執行 `tier_b_producer.py` 的 `_build_empty_lit_stage()`，驗證 `/World/ColorPatch` 以 Cube 建立、其 shader 的 `emissiveColor` 為 `Vec3f(1.0, 0.0, 1.0)` 並綁定到 ColorPatch 材質；此前沒有 hosted 測試執行 stage 建構（owv#265，Refs #242）。僅測試，無使用者可見的行為變更。
 - test：新增 Node 端等價測試，驗證以 `toString()` 注入的 Tier B 畫面取樣函式與直接呼叫結果一致，並偵測對模組作用域的依賴（owv#264）。僅測試，無使用者可見的行為變更。
 - test：新增 Tier B 畫面取樣的逐通道容許值邊界測試，驗證 R、G、B 任一通道與色塊顏色差值剛好 64 的像素計入色塊比例（owv#267）。僅測試，無使用者可見的行為變更。
@@ -40,7 +40,6 @@
 - build：移除 `src` submodule（NVIDIA `web-viewer-sample` 1.5.2）、`.gitmodules`、`overlay/stream.config.json` 與 Dockerfile devel 階段的 upstream 安裝（`COPY src/`、無 lockfile 的 `npm install`）（owv#156，Refs #37）。Dockerfile 現在只剩 `npm ci` 與鎖定版本的 `npm install -g`，新增 `no_upstream_submodule.bats` 釘住（Dockerfile 文字，以及由新的 `ctx-listing` stage 列出的 build context 頂層不得有 `src` / `overlay` / `.gitmodules`）。`package.json` description 與相關註解、ADR 0001 一併對齊。
 
 ### Changed
-
 - CI：`changes` job 新增 `build` 輸出。變更 `README.md`、`doc/test/commands.toml` 或 `doc/test/COMMANDS.md` 會觸發託管建置，runtime-boot 與 Tier B 仍依 `viewer` 決定是否執行（Refs owv#298）。
 - 文件：四語 README 新增 isaac 使用說明（#284），涵蓋 `just run stream`、`Viewer:` 網址、`OWV_IMAGE` 映像檔覆寫，以及 isaac 的 `network.public_ip` 和 `livestream.ports.signal` 設定。新增 bats 檢查，確保四個版本都包含這些操作資訊。
 - CI：`minPatchFraction` 由 0.01 改為 0.016，約為實測 0.0328 的一半（owv#266）。

@@ -1,8 +1,4 @@
 #!/usr/bin/env bats
-#
-# owv#298: the user-facing commands (just recipes and README invocations)
-# are inventoried in doc/test/commands.toml. Each row must be backed by a
-# real CI job or by a stated reason plus a manual step.
 
 setup() {
   load "${BATS_TEST_DIRNAME}/test_helper"
@@ -31,7 +27,6 @@ manual_step = "${2}"
 TOML
 }
 
-# why: A row without a job must carry a nonblank reason and manual step.
 @test "command table requires evidence" {
   _write_table "runtime-boot bypasses just until owv#306" "Run just docker run -t runtime -d on a Docker host"
   run python3 "${GENERATOR}" validate "${BATS_TEST_TMPDIR}/commands.toml" --workflow "${WORKFLOW}"
@@ -48,6 +43,36 @@ TOML
   assert_failure 1
   assert_output --partial "just docker run -t runtime -d"
   assert_output --partial "manual_step"
+}
+
+@test "command table jobs exist in the workflow" {
+  local table="${BATS_TEST_TMPDIR}/commands.toml"
+
+  _write_table "CI bypasses just" "Run the recipe"
+  sed -i 's/job = "call-docker-build"/job = "nonexistent-job"/' "${table}"
+  run python3 "${GENERATOR}" validate "${table}" --workflow "${WORKFLOW}"
+  assert_failure 1
+  assert_output "just docker build: job 'nonexistent-job' is not a workflow job"
+
+  _write_table "CI bypasses just" "Run the recipe"
+  printf '%s\n' 'interim_job = "nonexistent-job"' >> "${table}"
+  run python3 "${GENERATOR}" validate "${table}" --workflow "${WORKFLOW}"
+  assert_failure 1
+  assert_output "just docker run -t runtime -d: interim_job 'nonexistent-job' is not a workflow job"
+
+  _write_table "CI bypasses just" "Run the recipe"
+  sed -i '/^job = /a interim_job = "call-docker-build"' "${table}"
+  run python3 "${GENERATOR}" validate "${table}" --workflow "${WORKFLOW}"
+  assert_failure 1
+  assert_output "just docker build: interim_job cannot be used with job"
+
+  _write_table "CI bypasses just" "Run the recipe"
+  sed -i 's/job = "call-docker-build"/job = 123/' "${table}"
+  printf '%s\n' 'interim_job = 456' >> "${table}"
+  run python3 "${GENERATOR}" validate "${table}" --workflow "${WORKFLOW}"
+  assert_failure 1
+  assert_output --partial "just docker build: job 123 is not a workflow job"
+  assert_output --partial "just docker run -t runtime -d: interim_job 456 is not a workflow job"
 }
 
 @test "generated command document is current" {
@@ -253,6 +278,28 @@ MD
 
   run python3 "${GENERATOR}" readme "${TABLE}" --readme "${README}"
   assert_success
+}
+
+@test "committed command table links to workflow jobs" {
+  local workflow="${BATS_TEST_TMPDIR}/main.yaml"
+  local job
+
+  python3 - "${TABLE}" <<'PY'
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as table:
+    rows = {row["command"]: row for row in tomllib.load(table)["command"]}
+assert rows["just docker run -t runtime -d"]["interim_job"] == "runtime-boot"
+assert rows["just docker build"]["interim_job"] == "call-docker-build"
+PY
+
+  for job in runtime-boot call-docker-build; do
+    sed "s/^  ${job}:$/  ${job}-renamed:/" "${WORKFLOW}" > "${workflow}"
+    run python3 "${GENERATOR}" validate "${TABLE}" --workflow "${workflow}"
+    assert_failure 1
+    assert_output --partial "interim_job '${job}' is not a workflow job"
+  done
 }
 
 @test "committed command table lists the real just recipes" {

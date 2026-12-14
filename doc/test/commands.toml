@@ -60,6 +60,7 @@ command = "just docker build"
 kind = "recipe"
 reason = "CI builds through call-docker-build, bypassing just. Recipe execution is tracked in owv#306"
 manual_step = "Run the recipe and verify that the configured viewer image builds successfully."
+interim_job = "call-docker-build"
 
 [[command]]
 checkout = "owv"
@@ -67,6 +68,7 @@ command = "just docker build -t e2e-test"
 kind = "invocation"
 reason = "CI builds through call-docker-build, bypassing just. Recipe execution is tracked in owv#306"
 manual_step = "Run the invocation and confirm the e2e-test stage completes successfully."
+interim_job = "call-docker-build"
 
 [[command]]
 checkout = "owv"
@@ -109,6 +111,7 @@ command = "just docker run"
 kind = "recipe"
 reason = "CI starts the viewer through runtime-boot, bypassing just. Recipe execution is tracked in owv#306"
 manual_step = "Run the recipe with a built image and confirm the configured service starts."
+interim_job = "runtime-boot"
 
 [[command]]
 checkout = "owv"
@@ -116,6 +119,7 @@ command = "just docker run -t runtime -d"
 kind = "invocation"
 reason = "CI starts the viewer through runtime-boot, bypassing just. Recipe execution is tracked in owv#306"
 manual_step = "Run the invocation and confirm the detached runtime service serves the viewer page."
+interim_job = "runtime-boot"
 
 [[command]]
 checkout = "owv"
@@ -144,6 +148,7 @@ command = "just docker stop"
 kind = "recipe"
 reason = "CI tears down the viewer through runtime-boot, bypassing just. Recipe execution is tracked in owv#306"
 manual_step = "Run the recipe after starting a disposable service and verify its container is removed."
+interim_job = "runtime-boot"
 
 [[command]]
 checkout = "owv"

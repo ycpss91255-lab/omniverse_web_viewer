@@ -28,11 +28,15 @@ def validate(table_path: Path, workflow_path: Path) -> int:
             if field not in row:
                 problems.append(f"{command}: {field} is required")
 
-        if "job" in row:
-            job = row["job"]
+        for field in ("job", "interim_job"):
+            if field not in row:
+                continue
+            job = row[field]
             if not isinstance(job, str) or not isinstance(jobs, dict) or job not in jobs:
-                problems.append(f"{command}: job {job!r} is not a workflow job")
-            for field in ("reason", "manual_step"):
+                problems.append(f"{command}: {field} {job!r} is not a workflow job")
+
+        if "job" in row:
+            for field in ("reason", "manual_step", "interim_job"):
                 if field in row:
                     problems.append(f"{command}: {field} cannot be used with job")
         else:
@@ -59,6 +63,8 @@ def generate(table_path: Path, output_path: Path, check: bool) -> int:
             evidence = f"job: `{row['job']}`"
         else:
             evidence = f"manual: {row['reason']}; step: {row['manual_step']}"
+            if "interim_job" in row:
+                evidence += f"; interim job: `{row['interim_job']}`"
         cells = (row["checkout"], f"`{row['command']}`", row["kind"], evidence)
         lines.append("| " + " | ".join(cell.replace("|", r"\|") for cell in cells) + " |")
     document = ("\n".join(lines) + "\n").encode("utf-8")
