@@ -355,9 +355,6 @@ cleanup() {
   if _container_exists "${PRODUCER_NAME}"; then
     docker logs --timestamps "${PRODUCER_NAME}" >"${ARTIFACT_DIR}/producer.log" 2>&1 || true
     _report_boot_phases || true
-    # On GitHub Actions, the whole log goes into the job log as well, folded:
-    # the evidence upload runs only on failure, and a passing run's log is
-    # where the phase markers are confirmed against the real producer.
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
       printf '::group::[tier-b] producer log (docker logs --timestamps)\n'
       cat "${ARTIFACT_DIR}/producer.log" 2>/dev/null || true
