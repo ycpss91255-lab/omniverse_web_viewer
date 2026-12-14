@@ -3597,6 +3597,14 @@ PY
   assert_success
 }
 
+@test "tier_b: no source text claims the evidence upload runs only on failure" {
+  run grep -inF -e 'upload runs only on failure' -e 'upload happens only on failure' \
+    "${CHECK%/*}/tier_b_visual_e2e.sh" \
+    "${BATS_TEST_DIRNAME}/tier_b_visual_e2e.bats" \
+    "${WORKFLOW}"
+  assert_failure 1
+}
+
 # why: owv#282 -- The main merge queue ref supplies the PR number, and an
 # empty result tells the caller to skip the API call.
 @test "tier-b queue ref parsing: merge-queue refs yield the PR number, other refs yield none" {
