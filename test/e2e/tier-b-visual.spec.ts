@@ -58,6 +58,7 @@ import { detectionToleranceMs, judgeProducerLoss, pollUntil, producerLossBudgetM
 import { recordPictureEvidence } from './tier-b-picture-evidence.mjs';
 import { captureStatusEvidence } from './tier-b-status-evidence.mjs';
 import { captureWindow } from './tier-b-window-capture.mjs';
+import { parseXvfbScreen } from './tier-b-screen.mjs';
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
 const ARTIFACT_DIR = process.env.OWV_ARTIFACT_DIR || '';
@@ -357,7 +358,7 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
             capture: captureWindow,
             display: process.env.DISPLAY ?? '',
             artifactDir: ARTIFACT_DIR,
-            screen: { width: 1280, height: 720 },
+            screen: parseXvfbScreen(process.env.OWV_XVFB_SCREEN),
           });
         }
       },

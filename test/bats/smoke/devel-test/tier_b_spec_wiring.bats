@@ -66,3 +66,15 @@ setup() {
     assert_success
   done
 }
+
+@test "tier_b_spec_wiring: the spec derives the status capture screen from parseXvfbScreen(OWV_XVFB_SCREEN), not a literal" {
+  run grep -cE "^[[:blank:]]*import[[:blank:]]*\{[[:blank:]]*parseXvfbScreen[[:blank:]]*,?[[:blank:]]*\}[[:blank:]]*from[[:blank:]]*(['\"])\./tier-b-screen\.mjs\1[[:blank:]]*;?[[:blank:]]*$" \
+    "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run grep -cF 'parseXvfbScreen(process.env.OWV_XVFB_SCREEN)' "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run grep -cE 'width:[[:blank:]]*1280' "${E2E}/tier-b-visual.spec.ts"
+  assert_output "0"
+  run grep -cE 'height:[[:blank:]]*720' "${E2E}/tier-b-visual.spec.ts"
+  assert_output "0"
+}

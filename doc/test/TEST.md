@@ -354,7 +354,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 |---|---|
 | `tier_b_picture_evidence: unit tests pass (node --test)` | 執行 `tier-b-picture-evidence.test.mjs` 並確認結束碼為 0 |
 
-## test/bats/smoke/devel-test/tier_b_spec_wiring.bats (3)
+## test/bats/smoke/devel-test/tier_b_spec_wiring.bats (4)
 
 在 `devel-test` 讀取 `/tierb/test/e2e/tier-b-visual.spec.ts`，檢查畫面證據的接線（owv#283）。
 
@@ -363,6 +363,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `tier_b_spec_wiring: the spec imports the evidence and window capture helpers` | 用 `grep` 確認 spec 分別從 `tier-b-picture-evidence.mjs` 與 `tier-b-window-capture.mjs` 各匯入一次 `recordPictureEvidence` 與 `captureWindow`，且只有一行含有 `await recordPictureEvidence({` |
 | `tier_b_spec_wiring: the spec captures the startup status through captureStatusEvidence on the headed project only` | 用 `grep` 確認 spec 從 `tier-b-status-evidence.mjs` 匯入一次 `captureStatusEvidence`，只有一行含有 `await captureStatusEvidence({`，且包含 `testInfo.project.name === 'chromium-tier-b-headed'` 的專案名稱判斷 |
 | `tier_b_spec_wiring: the legacy first-frame line and frame artifacts are emitted by the headless project only` | 用 `awk` 確認 spec 中含有 `[tier-b] first frame at`、`saveArtifact('tier-b-frame-stats.json'`、`saveArtifact('tier-b-frame.png'` 的行各出現一次，且皆直接位於 `testInfo.project.name === 'chromium-tier-b'` 的條件區塊內 |
+| `tier_b_spec_wiring: the spec derives the status capture screen from parseXvfbScreen(OWV_XVFB_SCREEN), not a literal` | 用 `grep` 確認 spec 匯入 `parseXvfbScreen` 並以 `process.env.OWV_XVFB_SCREEN` 呼叫一次，且未寫死寬度 1280 或高度 720 |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 
