@@ -40,8 +40,23 @@ SERVE_LOG="/tmp/serve-tier-b.log"
 : "${SIGNALING_PORT:?SIGNALING_PORT is required (the producer signaling port)}"
 
 server_pid=""
+xvfb_pid=""
+XVFB_FD_FILE=""
+
+stop_xvfb() {
+  if [ -n "${xvfb_pid}" ]; then
+    kill "${xvfb_pid}" 2>/dev/null || true
+    wait "${xvfb_pid}" 2>/dev/null || true
+    xvfb_pid=""
+  fi
+}
 
 stop_server() {
+  stop_xvfb
+  if [ -n "${XVFB_FD_FILE}" ]; then
+    rm -f -- "${XVFB_FD_FILE}" || true
+    XVFB_FD_FILE=""
+  fi
   if [ -n "${server_pid}" ] && kill -0 "${server_pid}" 2>/dev/null; then
     kill "${server_pid}" 2>/dev/null || true
     wait "${server_pid}" 2>/dev/null || true
@@ -74,7 +89,7 @@ env \
   SIGNALING_SERVER="${SIGNALING_SERVER}" \
   SIGNALING_PORT="${SIGNALING_PORT}" \
   SERVE_PORT="${SERVE_PORT}" \
-  /usr/local/lib/base/entrypoint.sh \
+  "${OWV_ENTRYPOINT:-/usr/local/lib/base/entrypoint.sh}" \
   serve -s "/app/${MODE}/dist" -l "${SERVE_PORT}" >"${SERVE_LOG}" 2>&1 &
 server_pid="$!"
 
@@ -83,9 +98,43 @@ if ! wait_for_port "${BASE_URL}"; then
   exit 1
 fi
 
+XVFB_FD_FILE="$(mktemp)"
+Xvfb -displayfd 3 -nolisten tcp -screen 0 1280x720x24 3>"${XVFB_FD_FILE}" &
+xvfb_pid="$!"
+
+display_number=""
+for ((attempt = 0; attempt <= 100; attempt++)); do
+  if ! kill -0 "${xvfb_pid}" 2>/dev/null; then
+    echo "tier-b: Xvfb exited before it was ready" >&2
+    exit 1
+  fi
+  if IFS= read -r display_number <"${XVFB_FD_FILE}" && [ -n "${display_number}" ]; then
+    break
+  fi
+  if [ "${attempt}" -eq 100 ]; then
+    echo "tier-b: timed out waiting for Xvfb to report a display" >&2
+    exit 1
+  fi
+  sleep 0.1
+done
+
+headed_rc=0
+(
+  cd "${E2E_DIR}"
+  DISPLAY=":${display_number}" \
+  OWV_BASE_URL="${BASE_URL}" \
+  OWV_ARTIFACT_DIR="${OWV_ARTIFACT_DIR:-}" \
+    npx playwright test --project=chromium-tier-b-headed
+) || headed_rc=$?
+stop_xvfb
+if [ "${headed_rc}" -ne 0 ]; then
+  echo "=== tier-b: headed run FAILED (playwright exit ${headed_rc}); continuing to the headless gate ===" >&2
+fi
+
 rc=0
 (
   cd "${E2E_DIR}"
+  unset DISPLAY
   OWV_BASE_URL="${BASE_URL}" \
   OWV_ARTIFACT_DIR="${OWV_ARTIFACT_DIR:-}" \
     npx playwright test --project=chromium-tier-b

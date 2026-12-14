@@ -42,7 +42,7 @@ E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # per-PR test rendered a non-default port either, so a regression that dropped
 # SIGNALING_PORT would have shipped on a green PR and been caught only by the
 # nightly GPU job. 49177 cannot be a default of anything here.
-TEST_SERVER="10.20.30.40"
+TEST_SERVER="203.0.113.7"
 TEST_SIGNALING_PORT="49177"
 TEST_MEDIA_PORT="47998"
 

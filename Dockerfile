@@ -581,6 +581,7 @@ COPY test/bats/smoke/devel-test/ /smoke_test/
 # repo's own layout so the test resolves visual_thresholds.json the same way
 # it does from a checkout.
 COPY test/e2e/tier-b-warmup.mjs test/e2e/tier-b-warmup.test.mjs test/e2e/tier-b-visual.spec.ts /tierb/test/e2e/
+COPY test/e2e/run-tier-b.sh /tierb/test/e2e/run-tier-b.sh
 COPY script/ci/visual_thresholds.json /tierb/script/ci/visual_thresholds.json
 COPY script/ci/producer-loss-limits.json /tierb/script/ci/producer-loss-limits.json
 # owv#198: the producer-loss judge's unit tests, and the app's status texts and

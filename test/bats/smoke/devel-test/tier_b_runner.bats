@@ -1,0 +1,85 @@
+#!/usr/bin/env bats
+
+setup() {
+  load "${BATS_TEST_DIRNAME}/test_helper"
+}
+
+teardown() {
+  local stub
+  for stub in entrypoint Xvfb; do
+    if [ -s "${BATS_TEST_TMPDIR}/${stub}.pid" ]; then
+      kill "$(<"${BATS_TEST_TMPDIR}/${stub}.pid")" 2>/dev/null || true
+    fi
+  done
+}
+
+@test "tier_b_runner: headed Playwright runs first under Xvfb, then headless runs" {
+  local stub_dir="${BATS_TEST_TMPDIR}/bin"
+  local transcript="${BATS_TEST_TMPDIR}/transcript"
+  mkdir -p "${stub_dir}"
+  : > "${transcript}"
+
+  cat > "${stub_dir}/entrypoint" <<'STUB'
+#!/usr/bin/env bash
+printf 'entrypoint %s\n' "$*" >> "${RUNNER_STUB_DIR}/transcript"
+printf '%s\n' "$$" > "${RUNNER_STUB_DIR}/entrypoint.pid"
+exec sleep 300 >/dev/null 2>&1 3>&-
+STUB
+
+  cat > "${stub_dir}/curl" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+
+  cat > "${stub_dir}/Xvfb" <<'STUB'
+#!/usr/bin/env bash
+printf 'Xvfb %s\n' "$*" >> "${RUNNER_STUB_DIR}/transcript"
+printf '%s\n' "$$" > "${RUNNER_STUB_DIR}/Xvfb.pid"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -displayfd ]; then
+    fd="${2:?}"
+    printf '99\n' >&"${fd}" || exit 1
+    exec {fd}>&-
+    exec sleep 300 >/dev/null 2>&1 3>&-
+  fi
+  shift
+done
+exit 1
+STUB
+
+  cat > "${stub_dir}/npx" <<'STUB'
+#!/usr/bin/env bash
+for arg; do
+  case "${arg}" in
+    --project=*) project="${arg#--project=}" ;;
+  esac
+done
+printf 'npx start project=%s DISPLAY=%s\n' "${project:?}" "${DISPLAY-}" >> "${RUNNER_STUB_DIR}/transcript"
+printf 'npx end project=%s\n' "${project}" >> "${RUNNER_STUB_DIR}/transcript"
+STUB
+
+  chmod +x "${stub_dir}/"{entrypoint,curl,Xvfb,npx}
+  run env PATH="${stub_dir}:${PATH}" RUNNER_STUB_DIR="${BATS_TEST_TMPDIR}" \
+    SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 SERVE_PORT=5999 \
+    OWV_ARTIFACT_DIR="${BATS_TEST_TMPDIR}/art" OWV_ENTRYPOINT="${stub_dir}/entrypoint" \
+    bash /tierb/test/e2e/run-tier-b.sh
+  assert_success
+
+  run grep -E '^(Xvfb|npx)' "${transcript}"
+  assert_success
+  [ "${#lines[@]}" -eq 5 ]
+  [[ "${lines[0]}" == "Xvfb "* ]]
+  [[ " ${lines[0]} " == *" -displayfd "* ]]
+  [[ " ${lines[0]} " == *" -nolisten tcp "* ]]
+  [ "${lines[1]}" = "npx start project=chromium-tier-b-headed DISPLAY=:99" ]
+  [ "${lines[2]}" = "npx end project=chromium-tier-b-headed" ]
+  [[ "${lines[3]}" == "npx start project=chromium-tier-b DISPLAY="* ]]
+  [ "${lines[4]}" = "npx end project=chromium-tier-b" ]
+
+  local stub
+  for stub in entrypoint Xvfb; do
+    [ -s "${BATS_TEST_TMPDIR}/${stub}.pid" ]
+    run kill -0 "$(<"${BATS_TEST_TMPDIR}/${stub}.pid")"
+    assert_failure
+  done
+}
