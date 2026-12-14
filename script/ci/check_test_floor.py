@@ -15,9 +15,24 @@ def main():
     check.add_argument("--stage", required=True)
     check.add_argument("--reports", required=True, type=Path)
     check.add_argument("--floor", required=True, type=Path)
+    inventory = subparsers.add_parser("inventory", help="Find unassigned Bats files.")
+    inventory.add_argument("--root", required=True, type=Path)
+    inventory.add_argument("--floor", required=True, type=Path)
     args = parser.parse_args()
 
     floor = json.loads(args.floor.read_text(encoding="utf-8"))
+    if args.command == "inventory":
+        assigned = {path for suite in floor["suites"] for path in suite["files"]}
+        discovered = {
+            path.relative_to(args.root).as_posix()
+            for path in args.root.rglob("*.bats")
+            if path.is_file()
+        }
+        unassigned = discovered - assigned
+        for path in sorted(unassigned):
+            print(f"unassigned: {path}", file=sys.stderr)
+        return int(bool(unassigned))
+
     suites = [
         suite for suite in floor["suites"]
         if suite["stage"] == args.stage and suite["runner"] == "bats"
