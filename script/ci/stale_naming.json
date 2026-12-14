@@ -1,0 +1,8 @@
+{
+  "rules": [
+    {
+      "id": "old-org",
+      "pattern": "ycpss91255-docker"
+    }
+  ]
+}
