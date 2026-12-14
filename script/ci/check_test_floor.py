@@ -10,6 +10,17 @@ import sys
 TEST_FILE_PATTERNS = ("*.bats", "*.test.js", "*.test.mjs", "*.spec.ts")
 
 
+def count_playwright_tests(suites):
+    count = 0
+    for suite in suites:
+        for spec in suite.get("specs", []):
+            for test in spec["tests"]:
+                if test["status"] != "skipped" and test["results"]:
+                    count += 1
+        count += count_playwright_tests(suite.get("suites", []))
+    return count
+
+
 def main():
     """Run the collection floor check and return its exit code."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -79,8 +90,16 @@ def main():
         if suite["stage"] != args.stage or suite["runner"] != "playwright":
             continue
         report_name = f"playwright-{suite['id']}.json"
-        if not (args.reports / report_name).is_file():
+        report_path = args.reports / report_name
+        if not report_path.is_file():
             print(f"{suite['id']}: missing report: {report_name}", file=sys.stderr)
+            exit_code = 1
+            continue
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        count = count_playwright_tests(report["suites"])
+        minimum = suite["min"]
+        if count < minimum:
+            print(f"{suite['id']}: {count} < {minimum}", file=sys.stderr)
             exit_code = 1
     return exit_code
 

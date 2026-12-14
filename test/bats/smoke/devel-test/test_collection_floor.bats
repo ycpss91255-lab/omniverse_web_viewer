@@ -119,3 +119,18 @@ setup() {
   assert_output --partial "bats-repo"
   assert_output --partial "test/bats/smoke/devel-test/deleted.bats"
 }
+
+@test "check_test_floor.py: Playwright 報告存在但完成的非跳過測試數低於下限時以狀態碼 1 結束並回報 1 < 2 (#302)" {
+  local reports="${BATS_TEST_TMPDIR}/reports"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${reports}"
+  printf '%s\n' '{"suites":[{"id":"chromium","runner":"playwright","stage":"e2e-test","min":2,"files":["test/e2e/config-dial.spec.ts"]}]}' > "${floor}"
+  printf '%s\n' '{"config":{"projects":[{"name":"chromium"}]},"suites":[{"title":"config-dial.spec.ts","file":"config-dial.spec.ts","specs":[{"title":"dial","file":"config-dial.spec.ts","tests":[{"projectName":"chromium","status":"expected","results":[{"status":"passed"}]}]},{"title":"skipped dial","file":"config-dial.spec.ts","tests":[{"projectName":"chromium","status":"skipped","results":[{"status":"skipped"}]}]}]}]}' > "${reports}/playwright-chromium.json"
+
+  run python3 /ci/check_test_floor.py check --stage e2e-test --reports "${reports}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "chromium"
+  assert_output --partial "1 < 2"
+}
