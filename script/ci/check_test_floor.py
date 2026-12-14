@@ -10,14 +10,18 @@ import sys
 TEST_FILE_PATTERNS = ("*.bats", "*.test.js", "*.test.mjs", "*.spec.ts")
 
 
-def count_playwright_tests(suites):
+def count_playwright_tests(suites, reported_files):
     count = 0
     for suite in suites:
+        if suite.get("file"):
+            reported_files.add(suite["file"])
         for spec in suite.get("specs", []):
+            if spec.get("file"):
+                reported_files.add(spec["file"])
             for test in spec["tests"]:
                 if test["status"] != "skipped" and test["results"]:
                     count += 1
-        count += count_playwright_tests(suite.get("suites", []))
+        count += count_playwright_tests(suite.get("suites", []), reported_files)
     return count
 
 
@@ -110,11 +114,16 @@ def main():
             exit_code = 1
             continue
         report = json.loads(report_path.read_text(encoding="utf-8"))
-        count = count_playwright_tests(report["suites"])
+        reported_files = set()
+        count = count_playwright_tests(report["suites"], reported_files)
         minimum = suite["min"]
         if count < minimum:
             print(f"{suite['id']}: {count} < {minimum}", file=sys.stderr)
             exit_code = 1
+        for path in suite["files"]:
+            if not any(path == file or path.endswith(f"/{file}") for file in reported_files):
+                print(f"{suite['id']}: missing: {path}", file=sys.stderr)
+                exit_code = 1
     return exit_code
 
 
