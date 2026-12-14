@@ -583,6 +583,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_test_floor.py: Bats 套件總數已達下限但報告缺少一個宣告的檔案時以狀態碼 1 結束並回報該檔案 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證 Bats 套件即使達到下限，仍會在報告缺少宣告的檔案時回報套件 ID 與 `missing:` 檔案路徑，並以狀態碼 1 結束。 |
 | `check_test_floor.py: 階段名稱在下限檔中沒有任何套件時以狀態碼 1 結束並回報該階段名稱 (#302)` | 執行 `/ci/check_test_floor.py check --stage devel-tset`，驗證下限檔中沒有任何套件屬於該階段時，會在 stderr 回報 `no suites for stage` 與該階段名稱，並以狀態碼 1 結束。 |
 | `check_test_floor.py: 套件的下限 min 不是正整數（0）時以狀態碼 1 結束並回報該套件 ID 與 min (#302)` | 執行 `/ci/check_test_floor.py check`，驗證下限檔中套件的 `min` 為 0（不是正整數）時，會在 stderr 回報套件 ID 與 `min`，並以狀態碼 1 結束。 |
+| `check_test_floor.py: 清查略過 node_modules 與 .git 目錄內的測試檔，只有目錄外已列入的檔案時以狀態碼 0 結束 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證 `node_modules` 與 `.git` 目錄內的 `*.test.js`、`*.spec.ts`、`*.bats` 不會被視為未列入的測試檔，只有目錄外已列入的檔案時以狀態碼 0 結束且輸出不含這些路徑。 |
 
 ## test/bats/smoke/devel-test/stale_naming.bats (15)
 

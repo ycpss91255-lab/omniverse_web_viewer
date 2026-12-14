@@ -256,3 +256,21 @@ setup() {
   assert_output --partial "bats-repo"
   assert_output --partial "min"
 }
+
+@test "check_test_floor.py: 清查略過 node_modules 與 .git 目錄內的測試檔，只有目錄外已列入的檔案時以狀態碼 0 結束 (#302)" {
+  local root="${BATS_TEST_TMPDIR}/root"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${root}/test/bats/smoke/devel-test" "${root}/packages/x/node_modules/dep/test" "${root}/.git/hooks"
+  printf '%s\n' '@test "a" { true; }' > "${root}/test/bats/smoke/devel-test/a.bats"
+  printf '%s\n' 'void 0;' > "${root}/packages/x/node_modules/dep/test/vendored.test.js"
+  printf '%s\n' 'void 0;' > "${root}/packages/x/node_modules/dep/test/vendored.spec.ts"
+  printf '%s\n' '@test "g" { true; }' > "${root}/.git/hooks/g.bats"
+  printf '%s\n' '{"suites":[{"id":"bats-repo","runner":"bats","stage":"devel-test","min":1,"files":["test/bats/smoke/devel-test/a.bats"]}]}' > "${floor}"
+
+  run python3 /ci/check_test_floor.py inventory --root "${root}" --floor "${floor}"
+
+  assert_equal "${status}" 0
+  refute_output --partial "node_modules"
+  refute_output --partial ".git/"
+}

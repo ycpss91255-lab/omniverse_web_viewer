@@ -8,6 +8,7 @@ import sys
 
 
 TEST_FILE_PATTERNS = ("*.bats", "*.test.js", "*.test.mjs", "*.spec.ts")
+EXCLUDED_DIRS = {"node_modules", ".git"}
 
 
 def count_playwright_tests(suites, reported_files):
@@ -64,6 +65,7 @@ def main():
             for pattern in TEST_FILE_PATTERNS
             for path in args.root.rglob(pattern)
             if path.is_file()
+            and EXCLUDED_DIRS.isdisjoint(path.relative_to(args.root).parts[:-1])
         }
         unassigned = discovered - owners.keys()
         for path in sorted(unassigned):
