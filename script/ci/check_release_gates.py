@@ -1862,6 +1862,13 @@ def check(wf):
             "deployed. needs: %s"
             % (RUNTIME_BOOT, wf.needs("publish-image") or "<absent>"),
         )
+    if not wf.needs_job("publish-image", "verify-release-tree"):
+        violation(
+            "publish-image-needs-verify-release-tree",
+            "publish-image does not have verify-release-tree as an ITEM of its "
+            "needs. needs: %s"
+            % (wf.needs("publish-image") or "<absent>"),
+        )
     if not any(
         canon_key(term) in RUNTIME_BOOT_SUCCESS_TESTS
         for term in top_terms(publish_if, "&")

@@ -460,7 +460,7 @@ jobs:
     # publish_image_tag makes the Tier B job run for that dispatch too).
     # runtime-boot（#136）：沒有照部署方式啟動過的 runtime 不推 image，所以
     # 下面要求它 success，和 call-docker-build 一樣。
-    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
+    needs: [call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
     if: >-
       !cancelled()
       && needs.call-docker-build.result == 'success'

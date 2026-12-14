@@ -406,7 +406,7 @@ _sibling_workflow() {
 # why: `[publish-image-needs-tier-b]` -- an image pushed for a commit whose
 # picture was never verified
 @test "gates: dropping tier-b from publish-image's needs is caught" {
-  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, require-picture-evidence, runtime-boot]/'
+  _mutate 's/needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, verify-release-tree, require-picture-evidence, runtime-boot]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[publish-image-needs-tier-b]"
@@ -569,7 +569,7 @@ _sibling_workflow() {
 # `always()` and exists only to ADD a failure; a job that waits on it inherits
 # that `always()`
 @test "gates: making a report-only job a dependency is caught" {
-  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot, release-blocked-report]/'
+  _mutate 's/needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot, release-blocked-report]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[no-job-needs-a-report-only-job]"
@@ -1403,7 +1403,7 @@ JOB
 # split on whitespace along with the list, and the words in it were reported
 # as jobs that do not exist -- "#", "the", "picture", "gate"
 @test "gates: a trailing comment after needs: is not four missing jobs" {
-  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot]  # the picture gate|'
+  _mutate 's|^    needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot]  # the picture gate|'
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -2453,7 +2453,7 @@ JOB
 }
 
 @test "gates: a publisher dropping the evidence gate from needs is caught" {
-  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, runtime-boot]|'
+  _mutate 's|^    needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, runtime-boot]|'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[picture-leaves-evidence]"
@@ -3021,7 +3021,7 @@ jobs:
     steps:
       - run: echo ok'
   # Break main.yaml inside the same directory: the sweep must not lose it.
-  sed -i 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release]|' \
+  sed -i 's|^    needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release]|' \
     "${WORKFLOW_DIR}/main.yaml"
   run bash "${CHECK}" "${WORKFLOW_DIR}"
   assert_failure 1
@@ -3225,7 +3225,7 @@ YAML
 # why: `[publish-image-needs-runtime-boot]` -- 沒有照部署方式啟動過的 runtime
 # image 不能推上 GHCR
 @test "gates: dropping runtime-boot from publish-image's needs is caught" {
-  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence]/'
+  _mutate 's/needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[publish-image-needs-runtime-boot]"
@@ -3543,4 +3543,17 @@ PY
   assert_failure 1
   assert_output --partial "verify-release-tree"
   assert_output --partial "call-release"
+}
+
+@test "release tree workflow gates publish-image" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print("verify-release-tree" in yaml.safe_load(open(sys.argv[1]))["jobs"]["publish-image"]["needs"])' "${WORKFLOW}"
+  assert_output True
+
+  _mutate 's|^    needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot]|'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "publish-image"
 }
