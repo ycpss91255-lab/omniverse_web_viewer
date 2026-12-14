@@ -37,6 +37,18 @@
     {
       "path": "test/bats/smoke/devel-test/no_usd_viewer_dist.bats",
       "rules": ["removed-usd-viewer-app"]
+    },
+    {
+      "path": "doc/changelog/CHANGELOG.md",
+      "rules": ["old-org", "retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "doc/adr/0001-dockerfile-stage-topology.md",
+      "rules": ["old-org", "retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "doc/test/TEST.md",
+      "rules": ["old-org", "retired-ui-mode-var", "removed-usd-viewer-app"]
     }
   ]
 }

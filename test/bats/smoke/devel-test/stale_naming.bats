@@ -261,3 +261,27 @@ PY
   assert_equal "${status}" 1
   assert_output --partial "docs/leak.txt:1"
 }
+
+@test "check_stale_naming.py: CHANGELOG、ADR、TEST.md 內的歷史紀錄含舊 org、VIEWER_UI_MODE、usd-viewer 放行為 exit 0，同樣內容出現在 notes.md 則 exit 1 (#303)" {
+  local tree="${BATS_TEST_TMPDIR}/tree"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+  local record='- ghcr.io/ycpss91255-docker/omniverse_web_viewer 改名；VIEWER_UI_MODE=usd-viewer 移除，apps/usd_viewer 刪除'
+
+  mkdir -p "${tree}/doc/changelog" "${tree}/doc/adr" "${tree}/doc/test"
+  printf '%s\n' "${record}" > "${tree}/doc/changelog/CHANGELOG.md"
+  printf '%s\n' "${record}" > "${tree}/doc/adr/0001-dockerfile-stage-topology.md"
+  printf '%s\n' "${record}" > "${tree}/doc/test/TEST.md"
+  printf 'doc/changelog/CHANGELOG.md\0doc/adr/0001-dockerfile-stage-topology.md\0doc/test/TEST.md\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 0
+
+  printf '%s\n' "${record}" > "${tree}/notes.md"
+  printf 'notes.md\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "notes.md:1"
+}
