@@ -303,3 +303,16 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "chromium: 0 < 1"
 }
+
+@test "check_test_floor.py: count 為 collected 的 Playwright 套件以 --list 報告的收集案例數計算，results 為空仍以狀態碼 0 結束 (#302)" {
+  local reports="${BATS_TEST_TMPDIR}/reports"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${reports}"
+  printf '%s\n' '{"suites":[{"id":"chromium-tier-b","runner":"playwright","stage":"e2e-test","count":"collected","min":1,"files":["test/e2e/tier-b-visual.spec.ts"]}]}' > "${floor}"
+  printf '%s\n' '{"config":{"projects":[{"name":"chromium-tier-b"}]},"suites":[{"title":"tier-b-visual.spec.ts","file":"tier-b-visual.spec.ts","specs":[{"title":"visual","file":"tier-b-visual.spec.ts","tests":[{"projectName":"chromium-tier-b","status":"skipped","results":[]}]}]}]}' > "${reports}/playwright-chromium-tier-b.json"
+
+  run python3 /ci/check_test_floor.py check --stage e2e-test --reports "${reports}" --floor "${floor}"
+
+  assert_equal "${status}" 0
+}

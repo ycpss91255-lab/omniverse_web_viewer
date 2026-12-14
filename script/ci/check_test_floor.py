@@ -11,7 +11,7 @@ TEST_FILE_PATTERNS = ("*.bats", "*.test.js", "*.test.mjs", "*.spec.ts")
 EXCLUDED_DIRS = {"node_modules", ".git"}
 
 
-def count_playwright_tests(suites, reported_files, suite_id):
+def count_playwright_tests(suites, reported_files, suite_id, collected):
     count = 0
     for suite in suites:
         if suite.get("file"):
@@ -22,11 +22,12 @@ def count_playwright_tests(suites, reported_files, suite_id):
             for test in spec["tests"]:
                 if (
                     test.get("projectName") == suite_id
-                    and test["status"] != "skipped"
-                    and test["results"]
+                    and (collected or (test["status"] != "skipped" and test["results"]))
                 ):
                     count += 1
-        count += count_playwright_tests(suite.get("suites", []), reported_files, suite_id)
+        count += count_playwright_tests(
+            suite.get("suites", []), reported_files, suite_id, collected
+        )
     return count
 
 
@@ -149,7 +150,9 @@ def main():
             continue
         report = json.loads(report_path.read_text(encoding="utf-8"))
         reported_files = set()
-        count = count_playwright_tests(report["suites"], reported_files, suite["id"])
+        count = count_playwright_tests(
+            report["suites"], reported_files, suite["id"], suite.get("count") == "collected"
+        )
         minimum = suite["min"]
         if count < minimum:
             print(f"{suite['id']}: {count} < {minimum}", file=sys.stderr)
