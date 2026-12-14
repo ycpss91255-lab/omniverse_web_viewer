@@ -36,3 +36,20 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "test/bats/smoke/devel-test/unassigned.bats"
 }
+
+@test "check_test_floor.py: 清查發現 Bats 測試檔重複列入兩個套件時以狀態碼 1 結束並回報兩個套件 ID 與檔案路徑 (#302)" {
+  local root="${BATS_TEST_TMPDIR}/root"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${root}/test/bats/smoke/devel-test"
+  printf '%s\n' '@test "a" { true; }' > "${root}/test/bats/smoke/devel-test/a.bats"
+  printf '%s\n' '{"suites":[{"id":"bats-repo","runner":"bats","stage":"devel-test","min":1,"files":["test/bats/smoke/devel-test/a.bats"]},{"id":"bats-extra","runner":"bats","stage":"devel-test","min":1,"files":["test/bats/smoke/devel-test/a.bats"]}]}' > "${floor}"
+
+  run python3 /ci/check_test_floor.py inventory --root "${root}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "duplicate"
+  assert_output --partial "bats-repo"
+  assert_output --partial "bats-extra"
+  assert_output --partial "test/bats/smoke/devel-test/a.bats"
+}

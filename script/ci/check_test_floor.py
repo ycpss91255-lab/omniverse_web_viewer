@@ -22,16 +22,22 @@ def main():
 
     floor = json.loads(args.floor.read_text(encoding="utf-8"))
     if args.command == "inventory":
-        assigned = {path for suite in floor["suites"] for path in suite["files"]}
+        owners = {}
+        for suite in floor["suites"]:
+            for path in set(suite["files"]):
+                owners.setdefault(path, []).append(suite["id"])
         discovered = {
             path.relative_to(args.root).as_posix()
             for path in args.root.rglob("*.bats")
             if path.is_file()
         }
-        unassigned = discovered - assigned
+        unassigned = discovered - owners.keys()
         for path in sorted(unassigned):
             print(f"unassigned: {path}", file=sys.stderr)
-        return int(bool(unassigned))
+        duplicates = sorted(path for path, suites in owners.items() if len(suites) > 1)
+        for path in duplicates:
+            print(f"duplicate: {path} owned by {', '.join(owners[path])}", file=sys.stderr)
+        return int(bool(unassigned or duplicates))
 
     suites = [
         suite for suite in floor["suites"]
