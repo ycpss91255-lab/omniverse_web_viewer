@@ -48,7 +48,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
 | `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
-| `stale_naming.bats` | 2 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置。 |
+| `stale_naming.bats` | 2 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
 | `readme_operator_claims.bats` | 2 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現。另比對四語 README 的 isaac 操作說明，檢查指令、環境變數與設定鍵是否齊全 |
@@ -561,9 +561,9 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
-## test/bats/smoke/devel-test/stale_naming.bats (4)
+## test/bats/smoke/devel-test/stale_naming.bats (5)
 
-執行 `/ci/check_stale_naming.py`，用 NUL 分隔的檔案清單指定暫存目錄中要掃描的檔案（owv#303）。
+執行 `/ci/check_stale_naming.py`，用 NUL 分隔的檔案清單指定暫存目錄中要掃描的檔案，並在暫存 Git 儲存庫中驗證透過 Git 索引列舉檔案的行為（owv#303）。
 
 | Test | Description |
 |------|-------------|
@@ -571,6 +571,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_stale_naming.py: 檔名含大小寫混用的舊 org 而內容乾淨也會 exit 1 並指名該路徑 (#303)` | 透過 NUL 分隔的檔案清單掃描內容不含舊名稱的 `docs/YCPSS91255-Docker-notes.txt`。檢查程式對相對路徑與檔案內容皆以不區分大小寫的方式比對規則，因此須以 exit 1 結束並印出該相對路徑。 |
 | `check_stale_naming.py: 一般檔案出現已移除的 VIEWER_UI_MODE 指派會 exit 1 並指名 run_viewer.sh:2 (#303)` | 將 `export VIEWER_UI_MODE=stream-only` 寫入 `run_viewer.sh` 第二行，檢查程式須以 exit 1 結束並印出 `run_viewer.sh:2` |
 | `check_stale_naming.py: README.md 的歷史 org 改名說明行放行為 exit 0，同一行出現在 notes.md 則 exit 1 並指名 notes.md:1 (#303)` | 將歷史 org 改名說明寫入 `README.md` 第一行，檢查程式須以 exit 0 結束。將同一行寫入 `notes.md` 第一行時，須以 exit 1 結束並印出 `notes.md:1` |
+| `check_stale_naming.py: 不帶 --file-list 時走 git index，未追蹤的檔案與 .base、node_modules 底下的追蹤檔不掃，暫存的 stale 檔 exit 1 並指名路徑 (#303)` | 建立暫存 Git 儲存庫，用 `git ls-files` 確認含舊名稱的未追蹤檔案未列入索引，而 `.base` 與 `node_modules` 下含舊名稱的檔案已追蹤。省略 `--file-list` 執行檢查時，這些檔案皆不掃描，程式以 exit 0 結束。將含舊名稱的 `docs/leak.txt` 加入暫存區後，以相同方式執行則以 exit 1 結束並印出 `docs/leak.txt:1`。 |
 
 ## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
 

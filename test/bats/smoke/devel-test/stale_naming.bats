@@ -68,3 +68,38 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "notes.md:1"
 }
+
+@test "check_stale_naming.py: 不帶 --file-list 時走 git index，未追蹤的檔案與 .base、node_modules 底下的追蹤檔不掃，暫存的 stale 檔 exit 1 並指名路徑 (#303)" {
+  local repo="${BATS_TEST_TMPDIR}/repo"
+
+  git init -q -b main "${repo}"
+  git -C "${repo}" config user.email t@example.com
+  git -C "${repo}" config user.name t
+  git -C "${repo}" config commit.gpgsign false
+
+  printf '%s\n' 'see ycpss91255-docker' > "${repo}/untracked_notes.txt"
+  mkdir -p "${repo}/.base" "${repo}/node_modules/pkg"
+  printf '%s\n' 'see ycpss91255-docker' > "${repo}/.base/vendor.txt"
+  printf '%s\n' 'see ycpss91255-docker' > "${repo}/node_modules/pkg/index.js"
+  git -C "${repo}" add -f -- .base/vendor.txt node_modules/pkg/index.js
+
+  printf '%s\n' 'nothing here' > "${repo}/clean.txt"
+  git -C "${repo}" add -- clean.txt
+
+  run python3 /ci/check_stale_naming.py --root "${repo}"
+  assert_equal "${status}" 0
+
+  run git -C "${repo}" ls-files
+  assert_equal "${status}" 0
+  assert_output --partial ".base/vendor.txt"
+  assert_output --partial "node_modules/pkg/index.js"
+  refute_output --partial "untracked_notes.txt"
+
+  mkdir -p "${repo}/docs"
+  printf '%s\n' 'see ycpss91255-docker here' > "${repo}/docs/leak.txt"
+  git -C "${repo}" add -- docs/leak.txt
+
+  run python3 /ci/check_stale_naming.py --root "${repo}"
+  assert_equal "${status}" 1
+  assert_output --partial "docs/leak.txt:1"
+}

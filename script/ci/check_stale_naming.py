@@ -10,6 +10,9 @@ import subprocess
 import sys
 
 
+EXCLUDED_COMPONENTS = frozenset({".git", ".base", "node_modules"})
+
+
 def main():
     """Report stale names and return the check's exit status."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -58,6 +61,8 @@ def main():
 
         for name in filter(None, file_list.split(b"\0")):
             relpath = os.fsdecode(name)
+            if EXCLUDED_COMPONENTS.intersection(relpath.split("/")):
+                continue
             exceptions = exceptions_by_path.get(relpath, ())
             for rule_id, pattern in rules:
                 if pattern.search(relpath) and not any(
