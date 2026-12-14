@@ -48,7 +48,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
 | `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
-| `commands_table.bats` | 3 `integration` | `commands_table.py` 以真的 workflow 驗證暫存指令表，確認空白理由或手動步驟會被拒絕，並以真的 `just --list --list-submodules` 比對公開 recipe 集合 |
+| `commands_table.bats` | 4 `integration` | `commands_table.py` 以真的 workflow 驗證暫存指令表，確認空白理由或手動步驟會被拒絕，並以真的 `just --list --list-submodules` 比對公開 recipe 集合，以及檢查 README 中的 `just` 指令是否收錄於指令表 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
 | `readme_operator_claims.bats` | 2 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現。另比對四語 README 的 isaac 操作說明，檢查指令、環境變數與設定鍵是否齊全 |
@@ -561,9 +561,9 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
-## test/bats/smoke/devel-test/commands_table.bats (3)
+## test/bats/smoke/devel-test/commands_table.bats (4)
 
-`commands_table.py` 讀取暫存的指令表與 devel-test 映像中的 `/workflows/main.yaml`，驗證每一列都有 CI job 或手動驗證依據。測試也檢查生成文件是否一致，並比對公開 recipe 與指令表（owv#298）。
+`commands_table.py` 讀取暫存的指令表與 devel-test 映像中的 `/workflows/main.yaml`，驗證每一列都有 CI job 或手動驗證依據。測試也檢查生成文件是否一致，並比對公開 recipe 與指令表。README 指令比對涵蓋不同的旗標順序，以及直接指定環境變數或加上 `env` 的前綴寫法。README 找不到任何 `just` 指令時，比對也會失敗（owv#298）。
 
 | Test | Description |
 |------|-------------|

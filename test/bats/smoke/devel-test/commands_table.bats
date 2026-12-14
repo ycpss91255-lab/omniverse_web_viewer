@@ -148,3 +148,92 @@ JUST
   run python3 "${GENERATOR}" recipes "${table}" --justfile-dir "${justfile_dir}"
   assert_failure
 }
+
+@test "README invocations are in the command table" {
+  local table="${BATS_TEST_TMPDIR}/commands.toml"
+  local readme="${BATS_TEST_TMPDIR}/README.md"
+  local isaac_row="${BATS_TEST_TMPDIR}/isaac_row.toml"
+
+  cat > "${table}" <<'TOML'
+[[command]]
+checkout = "owv"
+command = "just docker build"
+kind = "recipe"
+job = "call-docker-build"
+
+[[command]]
+checkout = "owv"
+command = "just docker run -t runtime -d"
+kind = "invocation"
+reason = "runtime-boot bypasses just"
+manual_step = "Run just docker run -t runtime -d on a Docker host"
+
+[[command]]
+checkout = "owv"
+command = "just docker build -t e2e-test"
+kind = "invocation"
+job = "call-docker-build"
+
+TOML
+  cat > "${isaac_row}" <<'TOML'
+
+[[command]]
+checkout = "isaac"
+command = "OWV_IMAGE=<image> just run stream"
+kind = "invocation"
+reason = "Needs an isaac checkout"
+manual_step = "Run it from the isaac checkout"
+TOML
+  cat "${isaac_row}" >> "${table}"
+
+  cat > "${readme}" <<'MD'
+Build with `just docker build` first.
+
+```bash
+just docker run -t runtime -d
+just docker build \
+  -t e2e-test
+OWV_IMAGE=ghcr.io/example/viewer:1 just run stream
+```
+MD
+  run python3 "${GENERATOR}" readme "${table}" --readme "${readme}"
+  assert_success
+
+  cat > "${readme}" <<'MD'
+```bash
+just docker run -d -t runtime
+env OWV_IMAGE=ghcr.io/example/viewer:2 just run stream  # override
+just docker build -t e2e-test
+```
+Also `just docker build`.
+MD
+  run python3 "${GENERATOR}" readme "${table}" --readme "${readme}"
+  assert_success
+
+  sed -i 's/-t runtime/-t stream/' "${readme}"
+  run python3 "${GENERATOR}" readme "${table}" --readme "${readme}"
+  assert_failure 1
+  assert_output --partial "just docker run -d -t stream"
+  assert_output --partial "${readme}:2"
+
+  cat > "${readme}" <<'MD'
+```bash
+just docker run -t runtime -d
+OWV_IMAGE=x just run stream
+```
+MD
+  run python3 "${GENERATOR}" readme "${table}" --readme "${readme}"
+  assert_success
+  head -n -"$(wc -l < "${isaac_row}")" "${table}" > "${table}.new"
+  mv "${table}.new" "${table}"
+  run grep -c OWV_IMAGE "${table}"
+  assert_output "0"
+  run python3 "${GENERATOR}" readme "${table}" --readme "${readme}"
+  assert_failure 1
+  assert_output --partial "just run stream"
+
+  printf '%s\n' 'No commands here.' > "${readme}"
+  run python3 "${GENERATOR}" readme "${table}" --readme "${readme}"
+  assert_failure
+  assert_output --partial "no commands"
+}

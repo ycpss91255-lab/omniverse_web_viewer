@@ -1,5 +1,8 @@
 import argparse
+from collections.abc import Iterator
 from pathlib import Path
+import re
+import shlex
 import subprocess
 import sys
 import tomllib
@@ -118,6 +121,98 @@ def recipes(table_path: Path, justfile_dir: Path) -> int:
     return int(listed != expected)
 
 
+def readme_snippets(markdown: str) -> Iterator[tuple[int, str]]:
+    shell_parts = re.compile(r"""((?<!\S)#.*)|'[^']*'|"(?:\\.|[^"\\])*"|\\.""")
+    fence_length = 0
+    pending = None
+    start_line = 0
+    for line_number, line in enumerate(markdown.splitlines(), 1):
+        fence = re.fullmatch(r"\s*(`{3,})([^`]*)", line)
+        if fence and not fence_length:
+            fence_length = len(fence[1])
+        elif fence and len(fence[1]) >= fence_length and not fence[2].strip():
+            if pending is not None:
+                yield start_line, pending
+                pending = None
+            fence_length = 0
+        elif fence_length:
+            comment = next((part for part in shell_parts.finditer(line) if part[1]), None)
+            if comment:
+                line = line[:comment.start()]
+            if pending is None:
+                start_line = line_number
+                pending = ""
+            pending += line.rstrip()
+            if pending.endswith("\\"):
+                pending = pending[:-1]
+                continue
+            yield start_line, pending
+            pending = None
+        else:
+            for span in re.finditer(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", line):
+                yield line_number, span[2]
+    if pending is not None:
+        yield start_line, pending
+
+
+def canonical_invocation(command: str) -> tuple[str, tuple[str, ...]] | None:
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        words = command.split()
+    if "just" not in words:
+        return None
+
+    just_index = words.index("just")
+    prefix = words[:just_index]
+    assignments = prefix[1:] if prefix[:1] == ["env"] else prefix
+    checkout = "owv"
+    if prefix and all(re.match(r"[A-Za-z_]\w*=", word) for word in assignments):
+        checkout = "isaac"
+        words = [f"{word.split('=', 1)[0]}=<image>" for word in assignments] + words[just_index:]
+        just_index = len(assignments)
+
+    flag_start = next(
+        (index for index in range(just_index + 1, len(words)) if words[index].startswith("-")),
+        len(words),
+    )
+    groups = []
+    index = flag_start
+    while index < len(words):
+        end = index + 1
+        if words[index] == "-t" and end < len(words):
+            end += 1
+        groups.append(words[index:end])
+        index = end
+    return checkout, tuple(words[:flag_start] + [word for group in sorted(groups) for word in group])
+
+
+def readme(table_path: Path, readme_path: Path) -> int:
+    expected = set()
+    for row in read_rows(table_path):
+        if "checkout" in row and "kind" in row and isinstance(row.get("command"), str):
+            invocation = canonical_invocation(row["command"])
+            if invocation is not None:
+                expected.add((row["checkout"], invocation[1]))
+
+    found = False
+    missing = False
+    for line_number, snippet in readme_snippets(readme_path.read_text(encoding="utf-8")):
+        command = snippet.strip()
+        invocation = canonical_invocation(command)
+        if invocation is None:
+            continue
+        found = True
+        if invocation not in expected:
+            print(f"{readme_path}:{line_number}: {command} is not in the command table", file=sys.stderr)
+            missing = True
+
+    if not found:
+        print(f"no commands found in {readme_path}", file=sys.stderr)
+        return 2
+    return int(missing)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     subcommands = parser.add_subparsers(dest="subcommand", required=True)
@@ -131,11 +226,16 @@ def main() -> int:
     recipes_parser = subcommands.add_parser("recipes")
     recipes_parser.add_argument("table", type=Path)
     recipes_parser.add_argument("--justfile-dir", type=Path, required=True)
+    readme_parser = subcommands.add_parser("readme")
+    readme_parser.add_argument("table", type=Path)
+    readme_parser.add_argument("--readme", type=Path, required=True)
     args = parser.parse_args()
     if args.subcommand == "validate":
         return validate(args.table, args.workflow)
     if args.subcommand == "recipes":
         return recipes(args.table, args.justfile_dir)
+    if args.subcommand == "readme":
+        return readme(args.table, args.readme)
     return generate(args.table, args.output, args.check)
 
 
