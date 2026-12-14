@@ -2151,6 +2151,15 @@ def check(wf):
                 "verify-release-tree must bind job-level GH_TOKEN to "
                 "${{ secrets.GITHUB_TOKEN }}.",
             )
+        permissions = wf.body("verify-release-tree").get("permissions")
+        if not isinstance(permissions, dict) or {
+            key: as_text(value) for key, value in permissions.items()
+        } != {"contents": "read", "actions": "read"}:
+            violation(
+                "verify-release-tree-permissions",
+                "verify-release-tree must declare job-local permissions of exactly "
+                "contents: read and actions: read.",
+            )
 
     # --- 10. a gate job's WORK may not be conditionally skipped -----------
     # A job's `result` is all a `needs:` or a `needs.*.result` check can see,

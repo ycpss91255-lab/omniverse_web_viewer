@@ -3616,3 +3616,18 @@ s#^      && needs\.verify-release-tree\.result == 'success'\$#      \&\& (needs.
   assert_output --partial "verify-release-tree"
   assert_output --partial "GH_TOKEN"
 }
+
+@test "release tree workflow requires job-local read-only permissions" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print(",".join(f"{k}={v}" for k,v in sorted(yaml.safe_load(open(sys.argv[1]))["jobs"]["verify-release-tree"]["permissions"].items())))' "${WORKFLOW}"
+  assert_output "actions=read,contents=read"
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+/^      actions: read$/d
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "permissions"
+}
