@@ -8,6 +8,7 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
+- test：新增 `writeModeEvidence`（`test/e2e/tier-b-mode-evidence.mjs`），依模式寫出影格統計與首幀耗時 JSON。headless 沿用既有檔名，headed 的檔名加上 `headed-`，兩份 JSON 皆含 `mode` 欄位。附 Node 單元測試，目前僅供測試，尚未接入 Playwright spec（owv#283）。
 - CI：Tier B runner（`test/e2e/run-tier-b.sh`）以 `-displayfd` 與 `-nolisten tcp` 啟動 Xvfb，先執行 `chromium-tier-b-headed`，再執行既有的 headless 專案 `chromium-tier-b`。驗收門檻仍由 headless 的結束碼決定（owv#283）。`e2e-test` 映像已包含 Xvfb。
 - test：`e2e-test` 映像安裝 `xvfb` 與 ImageMagick，並新增 `captureWindow` 輔助函式（`test/e2e/tier-b-window-capture.mjs`），用於擷取整個 Xvfb 畫面。`tier-b-window-capture.check.mjs` 使用實際的 Xvfb 與有頭模式 Chromium 驗證擷取結果（owv#283）。
 - test：Tier B 新增 Chromium 有頭模式專案 `chromium-tier-b-headed`，在 1280×720 的 Xvfb 顯示環境執行，並照常執行既有的 headless 專案（owv#283）。

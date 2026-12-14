@@ -44,6 +44,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `derive_image_tag.bats` | 1 `unit` | 單一腳本 `derive_image_tag.sh`，輸入是 ref 表 |
 | `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
 | `tier_b_runner.bats` | 1 `unit` | 以 stub 驗證 runner 的 Playwright 執行順序、`DISPLAY` 與子行程清理 |
+| `tier_b_mode_evidence.bats` | 1 `unit` | 以固定輸入與暫存目錄驗證 `writeModeEvidence` 的檔名及 JSON 內容 |
 | `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
 | `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
@@ -312,6 +313,14 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | 測試 | 說明 |
 |---|---|
 | `tier_b_runner: headed Playwright runs first under Xvfb, then headless runs` | 先執行 `chromium-tier-b-headed` 並帶入 Xvfb 回報的 `DISPLAY`，結束後才執行未帶 `DISPLAY` 的 `chromium-tier-b`，並確認 runner 結束時 Xvfb 與 entrypoint 子行程均已停止 |
+
+## test/bats/smoke/devel-test/tier_b_mode_evidence.bats (1)
+
+`devel-test` 將模組與測試複製到 `/tierb/test/e2e/`（owv#283）。
+
+| 測試 | 說明 |
+|---|---|
+| `tier_b_mode_evidence: unit tests pass (node --test)` | 執行 `tier-b-mode-evidence.test.mjs` 並確認結束碼為 0 |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 
@@ -929,6 +938,15 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 - `judgeProducerLoss: a detection tolerance extends the deadline by exactly that much (owv#237)` -- with `{toleranceMs: 7000}` a terminal at 127000 ms (120000 + 5 x 1000 ms stall samples + 2000 ms stop grace, hand-written literal) is ok and carries `toleranceMs`, 127001 ms is not ok and the reason names both 120000 and 7000. Existing tests without the option keep the 120000 ms hard limit.
 - `detectionToleranceMs: poll x samples + stop grace, from the given limits (owv#237)` -- `{1000, 5, 2000}` gives 7000 and `{500, 4, 1000}` gives 3000 (hand-written worked literals), so the helper is not a hard-coded 7000.
 - `producer-loss-limits.json: poll and samples equal the app's FRAME_STALL_* exports, grace is 2000 ms (owv#237)` -- `script/ci/producer-loss-limits.json`, the one file the spec and the driver read the detection tolerance from, must carry `frameStallPollMs` / `frameStallSamples` equal to the app's `FRAME_STALL_POLL_MS` / `FRAME_STALL_SAMPLES` exports and `stopGraceMs` 2000 (the driver's `docker stop --time 2`), so a changed app constant fails a test instead of silently skewing Tier B. The `devel-test` stage copies the file to `/tierb/script/ci/`.
+
+## test/e2e/tier-b-mode-evidence.test.mjs (4, node --test)
+
+由 `tier_b_mode_evidence.bats` 在 `devel-test` 映像內執行，以暫存目錄驗證 `writeModeEvidence`（owv#283）。
+
+- headless 的影格統計 JSON 與既有檔案逐位元組相同，並另存首幀耗時。
+- headed 的影格統計與首幀耗時檔名皆加上 `headed-`，兩份 JSON 皆含 `mode: 'headed'`。
+- 兩種模式的檔案可共存於同一目錄。
+- 傳入未知模式時同步拋出錯誤。
 
 ## test/e2e/ (14, Playwright and Node checks)
 
