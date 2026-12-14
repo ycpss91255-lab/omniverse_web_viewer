@@ -60,6 +60,27 @@ succeeds, `compose.yaml` carries nothing, and the viewer silently dials
 
 Then run `./script/setup.sh apply` to regenerate `compose.yaml`.
 
+## Use with isaac
+
+From the isaac checkout, run:
+
+```bash
+just docker build -t stream
+just run stream
+```
+
+Open the URL printed on the `Viewer:` line.
+
+isaac pins the default OWV version. Set `OWV_IMAGE` to override the viewer image for one run, for example to validate a release candidate. Replace the example tag below with the tag you want to test.
+
+```bash
+OWV_IMAGE=ghcr.io/ycpss91255-lab/omniverse_web_viewer:1.2.3-rc1 just run stream
+```
+
+In isaac, `network.public_ip` sets the address and `livestream.ports.signal` sets the signaling port.
+
+[isaac docs](https://github.com/ycpss91255-lab/isaac#stream-viewer)
+
 ## Released image
 
 Every git tag publishes a GitHub Release **and** a matching container image, from the same commit in the same CI run, so the two always exist as a pair — given an image you can find its source release, and given a release you can find its image:
@@ -98,13 +119,13 @@ Then open Chrome at `http://<host-ip>:5173`. The knobs are the environment varia
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `SIGNALING_SERVER` | `127.0.0.1` | Host IP for WebRTC signaling |
-| `SIGNALING_PORT` | `49100` | WebRTC signaling port (must match Kit app's `--/app/livestream/port`) |
+| `SIGNALING_PORT` | `49100` | WebRTC signaling port (must match Kit app's `--/app/livestream/port`). With isaac, use its `livestream.ports.signal`. |
 | `MEDIA_PORT` | null (negotiate) | WebRTC media port — unset negotiates via SDP, set pins it (D1, `stream-only` app only) |
 | `SERVE_PORT` | `5173` | Port the static file server listens on |
 
 `SIGNALING_SERVER`, `SIGNALING_PORT`, and `MEDIA_PORT` are the injected sentinels: the build preserves each sentinel-bearing chunk as a `*.js.tmpl`, and the entrypoint re-renders `*.js.tmpl -> *.js` on every boot (idempotent — a restart or changed value is picked up next start). Validation is the escaping: an invalid value fails the container (`exit 1`) rather than baking malformed JS. Rejected: a `SIGNALING_SERVER` carrying anything outside `A-Za-z0-9.-`; and any of `SIGNALING_PORT`, `MEDIA_PORT` or `SERVE_PORT` that is not an integer 1..65535 written WITHOUT a leading zero — so `80x`, `0`, `99999` and `049100` all fail. The leading-zero rule is not pedantry: the port sentinel is substituted unquoted, so `049100` would render a bare `049100` token, which is a strict-mode `SyntaxError` that black-pages the viewer from a container that started fine. `SERVE_PORT` is checked only when set (the `example` stage serves on `EXAMPLE_PORT`) and may be either a bare port or a `serve -l` endpoint — `SERVE_PORT=tcp://127.0.0.1:5173` binds loopback only, which is the only way to stop the viewer listening on every interface. Exactly two forms are supported: `<port>` and `tcp://<host>:<port>`. `serve -l` documents two more, and both are refused by name rather than by accident: a UNIX socket (`unix:/path/to/socket.sock`) cannot be addressed by anything that consumes this container — the browser dials a URL, and the image's own serve smoke and both e2e runners curl `http://127.0.0.1:<port>` — and a Windows named pipe (`pipe:\\.\pipe\Name`) cannot exist in the linux/amd64 image that is published. The media sentinel exists ONLY in the `stream-only` bundle (its `streamTarget.json`). The served bundle takes its target from that render ALONE: a `?server=`/`?port=`/`?media=` query string is a `npm run dev` convenience and is ignored by built bundles, so a link cannot repoint a running viewer at another host.
 
-Ports (`SIGNALING_PORT` / `MEDIA_PORT` / `SERVE_PORT`) are delivered via the `.env` mechanism (the `[environment]` table / `setup.toml`), not via `host.yaml` and not via hardcoded `-e`. `config/host.yaml` carries `public_ip` only. Precedence: `public_ip` -> `host.yaml` > env > default; ports -> `.env`. See `config/host.yaml.example`. The key is read from ITS OWN SECTION only (`network.public_ip`), because that file is by design shared with the other containers on the host — a key in someone else's section is left alone. A key written at column 0, outside any section, is not read either: a column-0 `public_ip:` makes the entrypoint REFUSE to start, naming the section the key belongs in: a missing `network:` section is anomalous, because that section is the reason the file is read at all, and ignoring the key would mean booting on env/defaults against an address nobody chose.
+With standalone Compose, ports (`SIGNALING_PORT` / `MEDIA_PORT` / `SERVE_PORT`) are delivered via the `.env` mechanism (the `[environment]` table / `setup.toml`), not via `host.yaml` and not via hardcoded `-e`. `config/host.yaml` carries `public_ip` only. Precedence: `public_ip` -> `host.yaml` > env > default; ports -> `.env`. See `config/host.yaml.example`. The key is read from ITS OWN SECTION only (`network.public_ip`), because that file is by design shared with the other containers on the host — a key in someone else's section is left alone. A key written at column 0, outside any section, is not read either: a column-0 `public_ip:` makes the entrypoint REFUSE to start, naming the section the key belongs in: a missing `network:` section is anomalous, because that section is the reason the file is read at all, and ignoring the key would mean booting on env/defaults against an address nobody chose. In isaac, `network.public_ip` sets the address and `livestream.ports.signal` sets the signaling port.
 
 ## Multi-instance
 
@@ -132,7 +153,7 @@ Per-instance port delivery rides the `.env` mechanism: each instance's `SIGNALIN
 
 ## Troubleshooting
 
-- **Connection refused / stream never appears** — check `SIGNALING_SERVER` / `SIGNALING_PORT` point at the running Kit app, and that the Kit app has NVCF livestream enabled. For remote browsers set `network.public_ip` in `host.yaml`. In `stream-only` the readout reads `connecting to <server>:<port>...` while the viewer is trying — it never claims a working stream, because until a frame renders there is nothing to claim — and if no picture has arrived after about 20 seconds it becomes `no video from the source -- it never started. Check that it is running, then reload.` If the producer comes up later, that message clears itself the moment real frames arrive: the viewer keeps retrying session start in the background, and a rendered frame outranks the viewer's own earlier verdict — so for that case no reload is needed. Those retries stay silent while frames are arriving, too: a picture that is playing outranks whatever a retry claims, so the readout is never repainted over a working stream.
+- **Connection refused / stream never appears** — check `SIGNALING_SERVER` / `SIGNALING_PORT` point at the running Kit app, and that the Kit app has NVCF livestream enabled. For remote browsers, set `network.public_ip` in `host.yaml`. With isaac, check `network.public_ip` for the address and `livestream.ports.signal` for the signaling port. In `stream-only` the readout reads `connecting to <server>:<port>...` while the viewer is trying — it never claims a working stream, because until a frame renders there is nothing to claim — and if no picture has arrived after about 20 seconds it becomes `no video from the source -- it never started. Check that it is running, then reload.` If the producer comes up later, that message clears itself the moment real frames arrive: the viewer keeps retrying session start in the background, and a rendered frame outranks the viewer's own earlier verdict — so for that case no reload is needed. Those retries stay silent while frames are arriving, too: a picture that is playing outranks whatever a retry claims, so the readout is never repainted over a working stream.
 - **Picture freezes mid-session, with `stream stopped -- waiting for frames to resume...` or `stream ended -- the source is gone`** (`stream-only` only) — the Kit producer went away after the stream had started. The viewer notices either from the streaming library or, if the library stays silent, from the picture itself: about 5 seconds with no new frame is enough. The first message means the viewer is waiting to see whether the picture comes back; nothing is reconnecting on your behalf, so if no frame renders within about 15 seconds it escalates to the second, terminal message. Reloading once the Kit app is back is normally what gets you a new stream; but if frames do start arriving again by any route, that message clears itself rather than sitting on top of a working picture. Check the Kit process on the streaming host.
 - **Container exits immediately at startup** — the entrypoint validates config before rendering and rejects an invalid value with an error message instead of booting a broken viewer. Rejected: a `SIGNALING_PORT` or `MEDIA_PORT` that is not an integer 1..65535 written without a leading zero — `80x`, `0`, `99999` and `049100` all fail; a `SERVE_PORT` that is neither such an integer nor a `tcp://<host>:<port>` endpoint whose port half passes the same rule (the two other `serve -l` forms, `unix:` and `pipe:`, are refused by name); a `SIGNALING_SERVER` with illegal characters (including a stray inline `#` comment on a `host.yaml` value), a `host.yaml` that exists but cannot be read, or a `host.yaml` that puts `public_ip` outside the `network:` section it is read from — that last one is refused rather than ignored, because ignoring it means booting on env/defaults and dialling an address nobody chose. Fix the reported env / `host.yaml` value.
 - **Open the browser console** (F12) — WebRTC connection errors are logged there.

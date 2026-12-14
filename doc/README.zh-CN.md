@@ -59,6 +59,27 @@ env_3 = "SERVE_PORT=5173"
 
 然后运行 `./script/setup.sh apply` 以重新生成 `compose.yaml`。
 
+## 搭配 isaac 使用
+
+在 isaac 的本地仓库中执行：
+
+```bash
+just docker build -t stream
+just run stream
+```
+
+在浏览器中打开 `Viewer:` 那一行显示的地址。
+
+默认的 OWV 版本由 isaac 固定。可通过 `OWV_IMAGE` 为单次运行指定其他查看器镜像，例如验证候选版本时，请将下方示例标签换成要测试的标签。
+
+```bash
+OWV_IMAGE=ghcr.io/ycpss91255-lab/omniverse_web_viewer:1.2.3-rc1 just run stream
+```
+
+在 isaac 中，`network.public_ip` 设置地址，`livestream.ports.signal` 设置信令端口。
+
+[isaac docs](https://github.com/ycpss91255-lab/isaac#stream-viewer)
+
 ## 发布的镜像
 
 每个 git tag 都会在同一次 CI run、以同一个 commit，同时发布 GitHub Release **和**对应的容器镜像，两者永远成对存在 — 拿到镜像可以回溯它的 release，拿到 release 也能找到它的镜像：
@@ -97,13 +118,13 @@ docker run --rm -d --name owv \
 | 变量 | 默认值 | 用途 |
 |------|--------|------|
 | `SIGNALING_SERVER` | `127.0.0.1` | WebRTC 信令的主机 IP |
-| `SIGNALING_PORT` | `49100` | WebRTC 信令端口（必须与 Kit 应用的 `--/app/livestream/port` 一致） |
+| `SIGNALING_PORT` | `49100` | WebRTC 信令端口（必须与 Kit 应用的 `--/app/livestream/port` 一致）。搭配 isaac 使用时，请采用其 `livestream.ports.signal` 设置。 |
 | `MEDIA_PORT` | null（协商） | WebRTC 媒体端口 — 未设置则通过 SDP 协商，设置则固定（D1，仅 `stream-only` 应用适用） |
 | `SERVE_PORT` | `5173` | 静态文件服务器监听的端口 |
 
 `SIGNALING_SERVER`、`SIGNALING_PORT` 与 `MEDIA_PORT` 是被注入的 sentinel：构建会将每个带有 sentinel 的 chunk 保存为 `*.js.tmpl`，entrypoint 在每次启动时重新渲染 `*.js.tmpl -> *.js`（具幂等性 — 重启或值变更会在下次启动被采用）。校验即是转义处理：无效值会让容器失败（`exit 1`），而非烤进损坏的 JS。会被拒绝的有：`SIGNALING_SERVER` 含 `A-Za-z0-9.-` 以外的字符；`SIGNALING_PORT`、`MEDIA_PORT`、`SERVE_PORT` 任一不是「1..65535 且不带前导零」的整数 — 因此 `80x`、`0`、`99999`、`049100` 都会失败。前导零这一条并非吹毛求疵：端口 sentinel 是不带引号代入的，`049100` 会渲染成裸的 `049100` token，在 strict mode 是 `SyntaxError`，容器启动正常但查看器一片黑。`SERVE_PORT` 只在有设置时检查（`example` stage 用的是 `EXAMPLE_PORT`），且可以是单纯的端口号或 `serve -l` 的 endpoint — `SERVE_PORT=tcp://127.0.0.1:5173` 只绑 loopback，这是唯一能让查看器不监听所有网卡的方式。支持的形式正好两种：`<port>` 与 `tcp://<host>:<port>`。`serve -l` 另外还列了两种，两种都是「指名拒绝」而非漏掉：UNIX domain socket（`unix:/path/to/socket.sock`）没有任何本容器的消费方能寻址得到（浏览器打的是 URL，镜像自身的 serve 冒烟与两个 e2e runner 都是 curl `http://127.0.0.1:<port>`），而 Windows 具名管道（`pipe:\\.\pipe\Name`）在发布的 linux/amd64 镜像里根本不可能存在。媒体 sentinel 仅存在于 `stream-only` bundle（其 `streamTarget.json`）。已提供服务的 bundle 只以该次渲染为目标来源：`?server=`/`?port=`/`?media=` query string 仅是 `npm run dev` 的便利功能，build 出来的 bundle 会忽略它，因此无法用一条链接把运行中的 viewer 指向别的主机。
 
-端口（`SIGNALING_PORT` / `MEDIA_PORT` / `SERVE_PORT`）通过 `.env` 机制（`[environment]` 表 / `setup.toml`）递送，而非 `host.yaml`，也非硬编的 `-e`。`config/host.yaml` 仅承载 `public_ip`。优先级：`public_ip` -> `host.yaml` > env > 默认；端口 -> `.env`。见 `config/host.yaml.example`。这个 key 只从「自己的 section」读取（`network.public_ip`），因为该文件按设计就是与主机上其他容器共用的 — 别人 section 里的同名 key 一律不碰。写在第 0 栏（不属于任何 section）的 key 同样不会被读取：第 0 栏的 `public_ip:` 会让 entrypoint **拒绝启动**并指出该 key 应该放进哪个 section：缺少 `network:` section 本身就是异常，因为那个 section 正是这个文件被读取的理由，忽略它就等于退回 env / 默认值去连一个没人选过的地址。
+单独使用 Compose 时，端口（`SIGNALING_PORT` / `MEDIA_PORT` / `SERVE_PORT`）通过 `.env` 机制（`[environment]` 表 / `setup.toml`）递送，而非 `host.yaml`，也非硬编的 `-e`。`config/host.yaml` 仅承载 `public_ip`。优先级：`public_ip` -> `host.yaml` > env > 默认；端口 -> `.env`。见 `config/host.yaml.example`。这个 key 只从「自己的 section」读取（`network.public_ip`），因为该文件按设计就是与主机上其他容器共用的 — 别人 section 里的同名 key 一律不碰。写在第 0 栏（不属于任何 section）的 key 同样不会被读取：第 0 栏的 `public_ip:` 会让 entrypoint **拒绝启动**并指出该 key 应该放进哪个 section：缺少 `network:` section 本身就是异常，因为那个 section 正是这个文件被读取的理由，忽略它就等于退回 env / 默认值去连一个没人选过的地址。在 isaac 中，`network.public_ip` 设置地址，`livestream.ports.signal` 设置信令端口。
 
 ## 多实例
 
@@ -131,7 +152,7 @@ docker run --rm -d --name owv \
 
 ## 故障排查
 
-- **连接被拒绝 / 画面串流始终不出现** — 检查 `SIGNALING_SERVER` / `SIGNALING_PORT` 是否指向正在运行的 Kit 应用，以及该 Kit 应用是否已启用 NVCF livestream。对于远端浏览器，请在 `host.yaml` 中设置 `network.public_ip`。在 `stream-only` 模式下，查看器尝试连接期间显示 `connecting to <server>:<port>...` — 它不会声称串流已经成功，因为在第一帧渲染出来之前根本无从得知；若约 20 秒后仍没有画面，消息会变成 `no video from the source -- it never started. Check that it is running, then reload.`。若生产端稍后才启动，只要真正的帧开始送达，该消息就会自行消失：查看器在后台仍持续重试 session 启动，而已渲染的帧优先于查看器自己此前作出的判断 — 这种情况无需刷新页面。而且只要帧持续送达，这些后台重试就会保持安静：正在播放的画面优先于重试所声称的任何内容，读出区不会被重新绘制到一个正常工作的串流之上。
+- **连接被拒绝 / 画面串流始终不出现** — 检查 `SIGNALING_SERVER` / `SIGNALING_PORT` 是否指向正在运行的 Kit 应用，以及该 Kit 应用是否已启用 NVCF livestream。从远程浏览器连接时，请在 `host.yaml` 中设置 `network.public_ip`。搭配 isaac 使用时，请检查其地址设置 `network.public_ip` 和信令端口设置 `livestream.ports.signal`。在 `stream-only` 模式下，查看器尝试连接期间显示 `connecting to <server>:<port>...` — 它不会声称串流已经成功，因为在第一帧渲染出来之前根本无从得知；若约 20 秒后仍没有画面，消息会变成 `no video from the source -- it never started. Check that it is running, then reload.`。若生产端稍后才启动，只要真正的帧开始送达，该消息就会自行消失：查看器在后台仍持续重试 session 启动，而已渲染的帧优先于查看器自己此前作出的判断 — 这种情况无需刷新页面。而且只要帧持续送达，这些后台重试就会保持安静：正在播放的画面优先于重试所声称的任何内容，读出区不会被重新绘制到一个正常工作的串流之上。
 - **画面在会话中途冻结，并显示 `stream stopped -- waiting for frames to resume...` 或 `stream ended -- the source is gone`**（仅 `stream-only`）— 串流开始后 Kit 生产端消失了。查看器会从串流库得知，若串流库没有任何通知，也会直接从画面本身判断：约 5 秒没有新帧就足以判定。前者表示查看器正在等待画面是否恢复；系统不会自动替你重新连接，若约 15 秒内没有新帧，将升级为后者的终止消息。待 Kit 应用恢复后刷新页面，通常才是获得新串流的方式；但只要帧真的重新开始送达，该消息就会自行消失，而不会压在正常播放的画面上。请检查串流主机上的 Kit 进程。
 - **容器启动后立即退出** — entrypoint 在渲染前会校验配置，无效值会被拒绝并打印错误信息，而不是启动一个损坏的查看器。会被拒绝的有：`SIGNALING_PORT`、`MEDIA_PORT` 不是「1..65535 且不带前导零」的整数 — `80x`、`0`、`99999`、`049100` 都会失败；`SERVE_PORT` 既不是这样的整数、也不是端口部分同样合规的 `tcp://<host>:<port>` endpoint（`serve -l` 其余两种形式 `unix:` / `pipe:` 会被指名拒绝）；或含非法字符的 `SIGNALING_SERVER`（包括 `host.yaml` 值末尾误带的行内 `#` 注释）；存在但读不到的 `host.yaml`；以及把 `public_ip` 写在读取范围（`network:` section）之外的 `host.yaml` — 最后这种情况会被拒绝而非忽略，因为忽略就等于退回 env / 默认值启动，去连一个没人选过的地址。请根据错误信息修正对应的环境变量 / `host.yaml` 值。
 - **打开浏览器控制台**（F12）— WebRTC 连接错误会记录在那里。
