@@ -43,7 +43,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `examples/embedded-site-demo/test/`（`node --test`，經 `example_demo.bats` 在映像內執行） | 1 `unit` | 只測 example 自己的 `resolveTarget` |
 | `derive_image_tag.bats` | 1 `unit` | 單一腳本 `derive_image_tag.sh`，輸入是 ref 表 |
 | `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
-| `tier_b_runner.bats` | 2 `unit` | 以 stub 驗證 runner 的 Playwright 執行順序、`DISPLAY` 與子行程清理 |
+| `tier_b_runner.bats` | 3 `unit` | 以 stub 驗證 runner 的 Playwright 執行順序、`DISPLAY`、子行程清理與 Xvfb 中途退出時的處理 |
 | `tier_b_mode_evidence.bats` | 1 `unit` | 以固定輸入與暫存目錄驗證 `writeModeEvidence` 的檔名及 JSON 內容 |
 | `tier_b_status_evidence.bats` | 1 `unit` | 驗證 `captureStatusEvidence` 的視窗狀態截圖檔名、DOM 文字、PNG 寬高與 Xvfb 畫面尺寸比對結果 |
 | `tier_b_picture_evidence.bats` | 1 `unit` | 驗證 `recordPictureEvidence` 依專案名稱選擇模式、擷取視窗與決定是否繼續產生 attestation |
@@ -308,7 +308,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `tier_b: a passing producer-loss result is reported in the log and the step summary` | owv#198: with the stub viewer writing a valid `reconnecting -> terminal` result (41800 ms), the driver logs `[tier-b] producer-loss: reconnecting -> terminal after 41800 ms (limit 120000)` and appends a `### Tier B producer-loss` section with the same line to `$GITHUB_STEP_SUMMARY`; the strings are hand-written, so a driver that only checks the file but never reports it fails |
 | `tier_b: the producer-loss report states its time origin (since producer-stopped)` | owv#260: the report line names where the figure is measured from. Run with the stubbed 41800 ms result, plain and with a 7000 ms detection tolerance, the driver log and the `$GITHUB_STEP_SUMMARY` file each carry `since producer-stopped` exactly once, on the line that also holds `after 41800 ms (limit 120000)` (and `detection tolerance 7000 ms` in the tolerance shape); the strings are hand-written literals |
 
-## test/bats/smoke/devel-test/tier_b_runner.bats (2)
+## test/bats/smoke/devel-test/tier_b_runner.bats (3)
 
 以 stub 取代 entrypoint、`curl`、`Xvfb` 與 `npx`，執行 `devel-test` 映像內的實際 runner `/tierb/test/e2e/run-tier-b.sh`（owv#283）。
 
@@ -316,6 +316,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 |---|---|
 | `tier_b_runner: headed Playwright runs first under Xvfb, then headless runs` | 先執行 `chromium-tier-b-headed` 並帶入 Xvfb 回報的 `DISPLAY`，結束後才執行未帶 `DISPLAY` 的 `chromium-tier-b`，並確認 runner 結束時 Xvfb 與 entrypoint 子行程均已停止 |
 | `tier_b_runner: TERM during the headed run stops Xvfb, serve and Playwright and skips headless` | 在有頭模式執行期間向 runner 傳送 `TERM`，確認 runner 以非零狀態結束、Xvfb、serve 與 Playwright 均已停止，且未啟動 headless 專案 |
+| `tier_b_runner: Xvfb dying during the headed run does not hang and the headless gate still runs` | 在有頭模式執行期間以 `SIGKILL` 結束 Xvfb，確認 runner 在時限內結束、停止有頭模式的 Playwright，且 headless 專案執行一次並決定 runner 的結束碼 |
 
 ## test/bats/smoke/devel-test/tier_b_mode_evidence.bats (1)
 

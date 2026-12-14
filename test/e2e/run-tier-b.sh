@@ -135,6 +135,14 @@ headed_rc=0
     exec npx playwright test --project=chromium-tier-b-headed
 ) &
 playwright_pid="$!"
+while kill -0 "${playwright_pid}" 2>/dev/null; do
+  if ! kill -0 "${xvfb_pid}" 2>/dev/null; then
+    headed_rc=1
+    kill -TERM -- "-${playwright_pid}" 2>/dev/null || true
+    break
+  fi
+  sleep 0.1
+done
 wait "${playwright_pid}" || headed_rc=$?
 playwright_pid=""
 stop_xvfb
