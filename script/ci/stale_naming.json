@@ -64,6 +64,30 @@
     {
       "path": "doc/test/TEST.md",
       "rules": ["old-org", "retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/example_demo.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/legacy_ui_mode_ignored.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/no_upstream_submodule.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/readme_operator_claims.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/runtime_boot_smoke.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/runtime_default_cmd.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
     }
   ]
 }

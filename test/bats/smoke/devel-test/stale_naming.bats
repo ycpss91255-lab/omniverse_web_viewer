@@ -308,3 +308,29 @@ PY
   assert_equal "${status}" 1
   assert_output --partial "notes.md:1"
 }
+
+@test "check_stale_naming.py: example_demo、legacy_ui_mode_ignored、no_upstream_submodule、readme_operator_claims、runtime_boot_smoke、runtime_default_cmd 六份回歸 spec 含 usd-viewer 與 VIEWER_UI_MODE 放行為 exit 0，同樣內容出現在 other_spec.bats 則 exit 1 (#303)" {
+  local tree="${BATS_TEST_TMPDIR}/tree"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+  local dir="test/bats/smoke/devel-test"
+  local spec
+
+  mkdir -p "${tree}/${dir}"
+  : > "${list}"
+  for spec in example_demo legacy_ui_mode_ignored no_upstream_submodule readme_operator_claims runtime_boot_smoke runtime_default_cmd; do
+    printf '%s\n' 'run env -u VIEWER_UI_MODE grep -c "usd-viewer" Dockerfile' > "${tree}/${dir}/${spec}.bats"
+    printf '%s\0' "${dir}/${spec}.bats" >> "${list}"
+  done
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 0
+
+  cp "${tree}/${dir}/example_demo.bats" "${tree}/${dir}/other_spec.bats"
+  printf '%s\0' "${dir}/other_spec.bats" > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "other_spec.bats:1"
+}
