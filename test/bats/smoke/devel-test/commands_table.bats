@@ -10,6 +10,9 @@ setup() {
 
 GENERATOR=/ci/commands_table.py
 WORKFLOW=/workflows/main.yaml
+TABLE=/doc/commands.toml
+COMMANDS_DOC=/doc/COMMANDS.md
+README=/doc/README.md
 
 _write_table() {
   cat > "${BATS_TEST_TMPDIR}/commands.toml" <<TOML
@@ -236,4 +239,18 @@ MD
   run python3 "${GENERATOR}" readme "${table}" --readme "${readme}"
   assert_failure
   assert_output --partial "no commands"
+}
+
+@test "committed command table matches the repository inputs" {
+  assert [ -s "${TABLE}" ]
+  assert [ -s "${COMMANDS_DOC}" ]
+
+  run python3 "${GENERATOR}" validate "${TABLE}" --workflow "${WORKFLOW}"
+  assert_success
+
+  run python3 "${GENERATOR}" generate "${TABLE}" --output "${COMMANDS_DOC}" --check
+  assert_success
+
+  run python3 "${GENERATOR}" readme "${TABLE}" --readme "${README}"
+  assert_success
 }

@@ -546,6 +546,8 @@ COPY .github/workflows/ /workflows/
 # One spec pair is not the same as a doc-sync tool: it locks the ONE claim
 # that, when wrong, silently misconfigures the product.
 COPY README.md /doc/README.md
+COPY doc/test/commands.toml /doc/commands.toml
+COPY doc/test/COMMANDS.md /doc/COMMANDS.md
 COPY doc/README.zh-TW.md doc/README.zh-CN.md doc/README.ja.md /doc/
 # The changelog too: owv#239 locks its producer-loss wording and the single-entry rule (tier_b_producer_loss.bats).
 COPY doc/changelog/CHANGELOG.md /doc/CHANGELOG.md
