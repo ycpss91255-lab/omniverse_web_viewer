@@ -1889,6 +1889,13 @@ def check(wf):
             "the merge queue a runtime that does not boot as deployed is "
             "green. needs: %s" % (RUNTIME_BOOT, wf.needs("gate") or "<absent>"),
         )
+    if not wf.needs_job("gate", "verify-release-tree"):
+        violation(
+            "gate-needs-verify-release-tree",
+            "gate does not have verify-release-tree as an ITEM of its needs, "
+            "so it can pass without release tree verification. needs: %s"
+            % (wf.needs("gate") or "<absent>"),
+        )
     if wf.has(RUNTIME_BOOT):
         boot_if = wf.condition(RUNTIME_BOOT)
         if canon_key(boot_if or "") not in RUNTIME_BOOT_SCOPE_TESTS:

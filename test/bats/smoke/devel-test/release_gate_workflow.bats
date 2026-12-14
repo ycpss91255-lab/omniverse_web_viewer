@@ -3268,7 +3268,7 @@ YAML
 # why: `[gate-needs-runtime-boot]` -- gate 不 needs 它，PR 與 merge queue 上
 # 它失敗也不會紅
 @test "gates: dropping runtime-boot from gate's needs is caught" {
-  _mutate 's/needs: \[changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e\]/needs: [changes, commit-attribution, call-docker-build, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]/'
+  _mutate 's/needs: \[changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, verify-release-tree, tier-b-visual-e2e\]/needs: [changes, commit-attribution, call-docker-build, verify-tag-shape, verify-tag-on-main, verify-release-tree, tier-b-visual-e2e]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[gate-needs-runtime-boot]"
@@ -3556,4 +3556,17 @@ PY
   assert_failure 1
   assert_output --partial "verify-release-tree"
   assert_output --partial "publish-image"
+}
+
+@test "release tree workflow reaches gate" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print("verify-release-tree" in yaml.safe_load(open(sys.argv[1]))["jobs"]["gate"]["needs"])' "${WORKFLOW}"
+  assert_output True
+
+  _mutate 's|^    needs: \[changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, verify-release-tree, tier-b-visual-e2e\]$|    needs: [changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]|'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "gate"
 }
