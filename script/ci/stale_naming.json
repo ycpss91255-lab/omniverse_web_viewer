@@ -1,0 +1,101 @@
+{
+  "rules": [
+    {
+      "id": "old-org",
+      "pattern": "ycpss91255-docker"
+    },
+    {
+      "id": "retired-ui-mode-var",
+      "pattern": "VIEWER_UI_MODE"
+    },
+    {
+      "id": "removed-usd-viewer-app",
+      "pattern": "usd[-_]viewer"
+    }
+  ],
+  "allowlist": [
+    {
+      "path": "README.md",
+      "rules": ["old-org"],
+      "line_contains": "the GitHub org was renamed from"
+    },
+    {
+      "path": "doc/README.zh-TW.md",
+      "rules": ["old-org"],
+      "line_contains": "GitHub 組織已由 `ycpss91255-docker` 改名為"
+    },
+    {
+      "path": "doc/README.zh-CN.md",
+      "rules": ["old-org"],
+      "line_contains": "GitHub 组织已由 `ycpss91255-docker` 改名为"
+    },
+    {
+      "path": "doc/README.ja.md",
+      "rules": ["old-org"],
+      "line_contains": "GitHub organization が `ycpss91255-docker` から"
+    },
+    {
+      "path": "Dockerfile",
+      "rules": ["removed-usd-viewer-app"],
+      "line_contains": "no_usd_viewer_dist.bats for leftover mode env plumbing."
+    },
+    {
+      "path": "script/entrypoint.sh",
+      "rules": ["removed-usd-viewer-app"],
+      "line_contains": "serve-layer selector, owv#153 removed usd-viewer"
+    },
+    {
+      "path": "script/entrypoint.sh",
+      "rules": ["retired-ui-mode-var"],
+      "line_contains": "A leftover VIEWER_UI_MODE / viewer.ui_mode is ignored, never read."
+    },
+    {
+      "path": "test/bats/smoke/devel-test/no_usd_viewer_dist.bats",
+      "rules": ["removed-usd-viewer-app"]
+    },
+    {
+      "path": "doc/changelog/CHANGELOG.md",
+      "rules": ["old-org", "retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "doc/adr/0001-dockerfile-stage-topology.md",
+      "rules": ["old-org", "retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "doc/test/TEST.md",
+      "rules": ["old-org", "retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/example_demo.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/legacy_ui_mode_ignored.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/no_upstream_submodule.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/readme_operator_claims.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/runtime_boot_smoke.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/runtime_default_cmd.bats",
+      "rules": ["retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "script/ci/stale_naming.json",
+      "rules": ["old-org", "retired-ui-mode-var", "removed-usd-viewer-app"]
+    },
+    {
+      "path": "test/bats/smoke/devel-test/stale_naming.bats",
+      "rules": ["old-org", "retired-ui-mode-var", "removed-usd-viewer-app"]
+    }
+  ]
+}

@@ -9,6 +9,11 @@
 
 ### Added
 - test/ci：新增 `script/ci/commands_table.py` 的 `validate`，驗證指令表（`doc/test/commands.toml`）的每一列皆指定現有的 workflow job，或同時提供非空白的理由與手動步驟。新增 `generate` 產生 Markdown 指令涵蓋表，並可用 `--check` 確認文件是否與生成結果一致。新增 `recipes` 子指令，比對 `just --list --list-submodules` 與指令表，公開 recipe 新增或移除皆會使比對失敗。新增 `readme` 子指令，檢查 README 中的 `just` 指令是否收錄於指令表，支援不同的旗標順序、環境變數前綴及反斜線續行。找不到任何 `just` 指令時會回報失敗。提供手動驗證依據的列可用 `interim_job` 連結暫代的 workflow job，驗證時會檢查該 job 是否存在。devel-test 映像現在附帶 `just`。 映像也包含指令表與生成的 `doc/test/COMMANDS.md`，供測試驗證實際文件。`commands_table.bats` 固定此契約（owv#298，Refs #298；相關議題 #288；第 4 項拆至 #306）。僅新增測試與 CI 工具，無使用者可見的行為變更。
+- CI 新增 `script/ci/check_stale_naming.py`，讀取 `script/ci/stale_naming.json` 並掃描 Git 追蹤檔案的相對路徑與內容（Refs owv#303）。符號連結以連結文字作為內容，懸空連結也會掃描，工作樹中已刪除的路徑則略過。未指定 `--file-list` 時用 `git ls-files -z` 列舉檔案，並略過含有完全等於 `.git`、`.base` 或 `node_modules` 的路徑片段的檔案。命中時以 exit 1 結束，路徑命中印出 `path`，內容命中印出 `path:line`。
+- 三條規則皆不區分大小寫。`old-org` 比對舊組織名稱 `ycpss91255-docker`，`retired-ui-mode-var` 比對已移除的 `VIEWER_UI_MODE` 識別字（例如 `export VIEWER_UI_MODE=stream-only`），`removed-usd-viewer-app` 比對已移除的應用程式名稱 `usd-viewer` 與 `usd_viewer`。
+- `allowlist` 依精確相對路徑、規則 ID 與選用的行內子字串限定例外。`Dockerfile`、`script/entrypoint.sh` 的歷史註解，以及 `README.md` 與三份翻譯 README 的組織改名說明按行放行。CHANGELOG、ADR 與 TEST.md 的歷史紀錄依三條規則整檔放行。`example_demo.bats`、`legacy_ui_mode_ignored.bats`、`no_upstream_submodule.bats`、`readme_operator_claims.bats`、`runtime_boot_smoke.bats` 與 `runtime_default_cmd.bats` 六份回歸測試依 `retired-ui-mode-var` 與 `removed-usd-viewer-app` 整檔放行。`no_usd_viewer_dist.bats` 依 `removed-usd-viewer-app` 整檔放行。`script/ci/stale_naming.json` 與 `test/bats/smoke/devel-test/stale_naming.bats` 必須保留規則及測試用的舊名稱，因此依三條規則整檔放行。
+- `changes` job 在 checkout 後無條件執行 `Check no stale naming`，掃描失敗會使 `changes` 與依賴它的 `gate` 失敗。
+- `stale_naming.bats` 將測試映像內實際出貨的掃描設定、本測試檔、各語言 README、CHANGELOG 與 workflows 複製到對應的 repo 相對路徑，並驗證掃描以 exit 0 結束且無輸出。
 - test：新增 bats 測試，以假 `omni.usd` / `pxr` 模組實際執行 `tier_b_producer.py` 的 `_build_empty_lit_stage()`，驗證 `/World/ColorPatch` 以 Cube 建立、其 shader 的 `emissiveColor` 為 `Vec3f(1.0, 0.0, 1.0)` 並綁定到 ColorPatch 材質；此前沒有 hosted 測試執行 stage 建構（owv#265，Refs #242）。僅測試，無使用者可見的行為變更。
 - test：新增 Node 端等價測試，驗證以 `toString()` 注入的 Tier B 畫面取樣函式與直接呼叫結果一致，並偵測對模組作用域的依賴（owv#264）。僅測試，無使用者可見的行為變更。
 - test：新增 Tier B 畫面取樣的逐通道容許值邊界測試，驗證 R、G、B 任一通道與色塊顏色差值剛好 64 的像素計入色塊比例（owv#267）。僅測試，無使用者可見的行為變更。
@@ -41,6 +46,7 @@
 
 ### Changed
 - CI：`changes` job 新增 `build` 輸出。變更 `README.md`、`doc/test/commands.toml` 或 `doc/test/COMMANDS.md` 會觸發託管建置，runtime-boot 與 Tier B 仍依 `viewer` 決定是否執行（Refs owv#298）。
+- 文件：四語 README 的 Isaac Sim 相容性表由 `5.1.0+` 改為 `6.2.0.1`，並註明這是 owv CI Tier B 以 digest 釘選的映像所驗證的版本，與 `script/ci/tier_b_visual_e2e.sh` 的 pin 一致；新增 `readme_operator_claims.bats` 案例讀取該 pin 比對四語版本，避免再度漂移。「已知限制」標題移除版本號，兩條限制各自標註 `owv CI unverified`（單一 Kit 僅一個互動式 client、Firefox 不相容目前皆未由 owv CI 量測）（owv#285）。
 - 文件：四語 README 新增 isaac 使用說明（#284），涵蓋 `just run stream`、`Viewer:` 網址、`OWV_IMAGE` 映像檔覆寫，以及 isaac 的 `network.public_ip` 和 `livestream.ports.signal` 設定。新增 bats 檢查，確保四個版本都包含這些操作資訊。
 - CI：`minPatchFraction` 由 0.01 改為 0.016，約為實測 0.0328 的一半（owv#266）。
 - test：Tier B 色塊門檻測試已收斂至 0.016，並驗證略低於門檻的 0.0159 會被拒絕（owv#279，Refs #266）。
