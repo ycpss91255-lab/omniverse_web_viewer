@@ -628,7 +628,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
 | `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
 
-## test/bats/smoke/devel-test/release_gate_workflow.bats (228)
+## test/bats/smoke/devel-test/release_gate_workflow.bats (229)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
 
@@ -816,6 +816,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `release tree workflow gates call-release` | `call-release` 的 `needs` 須含 `verify-release-tree`，移除該項的變體必須失敗並點名 `call-release` 與 `verify-release-tree`。 |
 | `release tree workflow gates publish-image` | `publish-image` 的 `needs` 須含 `verify-release-tree`，移除該項的變體必須失敗並點名 `publish-image` 與 `verify-release-tree`。 |
 | `release tree workflow reaches gate` | `gate` 的 `needs` 須含 `verify-release-tree`，移除該項的變體必須失敗並點名 `gate` 與 `verify-release-tree`。 |
+| `release tree workflow requires publish success` | `publish-image` 的 `if` 須有強制的頂層 `&&` 項 `needs.verify-release-tree.result == 'success'`，把它改成也接受 `skipped` 的變體必須失敗並點名 `verify-release-tree` 與 `publish-image`。 |
 
 `script/ci/check_release_gates.sh` and `script/ci/check_release_gates.py` are the checker, not counted specs.
 

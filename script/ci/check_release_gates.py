@@ -870,6 +870,12 @@ RUNTIME_BOOT_SUCCESS_TESTS = frozenset(
         "'success'==needs.runtime-boot.result",
     )
 )
+VERIFY_RELEASE_TREE_SUCCESS_TESTS = frozenset(
+    (
+        "needs.verify-release-tree.result=='success'",
+        "'success'==needs.verify-release-tree.result",
+    )
+)
 
 # runtime-boot（#136）的 job 條件：和 call-docker-build 同一個 viewer 範圍
 # 判斷，兩種寫法（運算元前後對調）。
@@ -1881,6 +1887,19 @@ def check(wf):
             "one top-level '&&' term spelled \"needs.%s.result == 'success'\" "
             "(or that with the operands reversed). if: %s"
             % (RUNTIME_BOOT, RUNTIME_BOOT, publish_if or "<absent>"),
+        )
+    if not any(
+        canon_key(term) in VERIFY_RELEASE_TREE_SUCCESS_TESTS
+        for term in top_terms(publish_if, "&")
+    ):
+        violation(
+            "publish-image-requires-verify-release-tree-success",
+            "publish-image's condition has no MANDATORY top-level conjunct "
+            "requiring verify-release-tree to have succeeded. Write it as "
+            "one top-level '&&' term spelled "
+            "\"needs.verify-release-tree.result == 'success'\" "
+            "(or that with the operands reversed). if: %s"
+            % (publish_if or "<absent>"),
         )
     if not wf.needs_job("gate", RUNTIME_BOOT):
         violation(

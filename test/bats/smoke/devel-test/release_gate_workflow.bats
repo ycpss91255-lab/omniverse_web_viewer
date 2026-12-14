@@ -3570,3 +3570,18 @@ PY
   assert_output --partial "verify-release-tree"
   assert_output --partial "gate"
 }
+
+@test "release tree workflow requires publish success" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print("needs.verify-release-tree.result == '\''success'\''" in yaml.safe_load(open(sys.argv[1]))["jobs"]["publish-image"]["if"])' "${WORKFLOW}"
+  assert_output True
+
+  _mutate "/^  publish-image:$/,/^    runs-on:/ {
+s#^      && needs\.verify-release-tree\.result == 'success'\$#      \&\& (needs.verify-release-tree.result == 'success' || needs.verify-release-tree.result == 'skipped')#
+}"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "publish-image"
+}

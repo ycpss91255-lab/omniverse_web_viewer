@@ -465,6 +465,7 @@ jobs:
       !cancelled()
       && needs.call-docker-build.result == 'success'
       && needs.runtime-boot.result == 'success'
+      && needs.verify-release-tree.result == 'success'
       && needs.tier-b-visual-e2e.result == 'success'
       && needs.require-picture-evidence.result == 'success'
       && (needs.call-release.result == 'success'
