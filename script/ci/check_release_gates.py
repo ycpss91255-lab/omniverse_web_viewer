@@ -2133,7 +2133,16 @@ def check(wf):
             "Guard the release tree check per-step."
             % (wf.condition("verify-release-tree") or "<empty>"),
         )
-
+    if wf.has("verify-release-tree"):
+        for step in wf.steps("verify-release-tree"):
+            if as_text(step.get("uses") or "").startswith("actions/checkout@"):
+                condition = wf.step_condition(step) or ""
+                if not is_tag_ref_test(condition):
+                    violation(
+                        "verify-release-tree-checkout-tag-guard",
+                        "verify-release-tree checkout must be guarded by "
+                        "github.ref_type == 'tag' (found %r)." % condition,
+                    )
 
     # --- 10. a gate job's WORK may not be conditionally skipped -----------
     # A job's `result` is all a `needs:` or a `needs.*.result` check can see,

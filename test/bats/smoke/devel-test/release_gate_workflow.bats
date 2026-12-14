@@ -3585,3 +3585,18 @@ s#^      && needs\.verify-release-tree\.result == 'success'\$#      \&\& (needs.
   assert_output --partial "verify-release-tree"
   assert_output --partial "publish-image"
 }
+
+@test "release tree workflow requires the tag guard on the checkout step" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["jobs"]["verify-release-tree"]["steps"][0]["if"])' "${WORKFLOW}"
+  assert_output "\${{ github.ref_type == 'tag' }}"
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+/^        if: \${{ github\.ref_type == .tag. }}$/d
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "github.ref_type == 'tag'"
+}
