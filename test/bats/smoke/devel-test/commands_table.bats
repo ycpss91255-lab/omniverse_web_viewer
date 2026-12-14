@@ -432,3 +432,30 @@ PY
   assert_output --partial "index"
   assert_output --partial "commands_table.bats"
 }
+
+@test "gate builds devel-test on pull_request and merge_group" {
+  run python3 -I - "${WORKFLOW}" <<'PY'
+import sys
+
+import yaml
+
+with open(sys.argv[1], encoding="utf-8") as workflow_file:
+    workflow = yaml.safe_load(workflow_file)
+
+gate = workflow["jobs"]["gate"]
+assert gate["runs-on"] == "ubuntu-latest", gate["runs-on"]
+steps = [
+    step for step in gate["steps"]
+    if "devel-test" in str(step.get("run", "")) + str(step.get("with", ""))
+]
+assert len(steps) == 1, steps
+step = steps[0]
+condition = str(step.get("if", ""))
+assert "pull_request" in condition and "merge_group" in condition, condition
+assert not step.get("continue-on-error"), step
+assert "build" in str(step.get("run", "")) + str(step.get("with", "")), step
+assert gate["steps"].index(step) < len(gate["steps"]) - 1
+assert "gate_result.py" in gate["steps"][-1]["run"]
+PY
+  assert_success
+}

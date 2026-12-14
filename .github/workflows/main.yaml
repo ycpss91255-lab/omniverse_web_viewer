@@ -885,6 +885,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
+      - name: 建置 devel-test
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        run: |
+          TEST_TOOLS_IMAGE="$(bash .base/script/ci/testtools_image.sh)"
+          export TEST_TOOLS_IMAGE
+          ./script/setup.sh apply
+          sed -i "s|^WS_PATH=.*|WS_PATH=${GITHUB_WORKSPACE}|" .env.generated
+          echo '建置 devel-test'
+          ./script/build.sh --no-prune -t test
+
       - name: Every selected job succeeded
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
