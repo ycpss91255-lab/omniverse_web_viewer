@@ -577,6 +577,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_test_floor.py: Playwright 報告存在但完成的非跳過測試數低於下限時以狀態碼 1 結束並回報 1 < 2 (#302)` | 執行 `/ci/check_test_floor.py check`，Playwright 報告含一個通過與一個跳過的測試、下限為 2 時，驗證只計入完成的非跳過測試，會回報套件 ID 與 `1 < 2` 並以狀態碼 1 結束。 |
 | `check_test_floor.py: 清查發現兩個來源目錄有同名 Bats 檔會在 /smoke_test 攤平時互相覆蓋，以狀態碼 1 結束並回報 basename collision 與兩個路徑 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證不同目錄中的同名 Bats 測試檔會觸發 `basename collision`，依序列出排序後的相對路徑，並以狀態碼 1 結束。 |
 | `node_test_floor.mjs: 報告以測試檔路徑為鍵並記錄該檔案通過的兩個測試 (#302)` | 以 `node --test --test-reporter=/ci/node_test_floor.mjs` 執行含兩個通過測試的 fixture 並設定 `NODE_TEST_FLOOR_REPORT`，驗證報告的 `files` 以該測試檔的絕對路徑為鍵、值為 2。 |
+| `check_test_floor.py: devel-test 階段缺少 Node 報告時以狀態碼 1 結束並回報套件 ID 與 node.json (#302)` | 執行 `/ci/check_test_floor.py check --stage devel-test`，驗證報告目錄為空時會回報 `node-example` 與 `missing report: node.json`，並以狀態碼 1 結束。 |
 
 ## test/bats/smoke/devel-test/stale_naming.bats (15)
 

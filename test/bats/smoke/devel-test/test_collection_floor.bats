@@ -168,3 +168,17 @@ setup() {
   assert_success
   assert_output "2"
 }
+
+@test "check_test_floor.py: devel-test 階段缺少 Node 報告時以狀態碼 1 結束並回報套件 ID 與 node.json (#302)" {
+  local reports="${BATS_TEST_TMPDIR}/reports"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${reports}"
+  printf '%s\n' '{"suites":[{"id":"node-example","runner":"node","stage":"devel-test","min":1,"files":["packages/x/test/a.test.js"]}]}' > "${floor}"
+
+  run python3 /ci/check_test_floor.py check --stage devel-test --reports "${reports}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "missing report: node.json"
+  assert_output --partial "node-example"
+}

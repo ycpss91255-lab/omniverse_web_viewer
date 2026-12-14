@@ -80,6 +80,11 @@ def main():
             continue
 
         report_path = args.reports / f"{runner}.json"
+        if not report_path.is_file():
+            for suite in suites:
+                print(f"{suite['id']}: missing report: {runner}.json", file=sys.stderr)
+            exit_code = 1
+            continue
         counts = json.loads(report_path.read_text(encoding="utf-8"))["files"]
         for suite in suites:
             total = sum(counts.get(path, 0) for path in suite["files"])
