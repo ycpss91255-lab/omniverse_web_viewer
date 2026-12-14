@@ -431,3 +431,82 @@ PY
   run grep -E 'check_test_floor|node_test_floor' <<< "${runtime_stage}"
   assert_equal "${status}" 1
 }
+
+@test "Dockerfile: 下限檔宣告的每個階段皆執行對應的下限檢查，且 e2e-test 複製 Playwright 套件所需檔案 (#302)" {
+  run python3 - <<'PY'
+import json
+import re
+import shlex
+import sys
+from pathlib import Path, PurePosixPath
+
+with open("/floor/test-floor.json", encoding="utf-8") as floor:
+    suites = json.load(floor)["suites"]
+
+stages = sorted({suite["stage"] for suite in suites})
+blocks = {}
+block = None
+continued = ""
+for line in Path("/lint/Dockerfile").read_text(encoding="utf-8").splitlines():
+    line = line.strip()
+    if not line or line.startswith("#"):
+        continue
+    if line.endswith("\\"):
+        continued += line[:-1]
+        continue
+    instruction, _, arguments = (continued + line).partition(" ")
+    continued = ""
+    if instruction.upper() == "FROM":
+        alias = re.fullmatch(r".*\s+AS\s+(\S+)", arguments, re.IGNORECASE)
+        block = blocks.setdefault(alias[1], []) if alias else None
+    elif block is not None:
+        block.append((instruction.upper(), arguments))
+
+def commands(arguments):
+    command = []
+    for token in shlex.split(arguments):
+        if token == "&&":
+            yield command
+            command = []
+        else:
+            command.append(token)
+    yield command
+
+missing = False
+for stage in stages:
+    wired = any(
+        PurePosixPath(token).name == "check_test_floor.py"
+        and command[index + 1:index + 4] == ["check", "--stage", stage]
+        for instruction, arguments in blocks.get(stage, [])
+        if instruction == "RUN"
+        for command in commands(arguments)
+        for index, token in enumerate(command)
+    )
+    if not wired:
+        print(f"{stage}: missing RUN check_test_floor.py check --stage {stage}")
+        missing = True
+
+copy_sources = {
+    source
+    for instruction, arguments in blocks.get("e2e-test", [])
+    if instruction == "COPY"
+    for source in shlex.split(arguments)[:-1]
+}
+required_sources = {"script/ci/check_test_floor.py", "test/test-floor.json"}
+missing_sources = sorted(required_sources - copy_sources)
+for suite in suites:
+    if suite["runner"] == "playwright" and missing_sources:
+        print(f'e2e-test: {suite["id"]} missing COPY sources: {", ".join(missing_sources)}')
+        missing = True
+
+if missing:
+    sys.exit(1)
+print(f'OK stages={",".join(stages)}')
+PY
+  assert_success
+  assert_output --partial "OK stages="
+  assert_output --partial "devel-test"
+  assert_output --partial "stream-only-build"
+  assert_output --partial "example"
+  assert_output --partial "e2e-test"
+}

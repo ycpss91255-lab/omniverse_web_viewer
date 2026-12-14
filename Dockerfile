@@ -335,6 +335,11 @@ ARG USER="${USER_NAME}"
 ARG GROUP="${USER_GROUP}"
 ARG ENTRYPOINT_FILE="script/entrypoint.sh"
 
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends python3 && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
 COPY --chmod=0755 "./${ENTRYPOINT_FILE}" "/entrypoint.sh"
 # Same orchestrator + helpers as the runtime/devel stages: this stage builds
 # from devel-base, so those COPYs are not inherited and must be repeated.
@@ -352,12 +357,24 @@ WORKDIR /app
 COPY --chown="${USER}":"${GROUP}" package.json package-lock.json .npmrc /app/
 COPY --chown="${USER}":"${GROUP}" packages/stream-core /app/packages/stream-core
 COPY --chown="${USER}":"${GROUP}" examples/embedded-site-demo /app/examples/embedded-site-demo
+COPY --chown="${USER}":"${GROUP}" script/ci/check_test_floor.py /app/script/ci/check_test_floor.py
+COPY --chown="${USER}":"${GROUP}" script/ci/node_test_floor.mjs /app/script/ci/node_test_floor.mjs
+COPY --chown="${USER}":"${GROUP}" test/test-floor.json /app/test/test-floor.json
 # Same committed lockfile as stream-only-build; the workspace is partial here
 # too (no apps/), which npm ci tolerates.
 RUN npm ci && \
     npm -w stream-core test && \
     npm -w embedded-site-demo run lint && \
+    mkdir -p /tmp/owv-floor-reports && \
+    export NODE_OPTIONS=--test-reporter=/app/script/ci/node_test_floor.mjs NODE_TEST_FLOOR_REPORT=/tmp/owv-floor-reports/example.json && \
     npm -w embedded-site-demo test && \
+    unset NODE_OPTIONS NODE_TEST_FLOOR_REPORT && \
+    python3 -c 'import json; from pathlib import Path; \
+    reports = Path("/tmp/owv-floor-reports"); \
+    files = {Path(path).relative_to("/app").as_posix(): count \
+             for path, count in json.loads((reports / "example.json").read_text())["files"].items()}; \
+    (reports / "node.json").write_text(json.dumps({"files": files}))' && \
+    python3 /app/script/ci/check_test_floor.py check --stage example --reports /tmp/owv-floor-reports --floor /app/test/test-floor.json && \
     npm -w embedded-site-demo run build && \
     mkdir -p /app/stream-only && \
     cp -r examples/embedded-site-demo/dist /app/stream-only/dist && \
@@ -690,6 +707,11 @@ ENV PLAYWRIGHT_BROWSERS_PATH="/opt/ms-playwright"
 # hadolint ignore=DL3066
 USER root
 
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends python3 && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
 # `runtime` deletes npm/npx so the SHIPPED image does not carry a package
 # manager. This stage is never pushed and needs one to install Playwright, so it
 # takes npm back from `devel-base` rather than the shipped image keeping it for
@@ -700,6 +722,7 @@ RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/bin/npm && \
 
 WORKDIR /e2e
 COPY --chown="${USER}":"${GROUP}" test/e2e/ /e2e/
+COPY --chown="${USER}":"${GROUP}" script/ci/check_test_floor.py test/test-floor.json /e2e-floor/
 # tier-b-visual.spec.ts 以 ../../script/ci/visual_thresholds.json 讀門檻值
 # （spec、driver 與 verify_tier_b_attestation.py 共用同一份，#88），從 /e2e
 # 解析就是 /script/ci/。少了這一行 spec 載入不了；run-in-image.sh 的載入檢查會擋。
@@ -722,6 +745,8 @@ RUN npm ci --no-audit --no-fund && \
 # single call rather than a giant inline script.
 USER "${USER}"
 RUN bash /e2e/run-in-image.sh
+# hadolint ignore=DL3059
+RUN python3 /e2e-floor/check_test_floor.py check --stage e2e-test --reports /tmp/owv-floor-reports --floor /e2e-floor/test-floor.json
 
 # THE RUNTIME IMAGE'S OWN START COMMAND, run as Docker would run it (#115).
 # Everything above -- and runtime-test, and Tier B -- calls `/entrypoint.sh
