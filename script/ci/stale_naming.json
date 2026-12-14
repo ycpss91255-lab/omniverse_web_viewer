@@ -20,6 +20,21 @@
       "line_contains": "the GitHub org was renamed from"
     },
     {
+      "path": "doc/README.zh-TW.md",
+      "rules": ["old-org"],
+      "line_contains": "GitHub 組織已由 `ycpss91255-docker` 改名為"
+    },
+    {
+      "path": "doc/README.zh-CN.md",
+      "rules": ["old-org"],
+      "line_contains": "GitHub 组织已由 `ycpss91255-docker` 改名为"
+    },
+    {
+      "path": "doc/README.ja.md",
+      "rules": ["old-org"],
+      "line_contains": "GitHub organization が `ycpss91255-docker` から"
+    },
+    {
       "path": "Dockerfile",
       "rules": ["removed-usd-viewer-app"],
       "line_contains": "no_usd_viewer_dist.bats for leftover mode env plumbing."

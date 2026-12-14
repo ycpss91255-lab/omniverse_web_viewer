@@ -285,3 +285,26 @@ PY
   assert_equal "${status}" 1
   assert_output --partial "notes.md:1"
 }
+
+@test "check_stale_naming.py: 三份翻譯 README 的歷史 org 改名說明行放行為 exit 0，同樣的行出現在 notes.md 則 exit 1 (#303)" {
+  local tree="${BATS_TEST_TMPDIR}/tree"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+
+  mkdir -p "${tree}/doc"
+  printf '%s\n' '> **路徑變更（2026-11-22）：** GitHub 組織已由 `ycpss91255-docker` 改名為 `ycpss91255-lab`。映像檔新路徑為 `ghcr.io/ycpss91255-lab/omniverse_web_viewer`，舊的 `ghcr.io/ycpss91255-docker/...` 已無法拉取，請更新既有的固定引用。' > "${tree}/doc/README.zh-TW.md"
+  printf '%s\n' '> **路径变更（2026-11-22）：** GitHub 组织已由 `ycpss91255-docker` 改名为 `ycpss91255-lab`。镜像新路径为 `ghcr.io/ycpss91255-lab/omniverse_web_viewer`，旧的 `ghcr.io/ycpss91255-docker/...` 已无法拉取，请更新已有的固定引用。' > "${tree}/doc/README.zh-CN.md"
+  printf '%s\n' '> **パス変更（2026-11-22）：** GitHub organization が `ycpss91255-docker` から `ycpss91255-lab` に改名されました。イメージの新しいパスは `ghcr.io/ycpss91255-lab/omniverse_web_viewer` です。旧 `ghcr.io/ycpss91255-docker/...` は取得できなくなったため、固定している参照を更新してください。' > "${tree}/doc/README.ja.md"
+  printf 'doc/README.zh-TW.md\0doc/README.zh-CN.md\0doc/README.ja.md\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 0
+
+  cp "${tree}/doc/README.zh-CN.md" "${tree}/notes.md"
+  printf 'notes.md\0' > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "notes.md:1"
+}

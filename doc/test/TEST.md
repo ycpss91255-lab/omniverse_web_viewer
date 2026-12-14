@@ -561,7 +561,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
-## test/bats/smoke/devel-test/stale_naming.bats (12)
+## test/bats/smoke/devel-test/stale_naming.bats (13)
 
 執行 `/ci/check_stale_naming.py`，用 NUL 分隔的檔案清單指定暫存目錄中要掃描的檔案，並在暫存 Git 儲存庫中驗證透過 Git 索引列舉檔案的行為。另驗證 CI 工作流程中的掃描步驟（owv#303）。
 
@@ -579,6 +579,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_stale_naming.py: test/bats/smoke/devel-test/no_usd_viewer_dist.bats 的檔名含 usd_viewer 放行為 exit 0（內容乾淨），同樣檔名換到 test/bats/smoke/devel-test/other_usd_viewer_dist.bats 則 exit 1 並指名該路徑 (#303)` | 掃描內容乾淨、檔名含 usd_viewer 的 `no_usd_viewer_dist.bats`（allowlist 以路徑放行）須以 exit 0 結束；同樣內容改放在 `other_usd_viewer_dist.bats` 則須以 exit 1 結束並印出該相對路徑。 |
 | `check_stale_naming.py: git index 內已追蹤但在工作樹被刪除的檔案會被略過，不影響其他檔案掃描：乾淨樹 exit 0，另有暫存的 stale 檔時 exit 1 並指名該檔 (#303)` | 將 `gone.txt` 加入 Git 索引後從工作樹刪除，掃描須以 exit 0 結束。再將含舊 org 的 `docs/leak.txt` 加入索引，掃描須以 exit 1 結束並印出 `docs/leak.txt:1`。 |
 | `check_stale_naming.py: CHANGELOG、ADR、TEST.md 內的歷史紀錄含舊 org、VIEWER_UI_MODE、usd-viewer 放行為 exit 0，同樣內容出現在 notes.md 則 exit 1 (#303)` | 將同一筆歷史紀錄寫入 `CHANGELOG.md`、`0001-dockerfile-stage-topology.md` 與 `TEST.md` 的對應路徑，掃描須以 exit 0 結束。將相同紀錄寫入 `notes.md` 時，須以 exit 1 結束並印出 `notes.md:1`。 |
+| `check_stale_naming.py: 三份翻譯 README 的歷史 org 改名說明行放行為 exit 0，同樣的行出現在 notes.md 則 exit 1 (#303)` | 將各語言的歷史 org 改名說明寫入暫存目錄中的 `doc/README.zh-TW.md`、`doc/README.zh-CN.md` 與 `doc/README.ja.md`，掃描須以 exit 0 結束。將同樣的行寫入 `notes.md` 第一行時，須以 exit 1 結束並印出 `notes.md:1`。 |
 
 ## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
 
