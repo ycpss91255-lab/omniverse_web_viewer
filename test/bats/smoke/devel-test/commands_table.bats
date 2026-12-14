@@ -254,3 +254,17 @@ MD
   run python3 "${GENERATOR}" readme "${TABLE}" --readme "${README}"
   assert_success
 }
+
+@test "committed command table lists the real just recipes" {
+  local snapshot=/ctx-snapshot
+
+  assert [ -f "${snapshot}/justfile" ]
+
+  run just --justfile "${snapshot}/justfile" --working-directory "${snapshot}" --list --list-submodules
+  assert_success
+  assert_output --partial "docker:"
+  assert_output --partial "build"
+
+  run python3 "${GENERATOR}" recipes "${TABLE}" --justfile-dir "${snapshot}"
+  assert_success
+}

@@ -562,7 +562,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
-## test/bats/smoke/devel-test/commands_table.bats (5)
+## test/bats/smoke/devel-test/commands_table.bats (6)
 
 `commands_table.py` 讀取暫存的指令表與 devel-test 映像中的 `/workflows/main.yaml`，驗證每一列都有 CI job 或手動驗證依據。測試也檢查生成文件是否一致，並比對公開 recipe 與指令表。README 指令比對涵蓋不同的旗標順序，以及直接指定環境變數或加上 `env` 的前綴寫法。README 找不到任何 `just` 指令時，比對也會失敗（owv#298）。
 
@@ -573,6 +573,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `public recipes match the command table` | 以暫存 justfile 與模組跑真的 `just --list --list-submodules`，與指令表一致時通過。新增模組 recipe 或移除表內 recipe 都以 exit 1 結束並指名該指令，just 本身失敗或列不出 recipe 時以非 0 結束 |
 | `README invocations are in the command table` | 驗證 README 指令的比對規則，以及漏列指令或找不到指令時的錯誤 |
 | `committed command table matches the repository inputs` | 使用映像中的 `commands.toml`、`COMMANDS.md`、workflow 與 README，驗證表格依據、生成文件的位元組一致性及 README 指令收錄情形 |
+| `committed command table lists the real just recipes` | devel-test 執行 coverage 量測的 bats 時，將 `ctx-listing` 中的建置上下文唯讀掛載至 `/ctx-snapshot`，測試使用其中的根目錄 `justfile` 比對實際 recipe 與指令表 |
 
 ## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
 

@@ -624,7 +624,8 @@ USER "${USER}"
 # ONE bats run, measured, then the gate. `coverage report` exits non-zero
 # below `fail_under`, which fails the build; the table it prints names each
 # file's missed lines, so a red gate says where.
-RUN mkdir -p /tmp/owv-pycov && \
+RUN --mount=type=bind,from=ctx-listing,source=/ctx,target=/ctx-snapshot,readonly \
+    mkdir -p /tmp/owv-pycov && \
     COVERAGE_PROCESS_START=/coverage/python.coveragerc bats /smoke_test/ && \
     python3 -m coverage combine -q --rcfile=/coverage/python.coveragerc && \
     python3 -m coverage report --rcfile=/coverage/python.coveragerc
