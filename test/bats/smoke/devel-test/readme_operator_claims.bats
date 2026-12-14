@@ -281,3 +281,65 @@ _readme_paragraphs() {
   done
   return "${failed}"
 }
+
+_tier_b_pinned_isaac_version() {
+  local driver="$1" block matches
+  block="$(awk '
+    /^PRODUCER_IMAGE_DEFAULT=/ { printf "%s", block; exit }
+    /^#/ { block = block $0 "\n"; next }
+    { block = "" }
+  ' "${driver}")" || return 1
+  matches="$(grep -oE 'nvcr\.io/nvidia/isaac-sim:[0-9][0-9A-Za-z.-]*' <<< "${block}" || true)"
+  if [[ -z "${matches}" ]]; then
+    printf 'ERROR: %s: no Isaac Sim version tag above PRODUCER_IMAGE_DEFAULT\n' "${driver}" >&2
+    return 1
+  fi
+  if [[ "${matches}" == *$'\n'* ]]; then
+    printf 'ERROR: %s: multiple Isaac Sim version tags above PRODUCER_IMAGE_DEFAULT\n' "${driver}" >&2
+    return 1
+  fi
+  printf '%s\n' "${matches#nvcr.io/nvidia/isaac-sim:}"
+}
+
+# why: The README compatibility table once said 5.1.0+ while Tier B pins
+# 6.2.0.1 by digest. This case reads the driver pin so the four editions
+# cannot drift from it. A deliberate pin bump must update the hand-written
+# version/digest baseline and the READMEs together (owv#285).
+@test "readme: the Isaac Sim compatibility row states the version Tier B pins (owv#285)" {
+  local driver=/ci/tier_b_visual_e2e.sh
+  local expected_version=6.2.0.1
+  local expected_digest=sha256:72d85e83fe76ac0dbe3cf6e77523c9ee9664db02c2e0fc92be35ee3c16cf3402
+  local pinned_version f rows version support token failed=0
+  local -a missing
+
+  pinned_version="$(_tier_b_pinned_isaac_version "${driver}")" || return 1
+  assert_equal "${pinned_version}" "${expected_version}"
+  if ! grep '^PRODUCER_IMAGE_DEFAULT=' "${driver}" |
+    grep -F -- "${expected_digest}" >/dev/null; then
+    printf '%s: PRODUCER_IMAGE_DEFAULT must contain %s\n' "${driver}" "${expected_digest}" >&2
+    return 1
+  fi
+
+  for f in "${READMES[@]}"; do
+    missing=()
+    rows="$(grep -E '^\| *Isaac Sim *\|' "${f}" || true)"
+    if [[ -z "${rows}" || "${rows}" == *$'\n'* ]]; then
+      missing+=('expected exactly one Isaac Sim compatibility row')
+    else
+      version="$(awk -F '|' '{ sub(/^[[:space:]]+/, "", $3); sub(/[[:space:]]+$/, "", $3); print $3 }' <<< "${rows}")"
+      support="$(awk -F '|' '{ sub(/^[[:space:]]+/, "", $4); sub(/[[:space:]]+$/, "", $4); print $4 }' <<< "${rows}")"
+      if [[ "${version}" != "${pinned_version}" ]]; then
+        missing+=("Isaac Sim version must be '${pinned_version}' (found '${version}')")
+      fi
+      if [[ "${support}" != *'Tier B'* || "${support}" != *'digest'* ]]; then
+        missing+=("Isaac Sim support cell must contain 'Tier B' and 'digest'")
+      fi
+    fi
+
+    for token in "${missing[@]}"; do
+      printf '%s: %s\n' "${f}" "${token}" >&2
+      failed=1
+    done
+  done
+  return "${failed}"
+}

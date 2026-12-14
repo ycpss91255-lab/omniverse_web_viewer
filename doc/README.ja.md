@@ -137,7 +137,7 @@ Compose を単独で使う場合、ポート（`SIGNALING_PORT` / `MEDIA_PORT` /
 
 | Kit アプリケーション | バージョン | 動作 |
 |---------------------|-----------|------|
-| Isaac Sim | 5.1.0+ | 対応 |
+| Isaac Sim | 6.2.0.1 | 対応（owv CI Tier B で digest 固定のイメージを使用して検証済み） |
 | USD Composer | Kit 107.3.1+ | 対応 |
 | USD Viewer (kit-app-template) | Kit 107.3.1+ | 対応（元々このアプリ向けに設計） |
 | NVCF ライブストリーム対応のカスタム Kit アプリ | Kit 107.3.1+ | 対応 |

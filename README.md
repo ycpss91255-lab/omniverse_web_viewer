@@ -137,7 +137,7 @@ Per-instance port delivery rides the `.env` mechanism: each instance's `SIGNALIN
 
 | Kit application | Version | Works? |
 |-----------------|---------|--------|
-| Isaac Sim | 5.1.0+ | Yes |
+| Isaac Sim | 6.2.0.1 | Yes (validated by owv CI Tier B using a digest-pinned image) |
 | USD Composer | Kit 107.3.1+ | Yes |
 | USD Viewer (kit-app-template) | Kit 107.3.1+ | Yes (originally designed for this) |
 | Any custom Kit app with NVCF livestream | Kit 107.3.1+ | Yes |

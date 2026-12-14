@@ -136,7 +136,7 @@ docker run --rm -d --name owv \
 
 | Kit 應用程式 | 版本 | 是否支援？ |
 |-------------|------|-----------|
-| Isaac Sim | 5.1.0+ | 是 |
+| Isaac Sim | 6.2.0.1 | 是（owv CI Tier B 使用以 digest 釘選的映像驗證） |
 | USD Composer | Kit 107.3.1+ | 是 |
 | USD Viewer (kit-app-template) | Kit 107.3.1+ | 是（原始設計對象） |
 | 任何啟用 NVCF livestream 的自訂 Kit 應用程式 | Kit 107.3.1+ | 是 |
