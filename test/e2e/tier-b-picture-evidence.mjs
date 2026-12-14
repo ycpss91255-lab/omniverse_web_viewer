@@ -9,7 +9,11 @@ export async function recordPictureEvidence({projectName, capture, display, arti
   const mode = projectName === 'chromium-tier-b-headed' ? 'headed' : 'headless';
   await writeModeEvidence({mode, artifactDir, stats, elapsedMs});
   if (mode === 'headed') {
-    await capture({display, outputPath: join(artifactDir, 'headed-tier-b-window.png')});
+    try {
+      await capture({display, outputPath: join(artifactDir, 'headed-tier-b-window.png')});
+    } catch (error) {
+      return {mode: 'headed', continueToAttestation: false, windowCaptured: false, captureError: error.message};
+    }
   }
 
   return {mode, continueToAttestation: mode === 'headless'};

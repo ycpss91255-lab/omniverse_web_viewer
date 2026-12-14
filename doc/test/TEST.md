@@ -1003,12 +1003,13 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 
 - 確認視窗狀態截圖與 JSON 的檔名，並驗證 JSON 記錄可見的 `#stream-status` DOM 文字、PNG 寬高、尺寸是否與 Xvfb 畫面相符，以及 `statusCaptured`。
 
-## test/e2e/tier-b-picture-evidence.test.mjs (2, node --test)
+## test/e2e/tier-b-picture-evidence.test.mjs (3, node --test)
 
 由 `tier_b_picture_evidence.bats` 在 `devel-test` 映像內執行，以暫存目錄及替身驗證 `recordPictureEvidence`（owv#283）。
 
 - 依專案名稱選擇模式。`chromium-tier-b-headed` 擷取視窗且不繼續產生 attestation，`chromium-tier-b` 不擷取視窗並繼續產生 attestation。
 - 傳入未知的專案名稱時拒絕執行。
+- 有頭視窗擷取失敗時，已寫出的證據 JSON 保留，回傳 `windowCaptured: false` 與 `captureError`，不中止整個執行。
 
 ## test/e2e/ (14, Playwright and Node checks)
 

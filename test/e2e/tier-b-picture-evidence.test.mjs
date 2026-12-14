@@ -88,3 +88,32 @@ test('an unknown project name is rejected instead of defaulting to a mode', asyn
     /Unknown Tier B project/,
   );
 });
+
+test('a failed headed window capture is recorded as windowCaptured false instead of aborting the run', async (t) => {
+  const headedDir = createArtifactDir(t);
+  const headed = await recordPictureEvidence({
+    projectName: 'chromium-tier-b-headed',
+    capture: async () => {
+      throw new Error('import failed: no display');
+    },
+    display: ':99',
+    artifactDir: headedDir,
+    stats: STATS,
+    elapsedMs: 4321,
+  });
+
+  assert.deepEqual(headed, {
+    mode: 'headed',
+    continueToAttestation: false,
+    windowCaptured: false,
+    captureError: 'import failed: no display',
+  });
+  assert.deepEqual(readdirSync(headedDir).sort(), [
+    'headed-tier-b-first-frame.json',
+    'headed-tier-b-frame-stats.json',
+  ]);
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(headedDir, 'headed-tier-b-first-frame.json'), 'utf8')),
+    { mode: 'headed', elapsedMs: 4321 },
+  );
+});
