@@ -1,0 +1,185 @@
+[[command]]
+checkout = "isaac"
+command = "OWV_IMAGE=ghcr.io/ycpss91255-lab/omniverse_web_viewer:1.2.3-rc1 just run stream"
+kind = "invocation"
+reason = "Run from an isaac checkout to test an image override"
+manual_step = "Run the invocation and confirm the viewer uses the specified image and displays the stream at the printed URL."
+
+[[command]]
+checkout = "owv"
+command = "bash script/ci/runtime_boot_smoke.sh"
+kind = "invocation"
+job = "runtime-boot"
+
+[[command]]
+checkout = "owv"
+command = "just base completions"
+kind = "recipe"
+reason = "Completion depends on the interactive shell"
+manual_step = "Run `just base completions install --shell bash` with a temporary XDG data directory, then load the installed script and tab-complete a recipe name."
+
+[[command]]
+checkout = "owv"
+command = "just base default"
+kind = "recipe"
+reason = "The module listing is checked manually"
+manual_step = "Run the recipe and confirm it lists the base recipes."
+
+[[command]]
+checkout = "owv"
+command = "just base help"
+kind = "recipe"
+reason = "The help text is checked manually"
+manual_step = "Run the recipe and confirm it describes the base subcommands."
+
+[[command]]
+checkout = "owv"
+command = "just base init"
+kind = "recipe"
+reason = "Initialization writes downstream project files"
+manual_step = "Run the recipe in a disposable checkout and confirm it seeds the downstream files."
+
+[[command]]
+checkout = "owv"
+command = "just base update"
+kind = "recipe"
+reason = "The update check depends on upstream release information"
+manual_step = "Run the recipe and compare its update status with the installed and latest upstream versions."
+
+[[command]]
+checkout = "owv"
+command = "just base upgrade"
+kind = "recipe"
+reason = "The upgrade modifies the vendored subtree"
+manual_step = "Run the recipe with a known newer tag in a disposable checkout and confirm the subtree reaches that version."
+
+[[command]]
+checkout = "owv"
+command = "just default"
+kind = "recipe"
+reason = "The root listing is checked manually"
+manual_step = "Run the recipe and confirm it lists the base, docker, and template modules."
+
+[[command]]
+checkout = "owv"
+command = "just docker build"
+kind = "recipe"
+reason = "CI builds through call-docker-build, bypassing just. Recipe execution is tracked in owv#306"
+manual_step = "Run the recipe and verify that the configured viewer image builds successfully."
+interim_job = "call-docker-build"
+
+[[command]]
+checkout = "owv"
+command = "just docker build -t e2e-test"
+kind = "invocation"
+reason = "CI builds through call-docker-build, bypassing just. Recipe execution is tracked in owv#306"
+manual_step = "Run the invocation and confirm the e2e-test stage completes successfully."
+interim_job = "call-docker-build"
+
+[[command]]
+checkout = "isaac"
+command = "just docker build -t stream"
+kind = "invocation"
+reason = "Run from an isaac checkout to build its stream target"
+manual_step = "Run the invocation in isaac and verify that the stream image builds successfully."
+
+[[command]]
+checkout = "owv"
+command = "just docker default"
+kind = "recipe"
+reason = "The module listing is checked manually"
+manual_step = "Run the recipe and confirm it lists the docker recipes."
+
+[[command]]
+checkout = "owv"
+command = "just docker exec"
+kind = "recipe"
+reason = "The recipe requires a running container"
+manual_step = "Run the recipe against a running development container and verify the shell is inside that container."
+
+[[command]]
+checkout = "owv"
+command = "just docker help"
+kind = "recipe"
+reason = "The help text is checked manually"
+manual_step = "Run the recipe and confirm it describes the docker subcommands."
+
+[[command]]
+checkout = "owv"
+command = "just docker prune"
+kind = "recipe"
+reason = "The recipe can delete local Docker resources"
+manual_step = "Run the recipe with disposable Docker resources and verify unused resources are removed."
+
+[[command]]
+checkout = "owv"
+command = "just docker run"
+kind = "recipe"
+reason = "CI starts the viewer through runtime-boot, bypassing just. Recipe execution is tracked in owv#306"
+manual_step = "Run the recipe with a built image and confirm the configured service starts."
+interim_job = "runtime-boot"
+
+[[command]]
+checkout = "owv"
+command = "just docker run -t runtime -d"
+kind = "invocation"
+reason = "CI starts the viewer through runtime-boot, bypassing just. Recipe execution is tracked in owv#306"
+manual_step = "Run the invocation and confirm the detached runtime service serves the viewer page."
+interim_job = "runtime-boot"
+
+[[command]]
+checkout = "owv"
+command = "just docker setup"
+kind = "recipe"
+reason = "Setup output depends on checkout configuration"
+manual_step = "Run the recipe with apply in a disposable checkout and confirm it regenerates compose.yaml and the environment files."
+
+[[command]]
+checkout = "owv"
+command = "just docker setup-tui"
+kind = "recipe"
+reason = "The TUI requires an interactive terminal"
+manual_step = "Run the recipe in a disposable checkout, save a setting, and verify the change in setup.toml."
+
+[[command]]
+checkout = "owv"
+command = "just docker start"
+kind = "recipe"
+reason = "This recipe combines a local build and launch"
+manual_step = "Run the recipe and confirm the image builds and its configured service starts."
+
+[[command]]
+checkout = "owv"
+command = "just docker stop"
+kind = "recipe"
+reason = "CI tears down the viewer through runtime-boot, bypassing just. Recipe execution is tracked in owv#306"
+manual_step = "Run the recipe after starting a disposable service and verify its container is removed."
+interim_job = "runtime-boot"
+
+[[command]]
+checkout = "isaac"
+command = "just run stream"
+kind = "invocation"
+reason = "Run from an isaac checkout with the default viewer image"
+manual_step = "Run the invocation and confirm the stream appears at the printed viewer URL."
+
+[[command]]
+checkout = "owv"
+command = "just template default"
+kind = "recipe"
+reason = "The module help is checked manually"
+manual_step = "Run the recipe and confirm it shows the template subcommands."
+
+[[command]]
+checkout = "owv"
+command = "just template help"
+kind = "recipe"
+reason = "The help text is checked manually"
+manual_step = "Run the recipe and confirm it describes how to create a command group."
+
+[[command]]
+checkout = "owv"
+command = "just template new"
+kind = "recipe"
+reason = "Scaffolding writes files and updates the local registry"
+manual_step = "Run the recipe with a new group name in a disposable checkout and verify its files and registry entry."
