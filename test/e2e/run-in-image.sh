@@ -157,6 +157,12 @@ echo "=== e2e: Playwright Tier B project settings check ==="
   node --test playwright-projects.check.mjs
 )
 
+echo "=== e2e: Tier B window capture check ==="
+(
+  cd "${E2E_DIR}"
+  node --test tier-b-window-capture.check.mjs
+)
+
 # stream-only, with MEDIA_PORT pinned (D1: asserts the media knob round-trips).
 run_mode "stream-only" 5174 "${TEST_MEDIA_PORT}"
 

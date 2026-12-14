@@ -61,6 +61,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | base 提供的 specs（`.base/dist/test/bats/smoke/{shared,devel-test}/`：`entrypoint.bats`、`reproducibility.bats`、`display_env.bats`、`script_help.bats`） | 依 base 的分類 | base 擁有，與 owv 的 specs 在同一次 `bats /smoke_test/` 執行；層級由 base 的對照決定（base ADR-18 只採四層，見 software_factory#59 第 7 點），owv 不另行歸類 |
 | `runtime-test` stage（serve stream-only dist + curl 200，加兩個 posture guard） | 3 `e2e` | 對要出貨的 `runtime` 映像本身斷言：serve 起得來、沒有 passwordless root、沒有 toolchain |
 | `playwright-projects.check.mjs`（`node --test`，`e2e-test` stage） | 2 `integration` | 載入實際的 Playwright 設定並列出兩個 Tier B 專案的測試，驗證啟動參數與 spec 選擇，無須啟動瀏覽器 |
+| `tier-b-window-capture.check.mjs`（`node --test`，`e2e-test` stage） | 1 `integration` | 啟動實際的 Xvfb 與有頭模式 Chromium，驗證擷取結果包含整個 Xvfb 畫面與瀏覽器內容 |
 | `config-dial.spec.ts`（Playwright，`e2e-test` stage） | 3 `e2e` | 映像內用正式 entrypoint render 後 serve 真的 dist，headless Chromium 對整個 app 斷言；signaling 是不存在的測試 host（`203.0.113.7:49177`），外部系統是模擬的 |
 | `status-loopback.spec.ts`（Playwright，`e2e-test` stage） | 3 `e2e` | 同上；media 來自瀏覽器內的 WebRTC loopback（canvas `captureStream()`），沒有 GPU / Isaac / Kit |
 | `tier-b-visual.spec.ts`（Tier B，`tier-b-visual-e2e` job） | 4 `external` | 接真的外部系統：NVIDIA 的 `nvcr.io/nvidia/isaac-sim` 映像（digest 釘住）在 self-hosted GPU runner 上當 producer，斷言真的畫面不是黑的 |
@@ -929,12 +930,13 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 - `detectionToleranceMs: poll x samples + stop grace, from the given limits (owv#237)` -- `{1000, 5, 2000}` gives 7000 and `{500, 4, 1000}` gives 3000 (hand-written worked literals), so the helper is not a hard-coded 7000.
 - `producer-loss-limits.json: poll and samples equal the app's FRAME_STALL_* exports, grace is 2000 ms (owv#237)` -- `script/ci/producer-loss-limits.json`, the one file the spec and the driver read the detection tolerance from, must carry `frameStallPollMs` / `frameStallSamples` equal to the app's `FRAME_STALL_POLL_MS` / `FRAME_STALL_SAMPLES` exports and `stopGraceMs` 2000 (the driver's `docker stop --time 2`), so a changed app constant fails a test instead of silently skewing Tier B. The `devel-test` stage copies the file to `/tierb/script/ci/`.
 
-## test/e2e/ (13, Playwright and Node checks)
+## test/e2e/ (14, Playwright and Node checks)
 
-Three browser suites across four Playwright projects, plus two Node configuration checks. The browser suites drive the real dist served by the `runtime` image. The test package is standalone and `@nvidia`-free (outside the npm workspaces).
+Three browser suites across four Playwright projects, plus three Node checks. The browser suites drive the real dist served by the `runtime` image. The test package is standalone and `@nvidia`-free (outside the npm workspaces).
 
 - **Tier 1 (9, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (`203.0.113.7:49177`, media `47998`), serves each mode, then runs Playwright against it. It selects the two Tier 1 projects explicitly.
 - **Playwright project checks (2, per-PR, no GPU)** -- `run-in-image.sh` separately lists `chromium-tier-b` and `chromium-tier-b-headed` with `playwright test --list`, then runs `node --test playwright-projects.check.mjs`. These checks load the spec without launching a browser and fail the build on configuration or spec-loading errors.
+- **Window capture check (1, per-PR, no GPU)** -- `run-in-image.sh` runs `node --test tier-b-window-capture.check.mjs` as the non-root user in the `e2e-test` stage, using Xvfb, headed Chromium, and ImageMagick.
 - **Tier B (2 project runs, self-hosted GPU; PRs by scope, push to main, tags -- #106)** -- `tier-b-visual.spec.ts`. `run-tier-b.sh` serves `stream-only` pointed at a real Kit producer and checks for rendered frames in headed Chromium under Xvfb (1280×720), then in headless Chromium.
 
 ### `config-dial.spec.ts` (1) -- project `chromium`
@@ -970,6 +972,12 @@ Its own project because the loopback needs two Chromium switches (`--disable-fea
 |------|-------------|
 | `chromium-tier-b uses the expected browser settings and lists Tier B tests` | Checks headless mode, the exact Chromium launch arguments, and that the project lists a test from `tier-b-visual.spec.ts` |
 | `chromium-tier-b-headed uses the expected browser settings and lists Tier B tests` | Checks headed mode, the required WebRTC and autoplay switches, and that the project lists a test from `tier-b-visual.spec.ts` |
+
+### `tier-b-window-capture.check.mjs` (1, node --test)
+
+| Test | Description |
+|------|-------------|
+| `captures the entire Xvfb screen containing headed Chromium` | Starts Xvfb and headed Chromium, captures the root window with `captureWindow`, and checks that the PNG is 1280×720, contains the red page marker, and has a different pixel colour outside the browser window |
 
 ### `tier-b-visual.spec.ts` (2, one test per project) -- `chromium-tier-b` and `chromium-tier-b-headed`
 

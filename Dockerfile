@@ -673,6 +673,11 @@ COPY --chown="${USER}":"${GROUP}" test/e2e/ /e2e/
 COPY --chown="${USER}":"${GROUP}" script/ci/visual_thresholds.json /script/ci/visual_thresholds.json
 COPY --chown="${USER}":"${GROUP}" script/ci/producer-loss-limits.json /script/ci/producer-loss-limits.json
 
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends xvfb imagemagick && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
 # Install the e2e tooling (Playwright only -- no @nvidia) and the Chromium
 # browser plus its OS deps. `--with-deps` apt-installs the headless libs.
 # Browsers land in the world-readable PLAYWRIGHT_BROWSERS_PATH so the non-root

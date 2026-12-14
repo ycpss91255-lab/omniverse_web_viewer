@@ -8,7 +8,8 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
-- CI：Tier B runner（`test/e2e/run-tier-b.sh`）以 `-displayfd` 與 `-nolisten tcp` 啟動 Xvfb，先執行 `chromium-tier-b-headed`，再執行既有的 headless 專案 `chromium-tier-b`。驗收門檻仍由 headless 的結束碼決定（owv#283）。`e2e-test` 映像的 Xvfb 安裝將由同一 PR 的後續提交加入。
+- CI：Tier B runner（`test/e2e/run-tier-b.sh`）以 `-displayfd` 與 `-nolisten tcp` 啟動 Xvfb，先執行 `chromium-tier-b-headed`，再執行既有的 headless 專案 `chromium-tier-b`。驗收門檻仍由 headless 的結束碼決定（owv#283）。`e2e-test` 映像已包含 Xvfb。
+- test：`e2e-test` 映像安裝 `xvfb` 與 ImageMagick，並新增 `captureWindow` 輔助函式（`test/e2e/tier-b-window-capture.mjs`），用於擷取整個 Xvfb 畫面。`tier-b-window-capture.check.mjs` 使用實際的 Xvfb 與有頭模式 Chromium 驗證擷取結果（owv#283）。
 - test：Tier B 新增 Chromium 有頭模式專案 `chromium-tier-b-headed`，在 1280×720 的 Xvfb 顯示環境執行，並照常執行既有的 headless 專案（owv#283）。
 - CI 新增 `script/ci/check_stale_naming.py`，讀取 `script/ci/stale_naming.json` 並掃描 Git 追蹤檔案的相對路徑與內容（Refs owv#303）。符號連結以連結文字作為內容，懸空連結也會掃描，工作樹中已刪除的路徑則略過。未指定 `--file-list` 時用 `git ls-files -z` 列舉檔案，並略過含有完全等於 `.git`、`.base` 或 `node_modules` 的路徑片段的檔案。命中時以 exit 1 結束，路徑命中印出 `path`，內容命中印出 `path:line`。
 - 三條規則皆不區分大小寫。`old-org` 比對舊組織名稱 `ycpss91255-docker`，`retired-ui-mode-var` 比對已移除的 `VIEWER_UI_MODE` 識別字（例如 `export VIEWER_UI_MODE=stream-only`），`removed-usd-viewer-app` 比對已移除的應用程式名稱 `usd-viewer` 與 `usd_viewer`。
