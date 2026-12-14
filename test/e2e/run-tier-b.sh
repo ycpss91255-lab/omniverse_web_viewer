@@ -111,7 +111,8 @@ if ! wait_for_port "${BASE_URL}"; then
 fi
 
 XVFB_FD_FILE="$(mktemp)"
-Xvfb -displayfd 3 -nolisten tcp -screen 0 1280x720x24 3>"${XVFB_FD_FILE}" &
+xvfb_screen="${OWV_XVFB_SCREEN:-1280x720}"
+Xvfb -displayfd 3 -nolisten tcp -screen 0 "${xvfb_screen}x24" 3>"${XVFB_FD_FILE}" &
 xvfb_pid="$!"
 
 display_number=""
@@ -135,6 +136,7 @@ headed_rc=0
 (
   cd "${E2E_DIR}"
   DISPLAY=":${display_number}" \
+  OWV_XVFB_SCREEN="${xvfb_screen}" \
   OWV_BASE_URL="${BASE_URL}" \
   OWV_ARTIFACT_DIR="${OWV_ARTIFACT_DIR:-}" \
     exec npx playwright test --project=chromium-tier-b-headed

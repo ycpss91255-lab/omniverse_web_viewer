@@ -297,3 +297,63 @@ STUB
   [ "${gap_ms}" -ge 2000 ]
   [ "${gap_ms}" -lt 6000 ]
 }
+
+@test "tier_b_runner: OWV_XVFB_SCREEN sets the Xvfb screen and is handed to the headed Playwright run" {
+  local stub_dir="${BATS_TEST_TMPDIR}/bin"
+  local transcript="${BATS_TEST_TMPDIR}/transcript"
+  mkdir -p "${stub_dir}"
+  : > "${transcript}"
+
+  cat > "${stub_dir}/entrypoint" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$$" > "${RUNNER_STUB_DIR}/entrypoint.pid"
+exec sleep 300 >/dev/null 2>&1 3>&-
+STUB
+
+  cat > "${stub_dir}/curl" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+
+  cat > "${stub_dir}/Xvfb" <<'STUB'
+#!/usr/bin/env bash
+printf 'Xvfb %s\n' "$*" >> "${RUNNER_STUB_DIR}/transcript"
+printf '%s\n' "$$" > "${RUNNER_STUB_DIR}/Xvfb.pid"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -displayfd ]; then
+    fd="${2:?}"
+    printf '99\n' >&"${fd}" || exit 1
+    exec {fd}>&-
+    exec sleep 300 >/dev/null 2>&1 3>&-
+  fi
+  shift
+done
+exit 1
+STUB
+
+  cat > "${stub_dir}/npx" <<'STUB'
+#!/usr/bin/env bash
+for arg; do
+  case "${arg}" in
+    --project=*) project="${arg#--project=}" ;;
+  esac
+done
+printf 'npx project=%s OWV_XVFB_SCREEN=%s\n' "${project:?}" "${OWV_XVFB_SCREEN-}" >> "${RUNNER_STUB_DIR}/transcript"
+STUB
+
+  chmod +x "${stub_dir}/"{entrypoint,curl,Xvfb,npx}
+  run env PATH="${stub_dir}:${PATH}" RUNNER_STUB_DIR="${BATS_TEST_TMPDIR}" \
+    SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 SERVE_PORT=5999 \
+    OWV_HEADED_SETTLE_SECONDS=0 OWV_XVFB_SCREEN=1024x768 \
+    OWV_ARTIFACT_DIR="${BATS_TEST_TMPDIR}/art" OWV_ENTRYPOINT="${stub_dir}/entrypoint" \
+    bash /tierb/test/e2e/run-tier-b.sh
+  assert_success
+
+  run grep -E '^Xvfb ' "${transcript}"
+  assert_success
+  [[ "${output}" == *" -screen 0 1024x768x24"* ]]
+
+  run grep -F 'project=chromium-tier-b-headed' "${transcript}"
+  assert_success
+  [ "${output}" = "npx project=chromium-tier-b-headed OWV_XVFB_SCREEN=1024x768" ]
+}
