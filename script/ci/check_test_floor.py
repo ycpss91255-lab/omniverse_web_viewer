@@ -104,6 +104,10 @@ def main():
                 for path in missing:
                     print(f"{suite['id']}: missing: {path}", file=sys.stderr)
                     exit_code = 1
+                for path in suite["files"]:
+                    if counts.get(path) == 0:
+                        print(f"{suite['id']}: no passing tests: {path}", file=sys.stderr)
+                        exit_code = 1
     for suite in floor["suites"]:
         if suite["stage"] != args.stage or suite["runner"] != "playwright":
             continue

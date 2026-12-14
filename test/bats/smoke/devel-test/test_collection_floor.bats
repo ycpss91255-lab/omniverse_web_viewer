@@ -183,6 +183,21 @@ setup() {
   assert_output --partial "node-example"
 }
 
+@test "check_test_floor.py: Node 套件的總數已達下限但報告中某個檔案通過數為 0 時以狀態碼 1 結束並回報該檔案 (#302)" {
+  local reports="${BATS_TEST_TMPDIR}/reports"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${reports}"
+  printf '%s\n' '{"suites":[{"id":"node-core","runner":"node","stage":"stream-only-build","min":3,"files":["packages/x/test/a.test.js","packages/x/test/b.test.js"]}]}' > "${floor}"
+  printf '%s\n' '{"files":{"packages/x/test/a.test.js":5,"packages/x/test/b.test.js":0}}' > "${reports}/node.json"
+
+  run python3 /ci/check_test_floor.py check --stage stream-only-build --reports "${reports}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "node-core"
+  assert_output --partial "packages/x/test/b.test.js"
+}
+
 @test "check_test_floor.py: Playwright 套件的案例數已達下限但報告缺少一個宣告的檔案時以狀態碼 1 結束並回報該檔案 (#302)" {
   local reports="${BATS_TEST_TMPDIR}/reports"
   local floor="${BATS_TEST_TMPDIR}/floor.json"
