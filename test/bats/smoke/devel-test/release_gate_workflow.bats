@@ -3508,3 +3508,33 @@ if errors:
 PY
   assert_success
 }
+
+# why: owv#282 -- The main merge queue ref supplies the PR number, and an
+# empty result tells the caller to skip the API call.
+@test "tier-b queue ref parsing: merge-queue refs yield the PR number, other refs yield none" {
+  local failed=0
+
+  _check_queue_ref() {
+    local ref="$1" expected="$2"
+    run python3 -I /ci/tier_b_pr_evidence.py parse-ref "${ref}"
+    if ! assert_success; then
+      printf 'parse-ref failed for %q\n' "${ref}" >&2
+      failed=1
+    elif [[ "${output}" != "${expected}" ]]; then
+      printf 'parse-ref %q expected %q, got %q\n' "${ref}" "${expected}" "${output}" >&2
+      failed=1
+    fi
+  }
+
+  _check_queue_ref 'refs/heads/gh-readonly-queue/main/pr-282-a1b2c3d' '282'
+  _check_queue_ref 'gh-readonly-queue/main/pr-7-deadbeef' '7'
+  _check_queue_ref 'refs/heads/gh-readonly-queue/main/pr-1234-0123456789abcdef0123456789abcdef01234567' '1234'
+  _check_queue_ref 'refs/heads/main' ''
+  _check_queue_ref 'gh-readonly-queue/main/pr-0-deadbeef' ''
+  _check_queue_ref 'gh-readonly-queue/main/pr-12-nothex' ''
+  _check_queue_ref 'gh-readonly-queue/main/pr-12-deadbeef/extra' ''
+  _check_queue_ref 'gh-readonly-queue/other/pr-12-deadbeef' ''
+  _check_queue_ref '' ''
+
+  return "${failed}"
+}

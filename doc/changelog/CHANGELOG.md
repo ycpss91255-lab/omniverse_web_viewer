@@ -40,6 +40,7 @@
 
 ### Changed
 - CI：Tier B 成功時也上傳 `tier-b-visual-e2e-evidence`，內含畫面截圖 `tier-b-frame.png` 與統計資料 `tier-b-frame-stats.json`。upload-artifact 預設略過隱藏目錄，因此加上 `include-hidden-files: true`，先前失敗路徑的上傳可能一直是空的。成功路徑若上傳失敗，Tier B 與 `gate` 都會變紅，這是刻意採用的 fail-closed 行為，受 gate 檢查的 job 禁用 `continue-on-error`（owv#282）。
+- CI：新增 `script/ci/tier_b_pr_evidence.py parse-ref`，從 merge queue ref（`gh-readonly-queue/main/pr-<N>-<sha>`）解析 PR 編號，供後續的 Tier B PR 留言使用（owv#282）。
 - CI：`minPatchFraction` 由 0.01 改為 0.016，約為實測 0.0328 的一半（owv#266）。
 - test：Tier B 色塊門檻測試已收斂至 0.016，並驗證略低於門檻的 0.0159 會被拒絕（owv#279，Refs #266）。
 - CI：merge queue 的 required check 以 `name: gate` 明確固定名稱。`required_check_name.bats` 對照出貨的 workflow 與 `required_checks.json`，用變異副本證實移除或變更名稱、更改 job key 後失去 `gate`、expression 或非字串名稱、重複產生者、僅由 reusable workflow caller 使用該名稱、遺失 reusable workflow 呼叫、宣告的 context 無對應產生者，以及輸入缺失或格式錯誤都會失敗。更改 job key 並保留加引號的 `name: "gate"` 仍會通過（owv#244）。
