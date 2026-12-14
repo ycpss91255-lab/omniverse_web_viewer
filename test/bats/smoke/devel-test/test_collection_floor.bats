@@ -316,3 +316,19 @@ setup() {
 
   assert_equal "${status}" 0
 }
+
+@test "test-floor.json: 隨映像放入的下限檔涵蓋 bats、node、playwright 三種執行器，套件 ID 不重複且 min 皆為正整數 (#302)" {
+  run python3 -c '
+import json
+floor = json.load(open("/floor/test-floor.json", encoding="utf-8"))
+suites = floor["suites"]
+ids = [s["id"] for s in suites]
+assert len(ids) == len(set(ids)), "duplicate id"
+assert {s["runner"] for s in suites} == {"bats", "node", "playwright"}, "runners"
+for s in suites:
+    assert type(s["min"]) is int and s["min"] >= 1, s["id"]
+    assert s["files"], s["id"]
+'
+
+  assert_equal "${status}" 0
+}

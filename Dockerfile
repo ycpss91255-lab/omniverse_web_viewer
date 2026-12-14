@@ -478,6 +478,7 @@ COPY .base/dist/script/docker/wrapper /lint/wrapper
 # running it, because a syntax error would otherwise surface as a checker that
 # exits 2 on every workflow, which reads like a broken input.
 COPY --chmod=0755 script/ci/ /ci/
+COPY test/test-floor.json /floor/test-floor.json
 # owv#162: base's commit-attribution check is run by CI straight from the subtree
 # (`bash ./.base/script/ci/check_commit_attribution.sh`). devel-test also needs
 # it so ci_commit_attribution.bats can execute it against a throwaway git repo.

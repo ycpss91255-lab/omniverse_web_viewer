@@ -1,0 +1,134 @@
+{
+  "suites": [
+    {
+      "id": "bats-repo",
+      "runner": "bats",
+      "stage": "devel-test",
+      "min": 637,
+      "files": [
+        "test/bats/smoke/devel-test/app_dir_permissions.bats",
+        "test/bats/smoke/devel-test/ci_commit_attribution.bats",
+        "test/bats/smoke/devel-test/ci_no_gitlink_overlay.bats",
+        "test/bats/smoke/devel-test/ci_scope.bats",
+        "test/bats/smoke/devel-test/ci_stage_coverage.bats",
+        "test/bats/smoke/devel-test/coverage_gate_wiring.bats",
+        "test/bats/smoke/devel-test/derive_image_tag.bats",
+        "test/bats/smoke/devel-test/example_demo.bats",
+        "test/bats/smoke/devel-test/legacy_ui_mode_ignored.bats",
+        "test/bats/smoke/devel-test/no_upstream_submodule.bats",
+        "test/bats/smoke/devel-test/no_usd_viewer_dist.bats",
+        "test/bats/smoke/devel-test/omniverse_web_viewer_env.bats",
+        "test/bats/smoke/devel-test/python_coverage_gate.bats",
+        "test/bats/smoke/devel-test/readme_operator_claims.bats",
+        "test/bats/smoke/devel-test/release_gate_workflow.bats",
+        "test/bats/smoke/devel-test/require_attestation.bats",
+        "test/bats/smoke/devel-test/required_check_name.bats",
+        "test/bats/smoke/devel-test/runtime_boot_smoke.bats",
+        "test/bats/smoke/devel-test/runtime_default_cmd.bats",
+        "test/bats/smoke/devel-test/serve_parentage.bats",
+        "test/bats/smoke/devel-test/stale_naming.bats",
+        "test/bats/smoke/devel-test/test_collection_floor.bats",
+        "test/bats/smoke/devel-test/tier_b_boot_phases.bats",
+        "test/bats/smoke/devel-test/tier_b_gpu_diag.bats",
+        "test/bats/smoke/devel-test/tier_b_producer.bats",
+        "test/bats/smoke/devel-test/tier_b_producer_loss.bats",
+        "test/bats/smoke/devel-test/tier_b_visual_e2e.bats",
+        "test/bats/smoke/devel-test/tier_b_vram.bats",
+        "test/bats/smoke/devel-test/tier_b_warmup.bats",
+        "test/bats/smoke/devel-test/verify_tier_b_attestation.bats"
+      ]
+    },
+    {
+      "id": "bats-base",
+      "runner": "bats",
+      "stage": "devel-test",
+      "min": 39,
+      "files": [
+        ".base/dist/test/bats/smoke/devel-test/display_env.bats",
+        ".base/dist/test/bats/smoke/devel-test/script_help.bats",
+        ".base/dist/test/bats/smoke/shared/entrypoint.bats",
+        ".base/dist/test/bats/smoke/shared/reproducibility.bats"
+      ]
+    },
+    {
+      "id": "node-stream-core",
+      "runner": "node",
+      "stage": "stream-only-build",
+      "min": 45,
+      "files": [
+        "packages/stream-core/test/buildStreamConfig.test.js",
+        "packages/stream-core/test/connectStream.test.js",
+        "packages/stream-core/test/describeStreamError.test.js",
+        "packages/stream-core/test/index.test.js",
+        "packages/stream-core/test/manifest.test.js",
+        "packages/stream-core/test/sources.test.js"
+      ]
+    },
+    {
+      "id": "node-stream-only",
+      "runner": "node",
+      "stage": "stream-only-build",
+      "min": 84,
+      "files": [
+        "apps/stream-only/test/manifest.test.js",
+        "apps/stream-only/test/resolveTarget.test.js",
+        "apps/stream-only/test/streamStatus.test.js"
+      ]
+    },
+    {
+      "id": "node-example",
+      "runner": "node",
+      "stage": "example",
+      "min": 7,
+      "files": [
+        "examples/embedded-site-demo/test/resolveTarget.test.js"
+      ]
+    },
+    {
+      "id": "node-warmup",
+      "runner": "node",
+      "stage": "devel-test",
+      "min": 17,
+      "files": [
+        "test/e2e/tier-b-warmup.test.mjs"
+      ]
+    },
+    {
+      "id": "node-producer-loss",
+      "runner": "node",
+      "stage": "devel-test",
+      "min": 12,
+      "files": [
+        "test/e2e/tier-b-producer-loss.test.mjs"
+      ]
+    },
+    {
+      "id": "chromium",
+      "runner": "playwright",
+      "stage": "e2e-test",
+      "min": 1,
+      "files": [
+        "test/e2e/config-dial.spec.ts"
+      ]
+    },
+    {
+      "id": "chromium-loopback",
+      "runner": "playwright",
+      "stage": "e2e-test",
+      "min": 8,
+      "files": [
+        "test/e2e/status-loopback.spec.ts"
+      ]
+    },
+    {
+      "id": "chromium-tier-b",
+      "runner": "playwright",
+      "stage": "e2e-test",
+      "min": 1,
+      "files": [
+        "test/e2e/tier-b-visual.spec.ts"
+      ],
+      "count": "collected"
+    }
+  ]
+}
