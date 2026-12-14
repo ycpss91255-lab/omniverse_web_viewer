@@ -103,3 +103,19 @@ setup() {
   assert_output --partial "test/e2e/r.test.mjs"
   assert_output --partial "test/e2e/s.spec.ts"
 }
+
+@test "check_test_floor.py: 清查發現套件列出的檔案已不在磁碟上時以狀態碼 1 結束並回報 stale 與該檔案路徑 (#302)" {
+  local root="${BATS_TEST_TMPDIR}/root"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${root}/test/bats/smoke/devel-test"
+  printf '%s\n' '@test "a" { true; }' > "${root}/test/bats/smoke/devel-test/a.bats"
+  printf '%s\n' '{"suites":[{"id":"bats-repo","runner":"bats","stage":"devel-test","min":2,"files":["test/bats/smoke/devel-test/a.bats","test/bats/smoke/devel-test/deleted.bats"]}]}' > "${floor}"
+
+  run python3 /ci/check_test_floor.py inventory --root "${root}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "stale"
+  assert_output --partial "bats-repo"
+  assert_output --partial "test/bats/smoke/devel-test/deleted.bats"
+}

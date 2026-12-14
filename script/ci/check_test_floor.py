@@ -41,7 +41,14 @@ def main():
         duplicates = sorted(path for path, suites in owners.items() if len(suites) > 1)
         for path in duplicates:
             print(f"duplicate: {path} owned by {', '.join(owners[path])}", file=sys.stderr)
-        return int(bool(unassigned or duplicates))
+        stale = sorted({
+            (suite_id, path)
+            for path in owners.keys() - discovered
+            for suite_id in owners[path]
+        })
+        for suite_id, path in stale:
+            print(f"stale: {suite_id}: {path}", file=sys.stderr)
+        return int(bool(unassigned or duplicates or stale))
 
     exit_code = 0
     for runner in ("bats", "node"):
