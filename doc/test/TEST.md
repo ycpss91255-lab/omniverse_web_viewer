@@ -561,7 +561,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
-## test/bats/smoke/devel-test/stale_naming.bats (9)
+## test/bats/smoke/devel-test/stale_naming.bats (10)
 
 執行 `/ci/check_stale_naming.py`，用 NUL 分隔的檔案清單指定暫存目錄中要掃描的檔案，並在暫存 Git 儲存庫中驗證透過 Git 索引列舉檔案的行為。另驗證 CI 工作流程中的掃描步驟（owv#303）。
 
@@ -576,6 +576,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_stale_naming.py: 已移除的 usd-viewer app 以連字號或底線拼寫出現在一般檔案都會 exit 1 並指名該行 (#303)` | 分別掃描含 `usd-viewer` 的 `build_notes.txt` 與含 `Usd_Viewer` 的 `deploy.yaml`，兩次皆須以 exit 1 結束並印出對應檔案的第 2 行。 |
 | `check_stale_naming.py: Dockerfile 與 script/entrypoint.sh 的歷史註解行放行為 exit 0，同樣的行出現在 notes.md 則 exit 1 (#303)` | 將 `Dockerfile` 與 `script/entrypoint.sh` 的歷史註解行寫入暫存目錄中的對應檔案，檢查程式須以 exit 0 結束。將相同註解行寫入 `notes.md` 時，須以 exit 1 結束並印出 `notes.md:1`。 |
 | `check_stale_naming.py: 追蹤的 symlink 只讀連結文字，不跟進樹外含舊 org 的目標檔，連結文字含舊 org 則 exit 1 (#303)` | 掃描指向樹外檔案的 `link.txt` 時，即使目標檔內容含舊 org，仍須以 exit 0 結束。掃描連結文字含舊 org 的懸空連結 `named.txt` 時，須以 exit 1 結束並印出 `named.txt:1`。 |
+| `check_stale_naming.py: test/bats/smoke/devel-test/no_usd_viewer_dist.bats 的檔名含 usd_viewer 放行為 exit 0（內容乾淨），同樣檔名換到 test/bats/smoke/devel-test/other_usd_viewer_dist.bats 則 exit 1 並指名該路徑 (#303)` | 掃描內容乾淨、檔名含 usd_viewer 的 `no_usd_viewer_dist.bats`（allowlist 以路徑放行）須以 exit 0 結束；同樣內容改放在 `other_usd_viewer_dist.bats` 則須以 exit 1 結束並印出該相對路徑。 |
 
 ## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
 

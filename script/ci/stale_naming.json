@@ -33,6 +33,10 @@
       "path": "script/entrypoint.sh",
       "rules": ["retired-ui-mode-var"],
       "line_contains": "A leftover VIEWER_UI_MODE / viewer.ui_mode is ignored, never read."
+    },
+    {
+      "path": "test/bats/smoke/devel-test/no_usd_viewer_dist.bats",
+      "rules": ["removed-usd-viewer-app"]
     }
   ]
 }

@@ -213,3 +213,26 @@ PY
   assert_equal "${status}" 1
   assert_output --partial "named.txt:1"
 }
+
+@test "check_stale_naming.py: test/bats/smoke/devel-test/no_usd_viewer_dist.bats 的檔名含 usd_viewer 放行為 exit 0（內容乾淨），同樣檔名換到 test/bats/smoke/devel-test/other_usd_viewer_dist.bats 則 exit 1 並指名該路徑 (#303)" {
+  local tree="${BATS_TEST_TMPDIR}/tree"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+  local allowed="test/bats/smoke/devel-test/no_usd_viewer_dist.bats"
+  local other="test/bats/smoke/devel-test/other_usd_viewer_dist.bats"
+
+  mkdir -p "${tree}/test/bats/smoke/devel-test"
+  printf '%s\n' '@test "placeholder" { true; }' > "${tree}/${allowed}"
+  printf '%s\0' "${allowed}" > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 0
+
+  mv "${tree}/${allowed}" "${tree}/${other}"
+  printf '%s\0' "${other}" > "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "${other}"
+}
