@@ -18,10 +18,12 @@
 # indistinguishable from a broken producer. It shipped for four versions
 # because nothing in this repo reads a README.
 #
-# So the assertion is narrow on purpose: every KEY in the READMEs'
+# For setup.toml, every KEY in the READMEs'
 # `[environment]` example must be one setup.sh actually collects, and the keys
 # the example names must exist in the shipped setup.toml. A README that drifts
 # from the file it tells you to edit is a red test.
+# The suite also guards the isaac viewer workflow across all four READMEs
+# (owv#284).
 
 setup() {
   load "${BATS_TEST_DIRNAME}/test_helper"
@@ -148,4 +150,134 @@ if isinstance(viewer, dict) and "ui_mode" in viewer:
 
   run grep -nF 'VIEWER_UI_MODE' "${example}"
   assert_equal "${status}" 1
+}
+
+_readme_workflow_heading() {
+  case "${1##*/}" in
+    README.md) printf '%s\n' '## Use with isaac' '## Troubleshooting' ;;
+    README.zh-TW.md) printf '%s\n' '## 搭配 isaac 使用' '## 疑難排解' ;;
+    README.zh-CN.md) printf '%s\n' '## 搭配 isaac 使用' '## 故障排查' ;;
+    README.ja.md) printf '%s\n' '## isaac と組み合わせて使う' '## トラブルシューティング' ;;
+  esac
+}
+
+_readme_section() {
+  awk -v heading="$2" -v mode="$3" '
+    /^## / { inside = 0 }
+    {
+      line = $0
+      sub(/[[:space:]]+$/, "", line)
+      if (line == heading) {
+        inside = 1
+        count++
+        if (mode == "outside") print ""
+        next
+      }
+      if (inside) lines++
+      if ((mode == "body" && inside) || (mode == "outside" && !inside)) print
+    }
+    END {
+      if (mode == "count") print count + 0
+      if (mode == "lines") print lines + 0
+    }
+  ' "$1"
+}
+
+_readme_fence_lines() {
+  awk -v want_code="$1" '
+    /^[[:space:]]*```/ { in_code = !in_code; next }
+    (in_code + 0) == want_code
+  '
+}
+
+_readme_paragraphs() {
+  awk -v split_bullets="$1" '
+    /^[[:space:]]*$/ || (split_bullets && /^[-*] /) {
+      if (paragraph != "") print paragraph
+      paragraph = ""
+    }
+    NF { paragraph = paragraph " " $0 }
+    END { if (paragraph != "") print paragraph }
+  '
+}
+
+# why: An operator following the isaac workflow, where isaac starts the viewer
+# via `just run stream`, could use the wrong address or signaling port unless
+# the README points to isaac's `network.public_ip` and `livestream.ports.signal`,
+# or miss how to swap the viewer image with `OWV_IMAGE`. All four editions must
+# stay in parity (owv#284).
+@test "readme: all four editions document the isaac viewer workflow" {
+  local f headings heading troubleshooting_heading section code token count
+  local rows paragraph troubleshooting failed=0
+  local -a missing
+  for f in "${READMES[@]}"; do
+    missing=()
+    headings="$(_readme_workflow_heading "${f}")"
+    heading="${headings%%$'\n'*}"
+    troubleshooting_heading="${headings##*$'\n'}"
+    count="$(_readme_section "${f}" "${heading}" count)"
+    section="$(_readme_section "${f}" "${heading}" body)"
+    if [[ "${count}" != 1 ]]; then
+      missing+=("expected exactly one '${heading}' heading (found ${count})")
+    fi
+
+    code="$(_readme_fence_lines 1 <<< "${section}")"
+    for token in 'just docker build -t stream' 'just run stream'; do
+      if ! grep -qF -- "${token}" <<< "${code}"; then
+        missing+=("fenced command '${token}'")
+      fi
+    done
+    if ! grep -F 'OWV_IMAGE=' <<< "${code}" |
+      grep -E 'omniverse_web_viewer:[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+([^[:alnum:]_.-]|$)' >/dev/null; then
+      missing+=('fenced OWV_IMAGE= example with a numeric RC tag')
+    fi
+
+    for token in 'Viewer:' 'livestream.ports.signal' 'network.public_ip'; do
+      if ! grep -qF -- "${token}" <<< "${section}"; then
+        missing+=("'${token}' in the isaac section")
+      fi
+    done
+    if ! grep -qE '\]\(https://github\.com/ycpss91255-lab/isaac(/blob/[^/)]+/README\.md)?#stream-viewer\)' <<< "${section}"; then
+      missing+=('Markdown link to the isaac stream-viewer docs')
+    fi
+    if ! _readme_fence_lines 0 <<< "${section}" | _readme_paragraphs 1 |
+      grep -F 'OWV_IMAGE' | grep -F 'isaac' >/dev/null; then
+      missing+=('a prose paragraph or bullet linking OWV_IMAGE ownership to isaac')
+    fi
+    if (( $(_readme_section "${f}" "${heading}" lines) > 25 )); then
+      missing+=('isaac section must be at most 25 lines')
+    fi
+
+    token=SIGNALING_PORT
+    rows="$(grep -F "| \`${token}\`" "${f}" | awk -v prefix="| \`${token}\`" 'index($0, prefix) == 1' || true)"
+    if [[ -z "${rows}" || "${rows}" == *$'\n'* ]] ||
+      ! grep -qF 'livestream.ports.signal' <<< "${rows}"; then
+      missing+=('exactly one SIGNALING_PORT table row containing livestream.ports.signal')
+    fi
+
+    rows="$(_readme_section "${f}" "${heading}" outside | _readme_paragraphs 0 |
+      grep -F 'host.yaml' | grep -F 'network.public_ip' || true)"
+    if [[ -z "${rows}" ]]; then
+      missing+=('host.yaml paragraph outside the isaac section containing network.public_ip')
+    else
+      while IFS= read -r paragraph; do
+        if ! grep -qF 'livestream.ports.signal' <<< "${paragraph}"; then
+          missing+=('livestream.ports.signal in host.yaml paragraph containing network.public_ip')
+        fi
+      done <<< "${rows}"
+    fi
+
+    troubleshooting="$(_readme_section "${f}" "${troubleshooting_heading}" body)"
+    for token in 'network.public_ip' 'livestream.ports.signal'; do
+      if ! grep -qF -- "${token}" <<< "${troubleshooting}"; then
+        missing+=("'${token}' under '${troubleshooting_heading}'")
+      fi
+    done
+
+    for token in "${missing[@]}"; do
+      printf '%s: %s\n' "${f}" "${token}" >&2
+      failed=1
+    done
+  done
+  return "${failed}"
 }
