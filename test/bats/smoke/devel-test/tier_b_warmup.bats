@@ -24,7 +24,8 @@ setup() {
 # was accepted, then the spec sampled it for 120 s after it died
 # (SERVER_DISCONNECTED, NVST_R_BUSY) instead of opening a new one
 @test "tier_b_warmup: unit tests pass (node --test)" {
-  run node --test "${E2E}/tier-b-warmup.test.mjs"
+  run env NODE_TEST_FLOOR_REPORT=/tmp/owv-floor-reports/warmup.json \
+    node --test --test-reporter=/ci/node_test_floor.mjs "${E2E}/tier-b-warmup.test.mjs"
   assert_success
 }
 

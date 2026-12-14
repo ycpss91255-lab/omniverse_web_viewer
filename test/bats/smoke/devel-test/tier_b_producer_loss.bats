@@ -18,7 +18,8 @@ setup() {
 # "reconnecting then terminal" from a viewer that jumped straight to a final
 # state, or never reconnected
 @test "tier_b_producer_loss: unit tests pass (node --test)" {
-  run node --test "${E2E}/tier-b-producer-loss.test.mjs"
+  run env NODE_TEST_FLOOR_REPORT=/tmp/owv-floor-reports/producer-loss.json \
+    node --test --test-reporter=/ci/node_test_floor.mjs "${E2E}/tier-b-producer-loss.test.mjs"
   assert_success
 }
 

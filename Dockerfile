@@ -622,10 +622,20 @@ USER "${USER}"
 # ONE bats run, measured, then the gate. `coverage report` exits non-zero
 # below `fail_under`, which fails the build; the table it prints names each
 # file's missed lines, so a red gate says where.
-RUN mkdir -p /tmp/owv-pycov && \
+RUN mkdir -p /tmp/owv-pycov /tmp/owv-floor-reports && \
     COVERAGE_PROCESS_START=/coverage/python.coveragerc bats /smoke_test/ && \
     python3 -m coverage combine -q --rcfile=/coverage/python.coveragerc && \
     python3 -m coverage report --rcfile=/coverage/python.coveragerc
+
+# hadolint ignore=DL3059
+RUN python3 -c 'import json; from pathlib import Path; \
+    reports = Path("/tmp/owv-floor-reports"); \
+    files = {Path(path).relative_to("/tierb").as_posix(): count \
+             for name in ("warmup.json", "producer-loss.json") \
+             for path, count in json.loads((reports / name).read_text())["files"].items()}; \
+    (reports / "node.json").write_text(json.dumps({"files": files}))' && \
+    python3 /ci/check_test_floor.py collect-bats --smoke-dir /smoke_test --floor /floor/test-floor.json --out /tmp/owv-floor-reports/bats.json && \
+    python3 /ci/check_test_floor.py check --stage devel-test --reports /tmp/owv-floor-reports --floor /floor/test-floor.json
 
 ############################## e2e-test ##############################
 # Tier-1 browser config-dial e2e (#47). FROM runtime so it drives the REAL

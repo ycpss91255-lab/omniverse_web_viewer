@@ -356,3 +356,18 @@ print(files["test/bats/smoke/devel-test/a.bats"], files["test/bats/smoke/devel-t
   assert_success
   assert_output "2 1"
 }
+
+@test "Dockerfile: devel-test 在 bats /smoke_test/ 之後依序以 collect-bats 記錄收集數並以 check --stage devel-test 驗證下限 (#302)" {
+  local dockerfile="/lint/Dockerfile"
+  local run_line collect_line check_line
+
+  run_line="$(grep -n -m1 'bats /smoke_test/' "${dockerfile}" | cut -d: -f1)"
+  collect_line="$(grep -n -m1 'check_test_floor.py collect-bats --smoke-dir /smoke_test' "${dockerfile}" | cut -d: -f1)"
+  check_line="$(grep -n -m1 'check_test_floor.py check --stage devel-test' "${dockerfile}" | cut -d: -f1)"
+
+  [ -n "${run_line}" ]
+  [ -n "${collect_line}" ]
+  [ -n "${check_line}" ]
+  [ "${run_line}" -lt "${collect_line}" ]
+  [ "${collect_line}" -lt "${check_line}" ]
+}
