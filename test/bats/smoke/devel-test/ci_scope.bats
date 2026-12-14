@@ -136,6 +136,35 @@ _scope() {
   refute_output --partial "viewer="
 }
 
+@test "scope: README and command table input changes select nothing but the viewer line" {
+  local file head
+  for file in README.md doc/test/commands.toml doc/test/COMMANDS.md; do
+    head="$(_pr_with "${file}")"
+    run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
+    assert_success
+    assert_output "viewer=false"
+    git -C "${REPO}" reset -q --hard "${BASE}"
+  done
+
+  head="$(_pr_with apps/stream-only/src/main.ts)"
+  run _scope EVENT_NAME=pull_request BASE_SHA="${BASE}" HEAD_SHA="${head}"
+  assert_success
+  assert_output "viewer=true"
+}
+
+@test "scope: the changes scope step declares no shell override" {
+  run python3 -c '
+import yaml
+
+with open("/workflows/main.yaml") as workflow:
+    jobs = yaml.safe_load(workflow)["jobs"]
+step = next((step for step in jobs["changes"]["steps"] if step.get("id") == "scope"), None)
+assert step is not None, "changes must declare a scope step"
+assert "shell" not in step, "changes scope step must omit shell"
+'
+  assert_success
+}
+
 # ----------------------------------------------------------------- gate_result
 
 _gate() {

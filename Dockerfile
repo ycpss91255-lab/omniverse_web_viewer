@@ -474,6 +474,7 @@ RUN apt-get update && \
 
 COPY --from=test-tools-stage /usr/local/bin/shellcheck /usr/local/bin/shellcheck
 COPY --from=test-tools-stage /usr/local/bin/hadolint /usr/local/bin/hadolint
+COPY --from=test-tools-stage /usr/local/bin/just /usr/local/bin/just
 COPY --from=kcov-builder /usr/local/bin/kcov /usr/local/bin/kcov
 
 COPY .hadolint.yaml /lint/.hadolint.yaml
@@ -565,6 +566,8 @@ COPY .github/workflows/ /workflows/
 # One spec pair is not the same as a doc-sync tool: it locks the ONE claim
 # that, when wrong, silently misconfigures the product.
 COPY README.md /doc/README.md
+COPY doc/test/commands.toml /doc/commands.toml
+COPY doc/test/COMMANDS.md /doc/COMMANDS.md
 COPY doc/README.zh-TW.md doc/README.zh-CN.md doc/README.ja.md /doc/
 # The changelog too: owv#239 locks its producer-loss wording and the single-entry rule (tier_b_producer_loss.bats).
 COPY doc/changelog/CHANGELOG.md /doc/CHANGELOG.md
@@ -641,7 +644,8 @@ USER "${USER}"
 # ONE bats run, measured, then the gate. `coverage report` exits non-zero
 # below `fail_under`, which fails the build; the table it prints names each
 # file's missed lines, so a red gate says where.
-RUN mkdir -p /tmp/owv-pycov /tmp/owv-floor-reports && \
+RUN --mount=type=bind,from=ctx-listing,source=/ctx,target=/ctx-snapshot,readonly \
+    mkdir -p /tmp/owv-pycov /tmp/owv-floor-reports && \
     COVERAGE_PROCESS_START=/coverage/python.coveragerc bats /smoke_test/ && \
     python3 -m coverage combine -q --rcfile=/coverage/python.coveragerc && \
     python3 -m coverage report --rcfile=/coverage/python.coveragerc

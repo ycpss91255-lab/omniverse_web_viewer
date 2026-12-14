@@ -777,23 +777,58 @@ jobs:
         timeout-minutes: 45
         run: bash script/ci/tier_b_visual_e2e.sh
 
-      # `cancelled()` as well as `failure()`: the job can still be cancelled
-      # from outside (the concurrency group, a manual cancel, the job backstop),
-      # and a cancelled Tier B is exactly the run whose evidence is worth having
-      # -- the next run's pre-checkout step deletes .tier-b-artifacts, so
-      # anything not uploaded here is gone.
-      #
-      # `if-no-files-found: warn` (the default) rather than `ignore`: the driver
-      # always writes producer.log, which it calls "the only diagnosis a nightly
-      # failure leaves behind", so an EMPTY upload means something went wrong
-      # before that and should not look identical to a real one.
-      - name: Upload evidence on failure or cancellation
-        if: ${{ failure() || cancelled() }}
+      - name: Upload evidence
+        if: ${{ failure() || cancelled() || steps.acceptance.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tier-b-visual-e2e-evidence
           path: .tier-b-artifacts
           if-no-files-found: warn
+          include-hidden-files: true
+
+  tier-b-pr-evidence:
+    needs: [tier-b-visual-e2e]
+    if: ${{ always() && github.event_name == 'merge_group' && needs.tier-b-visual-e2e.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Download Tier B evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true
+        with:
+          name: tier-b-visual-e2e-evidence
+          path: ${{ runner.temp }}/tier-b-evidence
+      - name: Post Tier B evidence comment
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          RUN_ID: ${{ github.run_id }}
+          TIER_B_RESULT: ${{ needs.tier-b-visual-e2e.result }}
+          SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          STATS_DIR: ${{ runner.temp }}/tier-b-evidence
+        run: |
+          set -euo pipefail
+          pr="$(python3 script/ci/tier_b_pr_evidence.py parse-ref "${REF}")"
+          if [[ -z "${pr}" ]]; then
+            echo "Skipping Tier B evidence comment because the ref has no PR number."
+            exit 0
+          fi
+          body="$(mktemp)"
+          python3 script/ci/tier_b_pr_evidence.py render --result "${TIER_B_RESULT}" \
+            --stats "${STATS_DIR}/tier-b-frame-stats.json" \
+            --artifact-url "${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}#artifacts" \
+            --run-url "${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}" > "${body}"
+          gh pr comment "${pr}" --repo "${REPO}" --body-file "${body}"
 
   # ------------------- blocked-release visibility (report only) -------------
   # NOT A GATE, and deliberately incapable of being one: nothing `needs` this
@@ -886,6 +921,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: 建置 devel-test
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        run: |
+          TEST_TOOLS_IMAGE="$(bash .base/script/ci/testtools_image.sh)"
+          export TEST_TOOLS_IMAGE
+          ./script/setup.sh apply
+          sed -i "s|^WS_PATH=.*|WS_PATH=${GITHUB_WORKSPACE}|" .env.generated
+          echo '建置 devel-test'
+          ./script/build.sh --no-prune -t test
 
       - name: Every selected job succeeded
         env:
