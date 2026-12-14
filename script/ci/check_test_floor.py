@@ -7,6 +7,9 @@ from pathlib import Path
 import sys
 
 
+TEST_FILE_PATTERNS = ("*.bats", "*.test.js", "*.test.mjs", "*.spec.ts")
+
+
 def main():
     """Run the collection floor check and return its exit code."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -28,7 +31,8 @@ def main():
                 owners.setdefault(path, []).append(suite["id"])
         discovered = {
             path.relative_to(args.root).as_posix()
-            for path in args.root.rglob("*.bats")
+            for pattern in TEST_FILE_PATTERNS
+            for path in args.root.rglob(pattern)
             if path.is_file()
         }
         unassigned = discovered - owners.keys()

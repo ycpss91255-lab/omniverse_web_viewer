@@ -82,3 +82,24 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "chromium-loopback"
 }
+
+@test "check_test_floor.py: 清查會辨識 *.bats、*.test.js、*.test.mjs、*.spec.ts 四種測試檔命名，未列入任何套件時各自回報其路徑 (#302)" {
+  local root="${BATS_TEST_TMPDIR}/root"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${root}/test/bats/smoke/devel-test" "${root}/packages/x/test" "${root}/test/e2e"
+  printf '%s\n' '@test "a" { true; }' > "${root}/test/bats/smoke/devel-test/a.bats"
+  printf '%s\n' '@test "p" { true; }' > "${root}/test/bats/smoke/devel-test/p.bats"
+  printf '%s\n' 'void 0;' > "${root}/packages/x/test/q.test.js"
+  printf '%s\n' 'void 0;' > "${root}/test/e2e/r.test.mjs"
+  printf '%s\n' 'void 0;' > "${root}/test/e2e/s.spec.ts"
+  printf '%s\n' '{"suites":[{"id":"bats-repo","runner":"bats","stage":"devel-test","min":1,"files":["test/bats/smoke/devel-test/a.bats"]}]}' > "${floor}"
+
+  run python3 /ci/check_test_floor.py inventory --root "${root}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "test/bats/smoke/devel-test/p.bats"
+  assert_output --partial "packages/x/test/q.test.js"
+  assert_output --partial "test/e2e/r.test.mjs"
+  assert_output --partial "test/e2e/s.spec.ts"
+}
