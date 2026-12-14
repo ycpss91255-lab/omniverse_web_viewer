@@ -591,6 +591,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_test_floor.py: collect-bats 將攤平的 /smoke_test 檔案依檔名對回下限檔宣告的路徑，並以 bats --count 記錄各檔收集數 (#302)` | 執行 `/ci/check_test_floor.py collect-bats`，驗證報告以宣告的路徑為鍵，記錄兩個攤平的 Bats 測試檔各自收集到的 2 與 1 個案例。 |
 | `Dockerfile: devel-test 在 bats /smoke_test/ 之後依序以 collect-bats 記錄收集數並以 check --stage devel-test 驗證下限 (#302)` | 檢查 Dockerfile 中三個命令的行號，驗證先執行 Bats，再收集案例數，最後驗證此階段的下限。 |
 | `main.yaml: changes job 以無條件 step 執行 check_test_floor.py inventory 且在 gate.needs (#302)` | 解析 main.yaml，驗證 `changes` job 恰有一個無條件執行 `python3 script/ci/check_test_floor.py inventory --root . --floor test/test-floor.json` 的步驟，且 `changes` 列入 `gate.needs`。 |
+| `Dockerfile: stream-only-build 以 NODE_TEST_FLOOR_REPORT 記錄 stream-core 與 stream-only 的 Node 測試，並在搬出 dist 前以 check --stage stream-only-build 驗證下限 (#302)` | 檢查 Dockerfile 是否將檢查所需的檔案複製至 `stream-only-build`，設定 Node 報告路徑，並在 `stream-only` 測試之後、搬出 `dist` 之前驗證下限，同時確認 `runtime` 階段未引用檢查程式或報告器。 |
 
 ## test/bats/smoke/devel-test/stale_naming.bats (15)
 

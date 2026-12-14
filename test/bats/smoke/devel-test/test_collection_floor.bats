@@ -404,3 +404,30 @@ PY
   assert_success
   assert_output --partial "OK job=changes"
 }
+
+@test "Dockerfile: stream-only-build 以 NODE_TEST_FLOOR_REPORT 記錄 stream-core 與 stream-only 的 Node 測試，並在搬出 dist 前以 check --stage stream-only-build 驗證下限 (#302)" {
+  local dockerfile="/lint/Dockerfile"
+  local build_stage runtime_stage run_line check_line move_line
+
+  build_stage="$(awk '/^FROM devel-base AS stream-only-build$/ { found = 1; next } found && /^FROM / { exit } found' "${dockerfile}")"
+  runtime_stage="$(awk '/^FROM devel-base AS runtime$/ { found = 1; next } found && /^FROM / { exit } found' "${dockerfile}")"
+
+  grep -Eq '^COPY[[:space:]]+([^[:space:]]+[[:space:]]+)*script/ci/check_test_floor\.py[[:space:]]' <<< "${build_stage}"
+  grep -Eq '^COPY[[:space:]]+([^[:space:]]+[[:space:]]+)*script/ci/node_test_floor\.mjs[[:space:]]' <<< "${build_stage}"
+  grep -Eq '^COPY[[:space:]]+([^[:space:]]+[[:space:]]+)*test/test-floor\.json[[:space:]]' <<< "${build_stage}"
+  grep -Fq 'NODE_TEST_FLOOR_REPORT' <<< "${build_stage}"
+
+  run_line="$(grep -Fn -m1 'npm -w stream-only test' <<< "${build_stage}" | cut -d: -f1)"
+  check_line="$(grep -Fn -m1 'check_test_floor.py check --stage stream-only-build' <<< "${build_stage}" | cut -d: -f1)"
+  move_line="$(grep -Fn -m1 'sudo mv /build/apps/stream-only/dist' <<< "${build_stage}" | cut -d: -f1)"
+
+  [ -n "${run_line}" ]
+  [ -n "${check_line}" ]
+  [ -n "${move_line}" ]
+  [ "${run_line}" -lt "${check_line}" ]
+  [ "${check_line}" -lt "${move_line}" ]
+
+  [ -n "${runtime_stage}" ]
+  run grep -E 'check_test_floor|node_test_floor' <<< "${runtime_stage}"
+  assert_equal "${status}" 1
+}

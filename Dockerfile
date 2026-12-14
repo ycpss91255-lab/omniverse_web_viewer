@@ -97,6 +97,11 @@ ARG USER_GROUP="user"
 ARG USER="${USER_NAME}"
 ARG GROUP="${USER_GROUP}"
 
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends python3 && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
 # Per-stage sudo grant (see the note in `sys`): stage the dist under /app
 # while running the build as the non-root user.
 RUN echo "${USER_NAME} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/${USER_NAME}" && \
@@ -109,15 +114,29 @@ WORKDIR /build
 COPY --chown="${USER}":"${GROUP}" package.json package-lock.json .npmrc /build/
 COPY --chown="${USER}":"${GROUP}" packages/stream-core /build/packages/stream-core
 COPY --chown="${USER}":"${GROUP}" apps/stream-only /build/apps/stream-only
+COPY --chown="${USER}":"${GROUP}" script/ci/check_test_floor.py /build/script/ci/check_test_floor.py
+COPY --chown="${USER}":"${GROUP}" script/ci/node_test_floor.mjs /build/script/ci/node_test_floor.mjs
+COPY --chown="${USER}":"${GROUP}" test/test-floor.json /build/test/test-floor.json
 # `npm ci`, not `npm install`: the bundle this stage emits is what ships in the
 # public image, so the tree that produces it must be the COMMITTED one, not
 # whatever the ranges resolve to today. `npm ci` also fails loudly on lock drift
 # instead of silently rewriting the lockfile. The workspace is deliberately
 # PARTIAL here (no examples/) and npm ci simply skips the absent member.
 RUN npm ci && \
+    mkdir -p /tmp/owv-floor-reports && \
+    export NODE_OPTIONS=--test-reporter=/build/script/ci/node_test_floor.mjs NODE_TEST_FLOOR_REPORT=/tmp/owv-floor-reports/stream-core.json && \
     npm -w stream-core test && \
-    npm -w stream-only run lint && \
+    export NODE_TEST_FLOOR_REPORT=/tmp/owv-floor-reports/stream-only.json && \
     npm -w stream-only test && \
+    unset NODE_OPTIONS NODE_TEST_FLOOR_REPORT && \
+    npm -w stream-only run lint && \
+    python3 -c 'import json; from pathlib import Path; \
+    reports = Path("/tmp/owv-floor-reports"); \
+    files = {Path(path).relative_to("/build").as_posix(): count \
+             for name in ("stream-core.json", "stream-only.json") \
+             for path, count in json.loads((reports / name).read_text())["files"].items()}; \
+    (reports / "node.json").write_text(json.dumps({"files": files}))' && \
+    python3 /build/script/ci/check_test_floor.py check --stage stream-only-build --reports /tmp/owv-floor-reports --floor /build/test/test-floor.json && \
     npm -w stream-only run build && \
     for f in apps/stream-only/dist/assets/*.js; do \
         if grep -q '__OWV_' "${f}"; then cp -- "${f}" "${f}.tmpl"; fi; \
