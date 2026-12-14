@@ -774,11 +774,6 @@ jobs:
         timeout-minutes: 45
         run: bash script/ci/tier_b_visual_e2e.sh
 
-      # Upload evidence on acceptance success too (owv#282).
-      # upload-artifact v4.6.2 skips hidden directories by default, so the
-      # previous failure-path upload of .tier-b-artifacts may have been silently
-      # empty. `include-hidden-files: true` includes that directory.
-      #
       # `cancelled()` as well as `failure()`: the job can still be cancelled
       # from outside (the concurrency group, a manual cancel, the job backstop),
       # and a cancelled Tier B is exactly the run whose evidence is worth having
