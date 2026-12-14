@@ -216,7 +216,7 @@ The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. No
 | `shipped host.yaml.example offers no ui_mode selector (owv#154)` | 確認映像內的 `/doc/host.yaml.example` 存在，以 YAML 解析檢查頂層 `viewer` mapping 沒有 `ui_mode`，並確認原文（含註解）沒有 `VIEWER_UI_MODE` |
 | `readme: all four editions document the isaac viewer workflow` | Checks that all four READMEs document the stream commands, the `Viewer:` URL, the `OWV_IMAGE` override, and the isaac address and signaling port keys (owv#284) |
 | `readme: the Isaac Sim compatibility row states the version Tier B pins (owv#285)` | Reads the Isaac Sim tag from the comment above PRODUCER_IMAGE_DEFAULT in /ci/tier_b_visual_e2e.sh (fails loudly on zero or multiple matches), checks it against a hand-written version/digest baseline, and requires each README's single Isaac Sim row to carry exactly that version plus a Tier B and digest basis |
-| `readme: Known limitations heading carries no version and each limitation states its basis (owv#285)` | Keep the Kit and browser limitations in all four README editions, with a version-free heading and an explicit verification basis on each bullet. |
+| `readme: Known limitations heading carries no version and each limitation states its basis (owv#285)` | Requires exactly one known-limitations heading per README matching the per-language heading text in full, with no version suffix, and checks that the bullet count is exactly two in all four READMEs. Requires one bullet to name Kit, a separate bullet to name both Firefox and Chrome/Chromium, and every bullet to contain the literal `owv CI unverified`. |
 
 ## test/bats/smoke/devel-test/derive_image_tag.bats (15)
 
