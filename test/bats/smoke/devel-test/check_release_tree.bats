@@ -2,6 +2,43 @@
 
 bats_require_minimum_version 1.5.0
 
+write_gh_stub() {
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'printf "%s\n" "$*" >> "${STUB_GH_LOG}"' \
+    'if [[ "${1:-}" != run || "${2:-}" != list ]]; then' \
+    '  printf "Unexpected gh arguments: %s\n" "$*" >&2' \
+    '  exit 99' \
+    'fi' \
+    'if [[ -n "${STUB_GH_BRANCH:-}" && " $* " != *" --branch ${STUB_GH_BRANCH} "* ]]; then' \
+    '  exit 99' \
+    'fi' \
+    'if [[ "${STUB_GH_FAIL:-0}" == 1 ]]; then' \
+    '  exit 1' \
+    'fi' \
+    'if [[ -v STUB_GH_JSON ]]; then' \
+    '  printf "%s\n" "${STUB_GH_JSON}"' \
+    '  exit 0' \
+    'fi' \
+    'printf "[{\"headBranch\":\"v1.2.3-rc1\",\"headSha\":\"%s\",\"status\":\"completed\",\"conclusion\":\"success\"}]\n" "${STUB_RC_SHA}"' \
+    > "${STUB_BIN}/gh"
+  chmod +x "${STUB_BIN}/gh"
+}
+
+run_release_tree() {
+  run env GITHUB_REF_NAME="${1:-v1.2.3}" GITHUB_REPOSITORY=ycpss91255-lab/omniverse_web_viewer /ci/check_release_tree.sh
+}
+
+set_stub_run() {
+  printf -v STUB_GH_JSON '[{"headBranch":"%s","headSha":"%s","status":"%s","conclusion":"%s"}]' "$1" "$2" "$3" "$4"
+  export STUB_GH_JSON
+}
+
+assert_run_rejected() {
+  assert_equal "${status}" 1
+  assert_output --partial 'Expected one completed, successful workflow run'
+}
+
 setup() {
   load "${BATS_TEST_DIRNAME}/test_helper"
 
@@ -21,16 +58,8 @@ setup() {
   git -C "${REPO}" checkout -q v1.2.3
 
   mkdir -p "${STUB_BIN}"
-  printf '%s\n' \
-    '#!/usr/bin/env bash' \
-    'printf "%s\n" "$*" >> "${STUB_GH_LOG}"' \
-    'if [[ "${1:-}" != run || "${2:-}" != list ]]; then' \
-    '  printf "Unexpected gh arguments: %s\n" "$*" >&2' \
-    '  exit 99' \
-    'fi' \
-    'printf "[{\"headBranch\":\"v1.2.3-rc1\",\"headSha\":\"%s\",\"status\":\"completed\",\"conclusion\":\"success\"}]\n" "${STUB_RC_SHA}"' \
-    > "${STUB_BIN}/gh"
-  chmod +x "${STUB_BIN}/gh"
+  unset STUB_GH_BRANCH STUB_GH_FAIL STUB_GH_JSON
+  write_gh_stub
   export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -104,4 +133,169 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial 'rc01'
   [[ ! -s "${STUB_GH_LOG}" ]]
+}
+
+@test "release tree rejects a final tag whose tree differs from the newest rc" {
+  cd "${REPO}"
+
+  printf '%s' 'different-release-bytes' > payload.txt
+  git add payload.txt
+  git commit -q -m 'change release payload'
+  git tag -f -a v1.2.3 -m release
+  git checkout -q v1.2.3
+
+  run_release_tree
+  assert_equal "${status}" 1
+  assert_output --partial 'differs from v1.2.3-rc1'
+  [[ ! -s "${STUB_GH_LOG}" ]]
+}
+
+@test "release tree requires a same-version rc" {
+  cd "${REPO}"
+
+  local rc_sha
+  rc_sha="$(git rev-parse 'v1.2.3-rc1^{commit}')"
+  git tag -a v1.2.4-rc1 -m rc "${rc_sha}"
+  git tag -d v1.2.3-rc1
+  set_stub_run v1.2.4-rc1 "${rc_sha}" completed success
+
+  run_release_tree
+  assert_equal "${status}" 1
+  assert_output --partial 'No local release candidate tag found for v1.2.3'
+  [[ ! -s "${STUB_GH_LOG}" ]]
+}
+
+@test "release tree ignores rc tags of a longer version prefix" {
+  cd "${REPO}"
+
+  git tag -a v1.2.30-rc1 -m rc 'v1.2.3-rc1^{commit}'
+  git tag -a v1.2.3-foo-rc1 -m rc 'v1.2.3-rc1^{commit}'
+  git tag -d v1.2.3-rc1
+
+  run_release_tree
+  assert_equal "${status}" 1
+  assert_output --partial 'No local release candidate tag found for v1.2.3'
+  [[ ! -s "${STUB_GH_LOG}" ]]
+}
+
+@test "release tree prefers rc10 over rc2" {
+  cd "${REPO}"
+
+  local rc_sha
+  rc_sha="$(git rev-parse 'v1.2.3-rc1^{commit}')"
+  GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' git tag -a v1.2.3-rc10 -m rc "${rc_sha}"
+
+  printf '%s' 'different-rc2-bytes' > payload.txt
+  git add payload.txt
+  git commit -q -m 'change rc2 payload'
+  GIT_COMMITTER_DATE='2020-01-02T00:00:00Z' git tag -a v1.2.3-rc2 -m rc
+  git checkout -q v1.2.3
+
+  export STUB_GH_BRANCH=v1.2.3-rc10
+  set_stub_run v1.2.3-rc10 "${rc_sha}" completed success
+
+  run_release_tree
+  assert_equal "${status}" 0
+
+  run cat "${STUB_GH_LOG}"
+  assert_output --partial '--branch v1.2.3-rc10'
+  [[ "${output}" != *v1.2.3-rc2* ]]
+}
+
+@test "release tree rejects a failed rc run" {
+  cd "${REPO}"
+
+  local run_sha
+  run_sha="$(git rev-parse 'v1.2.3-rc1^{commit}')"
+  set_stub_run v1.2.3-rc1 "${run_sha}" completed failure
+  run_release_tree
+  assert_run_rejected
+}
+
+@test "release tree rejects a pending rc run" {
+  cd "${REPO}"
+
+  local run_sha
+  run_sha="$(git rev-parse 'v1.2.3-rc1^{commit}')"
+  set_stub_run v1.2.3-rc1 "${run_sha}" in_progress ''
+  run_release_tree
+  assert_run_rejected
+}
+
+@test "release tree rejects an rc run at a different commit" {
+  cd "${REPO}"
+
+  local run_sha
+  run_sha="$(git rev-parse 'v1.2.3^{commit}')"
+  set_stub_run v1.2.3-rc1 "${run_sha}" completed success
+  run_release_tree
+  assert_run_rejected
+}
+
+@test "release tree rejects an rc run for a different branch" {
+  cd "${REPO}"
+
+  local run_sha
+  run_sha="$(git rev-parse 'v1.2.3-rc1^{commit}')"
+  set_stub_run v1.2.3-rc9 "${run_sha}" completed success
+  run_release_tree
+  assert_run_rejected
+}
+
+@test "release tree rejects an empty rc run list" {
+  cd "${REPO}"
+
+  export STUB_GH_JSON='[]'
+  run_release_tree
+  assert_run_rejected
+}
+
+@test "release tree rejects a failing run lookup" {
+  cd "${REPO}"
+
+  export STUB_GH_FAIL=1
+  run_release_tree
+  assert_equal "${status}" 1
+  assert_output --partial 'Could not query workflow runs'
+}
+
+@test "release tree rejects malformed run json" {
+  cd "${REPO}"
+
+  export STUB_GH_JSON='not json'
+  run_release_tree
+  assert_run_rejected
+}
+
+@test "release tree accepts a lightweight rc tag" {
+  cd "${REPO}"
+
+  local rc_sha
+  rc_sha="$(git rev-parse 'v1.2.3-rc1^{commit}')"
+  git tag -d v1.2.3-rc1
+  git tag v1.2.3-rc1 "${rc_sha}"
+  set_stub_run v1.2.3-rc1 "${rc_sha}" completed success
+
+  run_release_tree
+  assert_equal "${status}" 0
+}
+
+@test "release tree skips an rc tag" {
+  cd "${REPO}"
+
+  run_release_tree v1.2.3-rc1
+  assert_equal "${status}" 0
+  [[ ! -s "${STUB_GH_LOG}" ]]
+}
+
+@test "release tree requires GITHUB_REF_NAME and GITHUB_REPOSITORY" {
+  cd "${REPO}"
+
+  run env -u GITHUB_REF_NAME GITHUB_REPOSITORY=ycpss91255-lab/omniverse_web_viewer /ci/check_release_tree.sh
+  assert_equal "${status}" 1
+  assert_output --partial 'must both be set'
+
+  run env -u GITHUB_REPOSITORY GITHUB_REF_NAME=v1.2.3 /ci/check_release_tree.sh
+  assert_equal "${status}" 1
+  assert_output --partial 'must both be set'
 }

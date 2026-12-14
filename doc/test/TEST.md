@@ -48,7 +48,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
 | `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
-| `check_release_tree.bats` | 2 `integration` | 在暫存 Git 儲存庫執行 `check_release_tree.sh`，以實際的 tag 與 Git tree 驗證比對，並用 `gh` 替身提供 CI 結果。 |
+| `check_release_tree.bats` | 17 `integration` | 在暫存 Git 儲存庫執行 `check_release_tree.sh`，以實際的 tag 與 Git tree 驗證比對，並用 `gh` 替身提供 CI 結果。 |
 | `stale_naming.bats` | 15 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
@@ -564,13 +564,27 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
-## test/bats/smoke/devel-test/check_release_tree.bats (3)
+## test/bats/smoke/devel-test/check_release_tree.bats (17)
 
 | Test | Description |
 |------|-------------|
 | `release tree accepts identical content at different commits` | 正式 tag 與同版本 rc 指向不同 commit，但 Git tree 相同，且 `gh` 替身回報該 rc commit 的 CI run 已成功完成時，檢查須以 exit 0 結束。 |
 | `release tree rejects a final tag whose tree differs from the checked-out tree` | 正式 tag 的 Git tree 與 CI checkout 的 Git tree（`HEAD^{tree}`）不同時，檢查須以 exit 1 結束，並在 stderr 以 `checked-out` 指出 checkout 的 tree。 |
 | `release tree rejects ambiguous rc numbering` | 同版本的 `rc1` 與 `rc01` 並列最大 rc 編號時，檢查須以 exit 1 結束，在 stderr 列出衝突的 tag，且不得呼叫 `gh`。 |
+| `release tree rejects a final tag whose tree differs from the newest rc` | Checkout 位於正式 tag，但其 Git tree 與最新 rc 不同時，須以 exit 1 結束、點名該 rc，且不得呼叫 `gh`。 |
+| `release tree requires a same-version rc` | 只有其他版本的 rc 且該 rc 的 CI 成功時，仍須以 exit 1 結束、指出缺少同版本 rc，且不得呼叫 `gh`。 |
+| `release tree ignores rc tags of a longer version prefix` | 只有 `v1.2.30-rc1` 與 `v1.2.3-foo-rc1` 時，須以 exit 1 結束、指出 `v1.2.3` 缺少 rc，且不得呼叫 `gh`。 |
+| `release tree prefers rc10 over rc2` | 即使 `rc2` 的 tag 日期較晚，仍須依數字選擇 Git tree 相符的 `rc10`，只查詢 `rc10` 的 CI 並以 exit 0 結束。 |
+| `release tree rejects a failed rc run` | CI run 已完成但結果為失敗時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree rejects a pending rc run` | CI run 仍在執行且尚無結果時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree rejects an rc run at a different commit` | CI run 的 commit SHA 屬於正式 tag時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree rejects an rc run for a different branch` | CI run 的 head branch 為另一個 rc時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree rejects an empty rc run list` | `gh` 回傳空陣列時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree rejects a failing run lookup` | `gh` 查詢以 exit 1 結束且無輸出時，須以 exit 1 結束並指出無法查詢 CI run。 |
+| `release tree rejects malformed run json` | `gh` 回傳無效 JSON 時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree accepts a lightweight rc tag` | 輕量 rc tag 的 Git tree 與正式 tag 相同，且對應 commit 的 CI run 已成功完成時，須以 exit 0 結束。 |
+| `release tree skips an rc tag` | 事件 ref 為 rc tag 時，須以 exit 0 結束且不得呼叫 `gh`。 |
+| `release tree requires GITHUB_REF_NAME and GITHUB_REPOSITORY` | 分別取消設定兩個必要的環境變數。兩次檢查皆須以 exit 1 結束，並指出兩個變數都必須設定。 |
 
 ## test/bats/smoke/devel-test/stale_naming.bats (15)
 
