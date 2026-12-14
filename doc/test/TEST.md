@@ -45,6 +45,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
 | `tier_b_runner.bats` | 1 `unit` | 以 stub 驗證 runner 的 Playwright 執行順序、`DISPLAY` 與子行程清理 |
 | `tier_b_mode_evidence.bats` | 1 `unit` | 以固定輸入與暫存目錄驗證 `writeModeEvidence` 的檔名及 JSON 內容 |
+| `tier_b_status_evidence.bats` | 1 `unit` | 驗證 `captureStatusEvidence` 的視窗狀態截圖檔名、DOM 文字、PNG 寬高與 Xvfb 畫面尺寸比對結果 |
 | `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
 | `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
@@ -321,6 +322,14 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | 測試 | 說明 |
 |---|---|
 | `tier_b_mode_evidence: unit tests pass (node --test)` | 執行 `tier-b-mode-evidence.test.mjs` 並確認結束碼為 0 |
+
+## test/bats/smoke/devel-test/tier_b_status_evidence.bats (1)
+
+`devel-test` 將模組與測試複製到 `/tierb/test/e2e/`（owv#283）。
+
+| 測試 | 說明 |
+|---|---|
+| `tier_b_status_evidence: unit tests pass (node --test)` | 執行 `tier-b-status-evidence.test.mjs` 並確認結束碼為 0 |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 
@@ -947,6 +956,12 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 - headed 的影格統計與首幀耗時檔名皆加上 `headed-`，兩份 JSON 皆含 `mode: 'headed'`。
 - 兩種模式的檔案可共存於同一目錄。
 - 傳入未知模式時同步拋出錯誤。
+
+## test/e2e/tier-b-status-evidence.test.mjs (1, node --test)
+
+由 `tier_b_status_evidence.bats` 在 `devel-test` 映像內執行，以暫存目錄及替身驗證 `captureStatusEvidence`（owv#283）。
+
+- 確認視窗狀態截圖與 JSON 的檔名，並驗證 JSON 記錄可見的 `#stream-status` DOM 文字、PNG 寬高、尺寸是否與 Xvfb 畫面相符，以及 `statusCaptured`。
 
 ## test/e2e/ (14, Playwright and Node checks)
 

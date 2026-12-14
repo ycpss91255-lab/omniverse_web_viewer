@@ -588,6 +588,7 @@ COPY script/ci/producer-loss-limits.json /tierb/script/ci/producer-loss-limits.j
 # TERMINAL_ESCALATION_MS they are bound to (the file has no imports).
 COPY test/e2e/tier-b-producer-loss.mjs test/e2e/tier-b-producer-loss.test.mjs /tierb/test/e2e/
 COPY test/e2e/tier-b-mode-evidence.mjs test/e2e/tier-b-mode-evidence.test.mjs /tierb/test/e2e/
+COPY test/e2e/tier-b-status-evidence.mjs test/e2e/tier-b-status-evidence.test.mjs /tierb/test/e2e/
 COPY apps/stream-only/src/streamStatus.js /tierb/apps/stream-only/src/
 
 # owv#194: the e2e driver scripts and config-dial spec are scanned by
