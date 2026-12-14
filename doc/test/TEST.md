@@ -64,7 +64,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `tier-b-visual.spec.ts`（Tier B，`tier-b-visual-e2e` job） | 4 `external` | 接真的外部系統：NVIDIA 的 `nvcr.io/nvidia/isaac-sim` 映像（digest 釘住）在 self-hosted GPU runner 上當 producer，斷言真的畫面不是黑的 |
 | 人工 GPU 驗收 | 5 `acceptance` | 維護者在真的 GPU 主機上開瀏覽器確認：`stream-only` 開機直接進 stream、不用點、有畫面。不在 CI 裡 |
 | 靜態檢查：ShellCheck（`devel-test`：`/lint/`、`/ci/*.sh`）、Hadolint（`devel-test`：`Dockerfile`）、eslint（`stream-only-build`：`stream-only`；`example` stage：`embedded-site-demo`）、`check_release_gates.py` 的 byte-compile（`release_gate_workflow.bats`） | 靜態檢查 | 不執行受測程式 |
-| coverage 門檻 | 門檻（目前沒有） | owv 現在沒有任何 coverage 門檻；#85 追蹤 JS 與 Python 90% 門檻，預定放在 `devel-test` stage 或 CI workflow |
+| coverage 門檻 | JS 與 Python 的行覆蓋率門檻（各 90%） | JS：`stream-core` 的 `npm test` 用 Node 測試執行器量測 `src/**` 的行覆蓋率，`--test-coverage-lines=90` 由 `stream-only-build` 與 `example` 兩個 stage 執行。Python：`test/coverage-gate/python.coveragerc` 設定 `source = /ci` 與 `fail_under = 90`，納入 `/ci` 下每個 `.py`（由 `script/ci/` 複製而來，包含 `script/ci/*.py`），未執行的檔案以 0% 計，沒有排除項目。Dockerfile 的 `devel-test` 透過 `.pth` 收集 bats 啟動的 Python 子行程覆蓋率，合併後以 `coverage report` 執行行覆蓋率門檻。Shell 沒有 coverage 門檻。 |
 
 ### 每一層在哪些階段執行（`main.yaml` 現況）
 
@@ -83,7 +83,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 - 靜態檢查不是全部都有跑：`packages/stream-core` 的 `lint` script 沒有任何 stage 執行，`example` stage 的 eslint 不在 CI 的 build 路徑上（見「與規範不一致的地方」）。
 - merge queue 只等 `gate` 一個 check（`script/ci/gate_result.py`，#109）。Workflow 以 `name: gate` 固定名稱，由 `required_check_name.bats` 離線驗證（owv#244）。
 - 手動 dispatch 跑第 1–3 層；第 4 層只在勾選 `run_tier_b` 或填了 `publish_image_tag` 時跑。
-- **即將改變**：#142 會讓 Tier B 不在 PR 上跑，只在 merge queue、push 到 main、tag、手動 dispatch 跑（第 4 層 PR 欄變成「不跑」）。#136 追蹤第 3 層缺少的「照部署方式啟動」：用 compose 起 `runtime` service（`env_file`、`init`、`restart` 等）目前沒有任何測試執行。
+- **即將改變**：#142 會讓 Tier B 不在 PR 上跑，只在 merge queue、push 到 main、tag、手動 dispatch 跑（第 4 層 PR 欄變成「不跑」）。#136 追蹤第 3 層缺少的「照部署方式啟動」：用 compose 起 `runtime` service（`env_file`、`init`、`restart` 等）尚無測試涵蓋此啟動方式。
 
 ### 指令對應
 
@@ -101,8 +101,8 @@ org 統一介面 `test --changed` / `test --all` / `test --level <unit|integrati
 
 | 規範（.github#55、#56、software_factory#59） | owv 現況 | 理由 |
 |---|---|---|
-| PR 只跑受變更影響的第 1–3 層 | 非文件變更就全量跑 | 第 1–3 層全部是 Docker build 裡的 `RUN`，選擇單位是整個 build；目前沒有依 suite 選擇的函式，也就沒有本機與 CI 共用的 `test --changed`；等 software_factory#59 的參考實作再對齊 |
-| mutation、全量 coverage 門檻在 PR 上只對變更的程式碼 | 沒有 mutation；coverage 門檻還不存在。#85 預定把門檻放在 `devel-test` stage，那裡每個 PR 都跑全量 | #85 的驗收條件只寫門檻放在 `devel-test` stage 或 CI workflow、失敗擋 build，沒有依 diff 選擇；放在 build stage 時本機 `just docker build test` 與 CI 得到同一個結果。是否改成 PR 只檢查變更的程式碼，待 #85 實作時決定 |
+| PR 只跑受變更影響的第 1–3 層 | 非文件變更就全量跑 | 第 1–3 層全部是 Docker build 裡的 `RUN`，選擇單位是整個 build；尚未提供依 suite 選擇的函式，也就沒有本機與 CI 共用的 `test --changed`；等 software_factory#59 的參考實作再對齊 |
+| mutation、全量 coverage 門檻在 PR 上只對變更的程式碼 | 尚無 mutation testing。JS 與 Python 的行覆蓋率門檻已實作（#85），每次建置執行對應 stage 的測試步驟時，都按各自設定的完整範圍檢查。 | 門檻由 Dockerfile 的 stage 執行，未依 PR diff 篩選程式碼。JS 門檻在 `stream-only-build` 與 `example` 執行，其中 `example` 只在 CI 建置，本機 `just docker build test` 不建置它，`stream-only-build` 的同一道門檻本機與 CI 相同；Python 門檻在 `devel-test`，本機與 CI 相同。純文件 PR（`viewer != true`）由 CI 跳過建置。 |
 | 第 4 層不在 PR 上跑 | 同 repo branch 的非文件 PR 會跑 Tier B | 由 #106 照 isaac#434 加入；#142 已決定拿掉（owner 2026-11-29） |
 | 第 5 層「無法在 CI 跑的實機／GPU 驗收須有紀錄，否則不發布」 | 人工驗收沒有 CI 可檢查的紀錄；CI 只強制第 4 層的 attestation（`require-picture-evidence`） | 由正式版 `vX.Y.Z` 必須經 owner 明確同意的流程把關；紀錄方式尚未定 |
 | 靜態檢查涵蓋所有自家程式碼 | `packages/stream-core` 有 `lint` script，但沒有任何 stage 執行它；`example` stage（example 的 eslint）不在 CI 與 `just docker build test` 的路徑上 | 現況記錄，尚未處理 |
