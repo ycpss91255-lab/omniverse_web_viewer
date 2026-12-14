@@ -114,8 +114,9 @@ on:
 
 jobs:
   # ------------------------- 變更範圍（#106） --------------------------------
-  # 託管建置依 `build`，runtime-boot 和 Tier B 依 `viewer` 決定執行範圍。
-  # 規則見 script/ci/changed_scope.py。刻意沒有 `if:`，所以它永遠會跑、不會被
+  # 其他 job 依這裡的 `viewer` 決定要不要跑：push 到 main、tag、手動 dispatch
+  # 一律 true；PR 只要改到任何一個不是文件的檔案就是 true（規則與理由見
+  # script/ci/changed_scope.py）。刻意沒有 `if:`，所以它永遠會跑、不會被
   # SKIPPED -- tier-b-visual-e2e needs 它，而一個被跳過的 need 會連帶跳過
   # Tier B（見 tier-b-visual-e2e 上方關於 needs 的說明）。
   changes:
@@ -124,7 +125,6 @@ jobs:
       contents: read
     outputs:
       viewer: ${{ steps.scope.outputs.viewer }}
-      build: ${{ steps.scope.outputs.build }}
     steps:
       - name: Checkout (full history, so base...head can be diffed)
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -172,11 +172,11 @@ jobs:
         run: bash ./.base/script/ci/check_commit_attribution.sh
 
   call-docker-build:
-    # 只改命令表輸入以外的文件時跳過建置。tag 上 `build` 一律是 true，所以發版
+    # 只改文件的 PR 不 build（#106）。tag 上 `viewer` 一律是 true，所以發版
     # 路徑的 build 不受影響；`changes` 沒成功時這裡被跳過，call-release 與
     # publish-image 要求它 success，因此是 fail-closed。
     needs: [changes]
-    if: needs.changes.outputs.build == 'true'
+    if: needs.changes.outputs.viewer == 'true'
     # Builds and tests; pushes nothing (build-worker passes push: false to every
     # build and carries no registry login). Read is all it can justify.
     permissions:
@@ -218,10 +218,10 @@ jobs:
   # 的值等於 setup.toml、SIGTERM 後會結束，最後一律收掉。runtime 不需要 GPU，
   # 跑在 hosted runner。
   #
-  # 依 `viewer` 範圍執行，push main、tag、dispatch 一律是 true。
-  # 它是發版的前提：call-release 與 publish-image
+  # 執行時機與 call-docker-build 相同（`viewer` 範圍；push main、merge_group、
+  # tag、dispatch 一律是 true）。它是發版的前提：call-release 與 publish-image
   # 都 needs 它、publish-image 要求它 success，gate 也 needs 它，
-  # check_release_gates.py 擋住這些接線被拿掉。代價是每次 viewer 範圍內的 PR
+  # check_release_gates.py 擋住這些接線被拿掉。代價是每次 build 範圍內的 PR
   # 多一次 runtime build（含兩個 app 的 node build）。
   runtime-boot:
     needs: [changes]

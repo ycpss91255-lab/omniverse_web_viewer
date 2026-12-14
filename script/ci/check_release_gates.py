@@ -868,7 +868,8 @@ RUNTIME_BOOT_SUCCESS_TESTS = frozenset(
     )
 )
 
-# runtime-boot（#136）的 job 條件是 viewer 範圍判斷，兩種寫法（運算元前後對調）。
+# runtime-boot（#136）的 job 條件：和 call-docker-build 同一個 viewer 範圍
+# 判斷，兩種寫法（運算元前後對調）。
 RUNTIME_BOOT_SCOPE_TESTS = frozenset(
     (
         "needs.changes.outputs.viewer=='true'",
@@ -1874,12 +1875,12 @@ def check(wf):
         boot_if = wf.condition(RUNTIME_BOOT)
         if canon_key(boot_if or "") not in RUNTIME_BOOT_SCOPE_TESTS:
             violation(
-                "runtime-boot-runs-on-viewer-scope",
-                "%s's condition must be the viewer-scope test "
-                "(\"needs.changes.outputs.viewer == 'true'\", or with the operands "
-                "reversed). `gate` counts a skipped job as passed, so a narrower "
-                "condition silently stops the boot check on viewer-scope changes. "
-                "if: %s"
+                "runtime-boot-runs-when-the-build-does",
+                "%s's condition is not the viewer-scope test call-docker-build "
+                "uses (\"needs.changes.outputs.viewer == 'true'\", or that "
+                "with the operands reversed). `gate` counts a skipped job as "
+                "passed, so a narrower condition stops the boot check running "
+                "on PRs without anything turning red. if: %s"
                 % (RUNTIME_BOOT, boot_if or "<absent>"),
             )
 
