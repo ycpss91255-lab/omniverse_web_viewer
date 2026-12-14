@@ -226,3 +226,18 @@ setup() {
   assert_equal "${status}" 1
   assert_output --partial "devel-tset"
 }
+
+@test "check_test_floor.py: Bats 套件總數已達下限但報告缺少一個宣告的檔案時以狀態碼 1 結束並回報該檔案 (#302)" {
+  local reports="${BATS_TEST_TMPDIR}/reports"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${reports}"
+  printf '%s\n' '{"suites":[{"id":"bats-repo","runner":"bats","stage":"devel-test","min":3,"files":["test/bats/smoke/devel-test/a.bats","test/bats/smoke/devel-test/b.bats"]}]}' > "${floor}"
+  printf '%s\n' '{"files":{"test/bats/smoke/devel-test/a.bats":3}}' > "${reports}/bats.json"
+
+  run python3 /ci/check_test_floor.py check --stage devel-test --reports "${reports}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output --partial "bats-repo"
+  assert_output --partial "missing: test/bats/smoke/devel-test/b.bats"
+}

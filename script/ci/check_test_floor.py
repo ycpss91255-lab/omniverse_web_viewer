@@ -104,6 +104,10 @@ def main():
                     detail = f"; missing: {', '.join(missing)}"
                 print(f"{suite['id']}: {total} < {minimum}{detail}", file=sys.stderr)
                 exit_code = 1
+            elif runner == "bats" and missing:
+                for path in missing:
+                    print(f"{suite['id']}: missing: {path}", file=sys.stderr)
+                exit_code = 1
             if runner == "node":
                 for path in missing:
                     print(f"{suite['id']}: missing: {path}", file=sys.stderr)
