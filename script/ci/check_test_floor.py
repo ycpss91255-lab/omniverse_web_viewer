@@ -10,6 +10,10 @@ import sys
 
 TEST_FILE_PATTERNS = ("*.bats", "*.test.js", "*.test.mjs", "*.spec.ts")
 EXCLUDED_DIRS = {"node_modules", ".git"}
+EXCLUDED_SUBTREES = {
+    (".base", "test", "bats"),
+    (".base", "test", "fixtures"),
+}
 
 
 def count_playwright_tests(suites, reported_files, suite_id, collected):
@@ -96,6 +100,7 @@ def main():
             for path in args.root.rglob(pattern)
             if path.is_file()
             and EXCLUDED_DIRS.isdisjoint(path.relative_to(args.root).parts[:-1])
+            and path.relative_to(args.root).parts[:3] not in EXCLUDED_SUBTREES
         }
         unassigned = discovered - owners.keys()
         for path in sorted(unassigned):

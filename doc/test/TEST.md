@@ -569,9 +569,9 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 ## 測試收集數量下限（test/test-floor.json）
 
 - `test/test-floor.json` 獨立於 `TEST.md`，每個套件都有 `id`、`runner`（`bats`、`node` 或 `playwright`）、`stage`、`min` 和 `files`。Tier B 設定 `"count": "collected"`，因為執行需要 GPU，hosted CI 透過 `--list` 收集案例。
-- Dockerfile 的 `devel-test` 檢查 `bats-repo`、`bats-base`、`node-warmup`、`node-producer-loss`，`stream-only-build` 檢查 `node-stream-core`、`node-stream-only`，`example` 檢查 `node-example`，`e2e-test` 檢查 `chromium`、`chromium-loopback`、`chromium-tier-b`。`changes` job 無條件執行 `check_test_floor.py inventory`，檢查 `unassigned`、`duplicate`、`stale` 和 `basename collision`。
+- Dockerfile 的 `devel-test` 檢查 `bats-repo`、`bats-base`、`node-warmup`、`node-producer-loss`，`stream-only-build` 檢查 `node-stream-core`、`node-stream-only`，`example` 檢查 `node-example`，`e2e-test` 檢查 `chromium`、`chromium-loopback`、`chromium-tier-b`。`changes` job 無條件執行 `check_test_floor.py inventory`，略過 `node_modules`、`.git` 及上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍清查 `.base/dist/test` 及其餘路徑，並檢查 `unassigned`、`duplicate`、`stale` 和 `basename collision`。
 - Bats 以 `bats --count` 計算收集的案例，使用 `skip` 的案例仍會計入。Node 計算通過的案例。Playwright hosted 專案計算已完成且未跳過的案例，重試在 JSON 報告中仍是同一筆案例，因此只計一次。Tier B 計算收集的案例。
-- 同一次清查也會掃描繼承自 `.base` 的 Bats 測試，`bats-base` 包含 `.base/dist/test/bats/smoke/` 下的 4 個檔案。`.base/` 維持原樣。若 `just base upgrade` 變更這些檔案或案例數，須在該升級 PR 更新下限設定。
+- 清查略過上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍掃描 `.base/dist/test` 中匯出的測試及其餘路徑。`bats-base` 包含 `.base/dist/test/bats/smoke/` 下的 4 個檔案。若 `just base upgrade` 變更這些檔案或案例數，須在該升級 PR 更新下限設定。
 - 降低 `min` 或移除任何套件或檔案條目，必須另立 commit，並在 commit 訊息中說明原因。提高 `min` 可併入新增測試的同一個 commit 或 PR。稽核時先執行 `git log -p origin/main..HEAD -- test/test-floor.json`，再對每筆下修執行 `git show --format=full --name-only <sha>`。
 
 ## test/bats/smoke/devel-test/test_collection_floor.bats
@@ -588,6 +588,9 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_test_floor.py: 清查發現套件列出的檔案已不在磁碟上時以狀態碼 1 結束並回報 stale 與該檔案路徑 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證套件列出的檔案已不在磁碟上時，會回報 `stale`、套件 ID 與檔案的相對路徑，並以狀態碼 1 結束。 |
 | `check_test_floor.py: Playwright 報告存在但完成的非跳過測試數低於下限時以狀態碼 1 結束並回報 1 < 2 (#302)` | 執行 `/ci/check_test_floor.py check`，Playwright 報告含一個通過與一個跳過的測試、下限為 2 時，驗證只計入完成的非跳過測試，會回報套件 ID 與 `1 < 2` 並以狀態碼 1 結束。 |
 | `check_test_floor.py: 清查發現兩個來源目錄有同名 Bats 檔會在 /smoke_test 攤平時互相覆蓋，以狀態碼 1 結束並回報 basename collision 與兩個路徑 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證不同目錄中的同名 Bats 測試檔會觸發 `basename collision`，依序列出排序後的相對路徑，並以狀態碼 1 結束。 |
+| `check_test_floor.py: 清查略過 .base/test 內的同名 Bats 檔並以狀態碼 0 結束 (#302)` | 在 `.base/test/bats` 下建立同名 Bats 檔，並建立一個已列入套件的檔案，驗證清查成功且輸出不含 `.base/test` 與 `basename collision`。 |
+| `check_test_floor.py: 清查只回報 .base/dist/test 內未列入套件的 Bats 檔並以狀態碼 1 結束 (#302)` | 在相同目錄結構中加入未列入套件的 `.base/dist/test/bats/y_spec.bats`，驗證清查失敗且只回報該檔案為 `unassigned`。 |
+| `check_test_floor.py: 清查使用實際建置上下文與下限檔時以狀態碼 0 結束 (#302)` | 使用 devel-test 執行 Bats 時掛載的 `/ctx-snapshot` 及其中的 `test/test-floor.json`，驗證包含 `.base/test/bats` 上游測試的實際建置上下文可通過清查且無輸出。 |
 | `node_test_floor.mjs: 報告以測試檔路徑為鍵並記錄該檔案通過的兩個測試 (#302)` | 以 `node --test --test-reporter=/ci/node_test_floor.mjs` 執行含兩個通過測試的 fixture 並設定 `NODE_TEST_FLOOR_REPORT`，驗證報告的 `files` 以該測試檔的絕對路徑為鍵、值為 2。 |
 | `check_test_floor.py: devel-test 階段缺少 Node 報告時以狀態碼 1 結束並回報套件 ID 與 node.json (#302)` | 執行 `/ci/check_test_floor.py check --stage devel-test`，驗證報告目錄為空時會回報 `node-example` 與 `missing report: node.json`，並以狀態碼 1 結束。 |
 | `check_test_floor.py: Playwright 套件的案例數已達下限但報告缺少一個宣告的檔案時以狀態碼 1 結束並回報該檔案 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證 Playwright 套件即使達到下限，仍會在報告缺少宣告的檔案時回報套件 ID 與檔案路徑，並以狀態碼 1 結束。 |

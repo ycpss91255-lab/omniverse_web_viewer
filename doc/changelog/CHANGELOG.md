@@ -12,7 +12,7 @@
 - `check_test_floor.py check` 依階段加總各套件的案例數，低於下限時回報套件 ID 與 `actual < required` 並以狀態碼 1 結束。 (owv#302)
 - `check_test_floor.py check` 對 Bats 檢查報告是否缺少宣告檔案或有檔案收集數為零，對 Node 檢查每個宣告檔案的通過數，對 Playwright 讀取各專案的 JSON 報告並檢查宣告檔案。缺少報告或檔案、Bats 收集數為零或 Node 通過數為零時，回報套件 ID 並以狀態碼 1 結束。 (owv#302)
 - `check_test_floor.py check` 在指定階段沒有套件時回報 `no suites for stage` 與階段名稱。遇到無效的 `min`（0、負數、布林或非整數）時回報套件 ID 與該值。兩種情況皆以狀態碼 1 結束。 (owv#302)
-- `check_test_floor.py inventory` 辨識 `*.bats`、`*.test.js`、`*.test.mjs` 和 `*.spec.ts`，略過 `node_modules` 和 `.git`，發現 `unassigned`、`duplicate`（列出所屬套件 ID）、`stale` 或 Bats `basename collision` 時回報問題並以狀態碼 1 結束。 (owv#302)
+- `check_test_floor.py inventory` 辨識 `*.bats`、`*.test.js`、`*.test.mjs` 和 `*.spec.ts`，略過 `node_modules`、`.git` 及上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍清查 `.base/dist/test` 及其餘路徑。發現 `unassigned`、`duplicate`（列出所屬套件 ID）、`stale` 或 Bats `basename collision` 時回報問題並以狀態碼 1 結束。新增清查回歸測試，涵蓋模擬的儲存庫目錄、匯出測試目錄與實際建置上下文。 (owv#302)
 - `check_test_floor.py collect-bats` 將攤平於 `/smoke_test` 的 Bats 測試檔對回宣告路徑，並記錄各檔案的 `bats --count` 結果。 (owv#302)
 - `script/ci/node_test_floor.mjs` 報告器照常輸出 TAP，設定 `NODE_TEST_FLOOR_REPORT` 時寫出 `{"files": {path: passing count}}`，記錄每個測試檔案的通過數。 (owv#302)
 - `devel-test` 在執行 Bats 並驗證 Python 覆蓋率後檢查下限。 (owv#302)

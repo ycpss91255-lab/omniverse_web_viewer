@@ -152,6 +152,57 @@ setup() {
   assert_output --partial ".base/test/smoke/shared/same.bats"
 }
 
+@test "check_test_floor.py: 清查略過 .base/test 內的同名 Bats 檔並以狀態碼 0 結束 (#302)" {
+  local root="${BATS_TEST_TMPDIR}/root"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${root}/.base/test/bats/unit" "${root}/.base/test/bats/integration" \
+    "${root}/test/bats/smoke/devel-test"
+  touch "${root}/.base/test/bats/unit/x_spec.bats" \
+    "${root}/.base/test/bats/integration/x_spec.bats" \
+    "${root}/test/bats/smoke/devel-test/a.bats"
+  printf '%s\n' '{"suites":[{"id":"bats-repo","runner":"bats","stage":"devel-test","min":1,"files":["test/bats/smoke/devel-test/a.bats"]}]}' > "${floor}"
+
+  run python3 /ci/check_test_floor.py inventory --root "${root}" --floor "${floor}"
+
+  assert_equal "${status}" 0
+  refute_output --partial ".base/test"
+  refute_output --partial "basename collision"
+}
+
+@test "check_test_floor.py: 清查只回報 .base/dist/test 內未列入套件的 Bats 檔並以狀態碼 1 結束 (#302)" {
+  local root="${BATS_TEST_TMPDIR}/root"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${root}/.base/test/bats/unit" "${root}/.base/test/bats/integration" \
+    "${root}/test/bats/smoke/devel-test"
+  touch "${root}/.base/test/bats/unit/x_spec.bats" \
+    "${root}/.base/test/bats/integration/x_spec.bats" \
+    "${root}/test/bats/smoke/devel-test/a.bats"
+  printf '%s\n' '{"suites":[{"id":"bats-repo","runner":"bats","stage":"devel-test","min":1,"files":["test/bats/smoke/devel-test/a.bats"]}]}' > "${floor}"
+
+  mkdir -p "${root}/.base/dist/test/bats"
+  touch "${root}/.base/dist/test/bats/y_spec.bats"
+
+  run python3 /ci/check_test_floor.py inventory --root "${root}" --floor "${floor}"
+
+  assert_equal "${status}" 1
+  assert_output "unassigned: .base/dist/test/bats/y_spec.bats"
+}
+
+@test "check_test_floor.py: 清查使用實際建置上下文與下限檔時以狀態碼 0 結束 (#302)" {
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  test -d /ctx-snapshot/.base/test/bats/unit
+  test -d /ctx-snapshot/.base/test/bats/integration
+  cp /ctx-snapshot/test/test-floor.json "${floor}"
+
+  run python3 /ci/check_test_floor.py inventory --root /ctx-snapshot --floor "${floor}"
+
+  assert_equal "${status}" 0
+  assert_output ""
+}
+
 @test "node_test_floor.mjs: 報告以測試檔路徑為鍵並記錄該檔案通過的兩個測試 (#302)" {
   local fixture="${BATS_TEST_TMPDIR}/pair.test.mjs"
   local report="${BATS_TEST_TMPDIR}/node.json"
