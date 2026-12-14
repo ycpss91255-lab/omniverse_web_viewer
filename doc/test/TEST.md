@@ -47,6 +47,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `tier_b_mode_evidence.bats` | 1 `unit` | 以固定輸入與暫存目錄驗證 `writeModeEvidence` 的檔名及 JSON 內容 |
 | `tier_b_status_evidence.bats` | 1 `unit` | 驗證 `captureStatusEvidence` 的視窗狀態截圖檔名、DOM 文字、PNG 寬高與 Xvfb 畫面尺寸比對結果 |
 | `tier_b_picture_evidence.bats` | 1 `unit` | 驗證 `recordPictureEvidence` 依專案名稱選擇模式、擷取視窗與決定是否繼續產生 attestation |
+| `tier_b_spec_wiring.bats` | 1 `unit` | 檢查 Playwright spec 的畫面證據與視窗擷取函式匯入，以及畫面證據函式的呼叫次數 |
 | `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
 | `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
@@ -342,6 +343,14 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | 測試 | 說明 |
 |---|---|
 | `tier_b_picture_evidence: unit tests pass (node --test)` | 執行 `tier-b-picture-evidence.test.mjs` 並確認結束碼為 0 |
+
+## test/bats/smoke/devel-test/tier_b_spec_wiring.bats (1)
+
+在 `devel-test` 讀取 `/tierb/test/e2e/tier-b-visual.spec.ts`，檢查畫面證據的接線（owv#283）。
+
+| 測試 | 說明 |
+|---|---|
+| `tier_b_spec_wiring: the spec imports the evidence and window capture helpers` | 用 `grep` 確認 spec 分別從 `tier-b-picture-evidence.mjs` 與 `tier-b-window-capture.mjs` 各匯入一次 `recordPictureEvidence` 與 `captureWindow`，且只有一行含有 `await recordPictureEvidence({` |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 
@@ -1055,7 +1064,7 @@ ONE test that owns ONE session, asserting five properties of it in order. It wra
 
 ## Where they run
 
-- bats: `devel-test` stage. The single `bats /smoke_test/` run is measured for Python line coverage of `/ci/*.py` and followed by `coverage report`, which fails the stage below 90% (#85; config `test/coverage-gate/python.coveragerc`). The stage `COPY`s `test/bats/smoke/devel-test/` into `/smoke_test/`, on top of `.base/test/smoke/` (the shared specs + `test_helper.bash`); both trees flatten into that one directory, so `load "${BATS_TEST_DIRNAME}/test_helper"` resolves and `bats /smoke_test/` runs repo and base specs together. The directory name IS the stage name (base ADR-00000012): every spec sits under `devel-test/` because that is the only stage in this repo that runs bats. `derive_image_tag.bats`, `tier_b_visual_e2e.bats`, `tier_b_producer.bats`, `tier_b_warmup.bats`, `tier_b_runner.bats`, `release_gate_workflow.bats` and `example_demo.bats` could not run anywhere else in any case (`/ci/`, `/e2e-producer/`, `/tierb/`, `/workflows/` and `/examples/` exist only here); `omniverse_web_viewer_env.bats` asserts `/app/*/dist` + `/entrypoint.sh`, which `runtime` also has, but `runtime-test` runs `RUNTIME_SMOKE_CMD` (serve + curl) rather than bats, so a `shared/` tree would name a second consumer that does not exist -- add a runtime-test bats block first, then move that one file. That stage also ShellCheck-lints `script/ci/` (copied to `/ci/`), which nothing was linting before #66.
+- bats: `devel-test` stage. The single `bats /smoke_test/` run is measured for Python line coverage of `/ci/*.py` and followed by `coverage report`, which fails the stage below 90% (#85; config `test/coverage-gate/python.coveragerc`). The stage `COPY`s `test/bats/smoke/devel-test/` into `/smoke_test/`, on top of `.base/test/smoke/` (the shared specs + `test_helper.bash`); both trees flatten into that one directory, so `load "${BATS_TEST_DIRNAME}/test_helper"` resolves and `bats /smoke_test/` runs repo and base specs together. The directory name IS the stage name (base ADR-00000012): every spec sits under `devel-test/` because that is the only stage in this repo that runs bats. `derive_image_tag.bats`, `tier_b_visual_e2e.bats`, `tier_b_producer.bats`, `tier_b_warmup.bats`, `tier_b_runner.bats`, `tier_b_spec_wiring.bats`, `release_gate_workflow.bats` and `example_demo.bats` could not run anywhere else in any case (`/ci/`, `/e2e-producer/`, `/tierb/`, `/workflows/` and `/examples/` exist only here); `omniverse_web_viewer_env.bats` asserts `/app/*/dist` + `/entrypoint.sh`, which `runtime` also has, but `runtime-test` runs `RUNTIME_SMOKE_CMD` (serve + curl) rather than bats, so a `shared/` tree would name a second consumer that does not exist -- add a runtime-test bats block first, then move that one file. That stage also ShellCheck-lints `script/ci/` (copied to `/ci/`), which nothing was linting before #66.
 - `example` stage（#116）：build-worker 的 `extra_stages`（`e2e-test,example`），每個非純文件的 PR（`changes` job 判定 `viewer == true`）在 hosted builder 上 build，跑展示站的 eslint、`npm -w embedded-site-demo test`、`vite build` 與 sentinel 檢查。本機用 `just docker build example`；`just docker build test` 不 build 它，但 `ci_stage_coverage.bats` 會在它被移出 CI 時紅。
 - node: each package's build stage (`stream-only-build` runs stream-core + stream-only tests; the `example` stage runs stream-core + example tests) and locally via `npm -w <pkg> test`. One exception is not a package: `test/e2e/tier-b-warmup.test.mjs` runs under `node --test` in `devel-test`, invoked by `tier_b_warmup.bats` against the `/tierb/` copy (the module, its test, the spec and `script/ci/visual_thresholds.json`, kept at their repo-relative paths). It also checks the `toString()`-injected reducer in Node (owv#264). stream-core's run carries the 90% line-coverage gate in both stages (#85).
 - runtime smoke: `runtime-test` stage serves BOTH app dists and curls each for 200, then runs two POSTURE REGRESSION GUARDS against the same image (none of the three is counted above; they are stage gates, not spec files):

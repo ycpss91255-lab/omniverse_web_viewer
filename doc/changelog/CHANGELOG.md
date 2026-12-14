@@ -9,7 +9,7 @@
 
 ### Added
 - test：新增 `captureStatusEvidence`（`test/e2e/tier-b-status-evidence.mjs`），擷取視窗狀態截圖 `headed-tier-b-window-status.png`，並寫出 `headed-tier-b-window-status.json`，記錄 `#stream-status` 的 DOM 文字、PNG 寬高、尺寸是否與 Xvfb 畫面相符，以及 `statusCaptured`。目前僅供測試，尚未接入 Playwright spec（owv#283）。
-- test：新增 `recordPictureEvidence`（`test/e2e/tier-b-picture-evidence.mjs`），依專案名稱選擇 headed 或 headless 模式並寫出對應證據。headed 模式另擷取 `headed-tier-b-window.png`，並回傳 `continueToAttestation: false`。目前僅供測試，尚未接入 Playwright spec（owv#283）。
+- test：Playwright spec `test/e2e/tier-b-visual.spec.ts` 在畫面斷言通過且已設定 `OWV_ARTIFACT_DIR` 時呼叫 `recordPictureEvidence`（`test/e2e/tier-b-picture-evidence.mjs`），依專案名稱寫出對應模式的證據，並傳入 `captureWindow`。有頭模式會擷取 `headed-tier-b-window.png`，回傳 `continueToAttestation: false`，讓 spec 在 attestation 與 producer 消失判定階段之前結束（owv#283）。
 - test：新增 `writeModeEvidence`（`test/e2e/tier-b-mode-evidence.mjs`），依模式寫出影格統計與首幀耗時 JSON。headless 沿用既有檔名，headed 的檔名加上 `headed-`，兩份 JSON 皆含 `mode` 欄位。附 Node 單元測試，目前僅供測試，尚未接入 Playwright spec（owv#283）。
 - CI：Tier B runner（`test/e2e/run-tier-b.sh`）以 `-displayfd` 與 `-nolisten tcp` 啟動 Xvfb，先執行 `chromium-tier-b-headed`，再執行既有的 headless 專案 `chromium-tier-b`。驗收門檻仍由 headless 的結束碼決定（owv#283）。`e2e-test` 映像已包含 Xvfb。runner 收到 `INT` 或 `TERM` 時也會停掉 Xvfb、serve 與 Playwright。如果 Xvfb 在有頭模式執行期間退出，runner 會終止該 Playwright 行程群組、回報有頭模式失敗，並繼續執行 headless 關卡。runner 在有頭模式結束並停止 Xvfb 後，等待 `OWV_HEADED_SETTLE_SECONDS` 指定的秒數（預設 5 秒），再啟動 headless。相關回歸測試收錄於 `tier_b_runner.bats`，共 4 個案例。
 - test：`e2e-test` 映像安裝 `xvfb` 與 ImageMagick，並新增 `captureWindow` 輔助函式（`test/e2e/tier-b-window-capture.mjs`），用於擷取整個 Xvfb 畫面。`tier-b-window-capture.check.mjs` 使用實際的 Xvfb 與有頭模式 Chromium 驗證擷取結果（owv#283）。
