@@ -3431,3 +3431,80 @@ PY
   refute_output --partial 'is asserted as a label set'
   refute_output --partial '`[self-hosted, gpu]` is asserted'
 }
+
+# why: owv#282 -- Successful acceptance must upload both saved artifacts, and
+# upload-artifact skips the hidden evidence directory unless explicitly enabled.
+@test "tier-b upload evidence contract: success also uploads the evidence dir, hidden files included" {
+  run python3 - "${WORKFLOW}" "/tier-b-spec/tier-b-visual.spec.ts" <<'PY'
+from pathlib import Path
+import sys
+
+import yaml
+
+workflow = yaml.safe_load(Path(sys.argv[1]).read_text(encoding="utf-8"))
+steps = workflow["jobs"]["tier-b-visual-e2e"]["steps"]
+uploads = [
+    step for step in steps
+    if step.get("uses", "").startswith("actions/upload-artifact@")
+    and step.get("with", {}).get("name") == "tier-b-visual-e2e-evidence"
+]
+if len(uploads) != 1:
+    sys.exit(f"Expected one tier-b-visual-e2e-evidence upload step, found {len(uploads)}")
+
+upload = uploads[0]
+inputs = upload["with"]
+errors = []
+for key, expected in (("path", ".tier-b-artifacts"), ("if-no-files-found", "warn")):
+    if inputs.get(key) != expected:
+        errors.append(f"{key} must be {expected!r}, got {inputs.get(key)!r}")
+
+hidden = inputs.get("include-hidden-files")
+if hidden is not True and not (isinstance(hidden, str) and hidden.lower() == "true"):
+    errors.append(f"include-hidden-files must be true, got {hidden!r}")
+
+condition = str(upload.get("if")).strip()
+if condition.startswith("${{") and condition.endswith("}}"):
+    condition = condition[3:-2].strip()
+
+flags = []
+for term in condition.split("||"):
+    term = term.strip()
+    left, operator, right = term.partition("==")
+    if term == "failure()":
+        flags.append(0)
+    elif term == "cancelled()":
+        flags.append(1)
+    elif (
+        operator
+        and left.strip() == "steps.acceptance.outcome"
+        and right.strip() in ("'success'", '"success"')
+    ):
+        flags.append(2)
+    else:
+        sys.exit(f"Unknown Tier B upload condition term: {term!r}")
+
+for environment, expected in (
+    ((False, False, True), True),
+    ((True, False, False), True),
+    ((False, True, False), True),
+    ((False, False, False), False),
+):
+    runs = any(environment[flag] for flag in flags)
+    if runs != expected:
+        failure, cancelled, acceptance_succeeded = environment
+        errors.append(
+            f"failure={failure}, cancelled={cancelled}, "
+            f"acceptance_succeeded={acceptance_succeeded}: "
+            f"expected upload to run={expected}, got {runs}"
+        )
+
+spec = Path(sys.argv[2]).read_text(encoding="utf-8")
+for call in ("saveArtifact('tier-b-frame-stats.json'", "saveArtifact('tier-b-frame.png'"):
+    if call not in spec:
+        errors.append(f"Tier B spec is missing {call!r}")
+
+if errors:
+    sys.exit("\n".join(errors))
+PY
+  assert_success
+}
