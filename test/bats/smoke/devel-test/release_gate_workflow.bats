@@ -3538,3 +3538,107 @@ PY
 
   return "${failed}"
 }
+
+# why: owv#282 -- PR comments must report the Tier B verdict and evidence links
+# without copying untrusted stats into Markdown.
+@test "tier-b PR comment rendering: renders verdict, metrics and distinct artifact/run links; missing stats shown as unavailable" {
+  local stats="${BATS_TEST_TMPDIR}/stats.json"
+  local invalid_stats="${BATS_TEST_TMPDIR}/invalid-stats.json"
+  local hostile_stats="${BATS_TEST_TMPDIR}/hostile-stats.json"
+  local artifact_url='https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123/artifacts/456'
+  local run_url='https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123'
+
+  cat >"${stats}" <<'JSON'
+{
+  "width": 1920,
+  "height": 1080,
+  "meanLuma": 87.5,
+  "maxLuma": 255,
+  "brightFraction": 0.4125,
+  "patchFraction": 0.0625,
+  "sampled": 4096
+}
+JSON
+  printf '%s\n' '{invalid JSON' >"${invalid_stats}"
+  cat >"${hostile_stats}" <<'JSON'
+{
+  "width": "@evil [x](http://x)",
+  "height": 1080,
+  "meanLuma": "@evil [x](http://x)",
+  "brightFraction": "0.4125",
+  "patchFraction": "@evil [x](http://x)"
+}
+JSON
+
+  _assert_pr_comment() {
+    local result="$1" stats_path="$2" artifact="$3" expected
+    expected="$(cat)"
+    run python3 -I /ci/tier_b_pr_evidence.py render --result "${result}" \
+      --stats "${stats_path}" --artifact-url "${artifact}" --run-url "${run_url}"
+    assert_success || return 1
+    assert_output "${expected}"
+  }
+
+  _assert_pr_comment success "${stats}" "${artifact_url}" <<'MARKDOWN'
+### Tier B 視覺驗收：成功
+
+- 解析度：1920 x 1080
+- 平均亮度：87.5
+- 亮區比例：0.4125
+- 區塊比例：0.0625
+- 驗收產物：[下載驗收產物](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123/artifacts/456)
+- 工作流程：[查看執行紀錄](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123)
+MARKDOWN
+
+  _assert_pr_comment failure "${BATS_TEST_TMPDIR}/missing-stats.json" "${artifact_url}" <<'MARKDOWN'
+### Tier B 視覺驗收：失敗
+
+- 解析度：不可用
+- 平均亮度：不可用
+- 亮區比例：不可用
+- 區塊比例：不可用
+- 驗收產物：[下載驗收產物](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123/artifacts/456)
+- 工作流程：[查看執行紀錄](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123)
+MARKDOWN
+
+  _assert_pr_comment cancelled "${invalid_stats}" '' <<'MARKDOWN'
+### Tier B 視覺驗收：取消
+
+- 解析度：不可用
+- 平均亮度：不可用
+- 亮區比例：不可用
+- 區塊比例：不可用
+- 驗收產物：不可用
+- 工作流程：[查看執行紀錄](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123)
+MARKDOWN
+
+  _assert_pr_comment success "${hostile_stats}" "${artifact_url}" <<'MARKDOWN'
+### Tier B 視覺驗收：成功
+
+- 解析度：不可用
+- 平均亮度：不可用
+- 亮區比例：不可用
+- 區塊比例：不可用
+- 驗收產物：[下載驗收產物](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123/artifacts/456)
+- 工作流程：[查看執行紀錄](https://github.com/ycpss91255-lab/omniverse_web_viewer/actions/runs/123)
+MARKDOWN
+  refute_output --partial '@evil'
+
+  run python3 -I - "${stats}" /tier-b-spec/tier-b-visual.spec.ts <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+
+stats_keys = set(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
+spec = Path(sys.argv[2]).read_text(encoding="utf-8")
+interface = re.search(r"\binterface\s+FrameStats\s*\{([^}]*)\}", spec)
+if interface is None:
+    sys.exit("FrameStats interface is missing")
+
+frame_stats_keys = set(re.findall(r"^\s*(\w+)\s*\??:", interface[1], re.MULTILINE))
+if stats_keys != frame_stats_keys:
+    sys.exit(f"Stats fixture keys {sorted(stats_keys)} differ from FrameStats {sorted(frame_stats_keys)}")
+PY
+  assert_success
+}

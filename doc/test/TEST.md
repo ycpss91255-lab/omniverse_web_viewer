@@ -595,7 +595,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
 | `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
 
-## test/bats/smoke/devel-test/release_gate_workflow.bats (224)
+## test/bats/smoke/devel-test/release_gate_workflow.bats (225)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
 
@@ -778,6 +778,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `gates: the module docstring says the runner labels are at least self-hosted and gpu` | owv#232 -- 以 `ast.get_docstring` 讀 checker 模組 docstring（不 import 執行、不 regex 掃原始碼），第 7 項要寫成「至少含 `self-hosted` 與 `gpu`」（`at least `self-hosted` and `gpu``），不再寫成恰好 `[self-hosted, gpu]` |
 | `tier-b upload evidence contract: success also uploads the evidence dir, hidden files included` | owv#282 — 驗證成功、失敗與取消時都會上傳 `.tier-b-artifacts`，並以 `include-hidden-files: true` 包含隱藏目錄。也確認 Tier B spec 會儲存截圖與統計資料。 |
 | `tier-b queue ref parsing: merge-queue refs yield the PR number, other refs yield none` | owv#282 — 驗證 `script/ci/tier_b_pr_evidence.py parse-ref` 能從 `gh-readonly-queue/main/pr-<N>-<sha>` 取得 PR 編號，接受有無 `refs/heads/` 前綴的 ref，遇到不符格式的 ref（main、pr-0、非十六進位 SHA、額外路徑、其他目標分支或空字串）時不輸出。 |
+| `tier-b PR comment rendering: renders verdict, metrics and distinct artifact/run links; missing stats shown as unavailable` | owv#282 — 驗證繁體中文驗收結果、數值與兩個獨立連結，並確認缺漏或無效的統計資料及空白的產物網址會顯示為不可用。 |
 
 `script/ci/check_release_gates.sh` and `script/ci/check_release_gates.py` are the checker, not counted specs.
 
