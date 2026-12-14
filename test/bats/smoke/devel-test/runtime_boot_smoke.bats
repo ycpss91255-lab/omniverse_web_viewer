@@ -151,6 +151,13 @@ _write_docker_stub() {
     '    ;;' \
     '  kill) : > "${state}/killed" ;;' \
     '  compose | rm) : > "${state}/removed" ;;' \
+    '  run)' \
+    '    case " $* " in' \
+    '      *" -d "*) echo busycid ;;' \
+    '    esac' \
+    '    ;;' \
+    '  wait) echo "${STUB_BUSY_EXIT:-1}" ;;' \
+    '  logs) echo "Error: listen EADDRINUSE: address already in use 127.0.0.1:5199" ;;' \
     '  *) : ;;' \
     'esac' \
     > "${STUB_BIN}/docker"
@@ -449,6 +456,20 @@ _assert_torn_down() {
   assert_output --partial "project name"
   run grep -q "^compose" "${STUB_STATE}/docker.argv"
   assert_failure
+}
+
+@test "runtime-boot: a runtime that exits 0 on an occupied SERVE_PORT fails the run (#318)" {
+  _smoke STUB_BUSY_EXIT=0
+  assert_failure
+  run grep -E '^run .*--network container:[^[:space:]]+' "${STUB_STATE}/docker.argv"
+  assert_success
+  run grep -E -- ' --restart=no( |$)' <<< "${output}"
+  assert_success
+  run grep -E ' SERVE_PORT=tcp://127\.0\.0\.1:5199( |$)' <<< "${output}"
+  assert_success
+  run grep -E " ${PROJECT}/omniverse_web_viewer:runtime( |$)" <<< "${output}"
+  assert_success
+  _assert_torn_down
 }
 
 # why: `--print-expected-env` 從出貨的 setup.toml 讀出 README 寫的三個鍵

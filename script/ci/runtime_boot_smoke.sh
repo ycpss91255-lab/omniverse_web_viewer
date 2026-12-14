@@ -9,7 +9,7 @@
 # 那些東西寫錯時，容器不是「起不來」，而是一直重啟，其他檢查全部是綠的。
 #
 # 流程：讀 setup.toml 的 [environment] 並暫時換成非預設值 -> ./script/setup.sh apply ->
-# ./script/build.sh -t runtime -> ./script/run.sh -t runtime -d（這次專屬的
+# ./script/build.sh -t runtime -> 驗證連接埠被占用時會失敗 -> ./script/run.sh -t runtime -d（這次專屬的
 # compose project 與 image 名稱）-> 等待期間每次都要 State.Status == running
 # 且 RestartCount == 0 -> SERVE_PORT 回 200，內容是 stream-only app
 # 的 index.html -> 容器內每個鍵的值都等於 setup.toml 寫的 -> 送 SIGTERM，
@@ -57,6 +57,7 @@ settle_s="${RUNTIME_BOOT_SETTLE:-20}"
 poll_s="${RUNTIME_BOOT_POLL:-2}"
 http_wait_s="${RUNTIME_BOOT_HTTP_WAIT:-30}"
 stop_timeout_s="${RUNTIME_BOOT_STOP_TIMEOUT:-10}"
+busy_port=5199
 project="${RUNTIME_BOOT_PROJECT:-owv-runtime-boot-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-$$}}"
 
 setup_toml="${repo_root}/setup.toml"
@@ -65,6 +66,8 @@ backup_dir=""
 started=false
 image_ref=""
 cid=""
+busy_squatter=""
+busy_target=""
 
 declare -A expected=()
 
@@ -75,6 +78,13 @@ log() {
 fail() {
   echo "${TAG} FAIL: $*" >&2
   exit 1
+}
+
+fail_busy_port() {
+  if [[ -n "${busy_target}" ]]; then
+    docker logs "${busy_target}" >&2 || true
+  fi
+  fail "busy port ${busy_port}: $*"
 }
 
 # parse_environment <setup.toml> [override] -- 把 [environment] 的 env_N
@@ -205,9 +215,14 @@ project_containers() {
 
 cleanup() {
   local rc=$?
-  local leftover
+  local leftover busy_container
   trap - EXIT
   if [[ "${started}" == true ]]; then
+    for busy_container in "${busy_target}" "${busy_squatter}"; do
+      if [[ -n "${busy_container}" ]]; then
+        docker rm -f "${busy_container}" >/dev/null 2>&1 || true
+      fi
+    done
     log "teardown: down project ${project}"
     compose_smoke down -t 0 --remove-orphans >/dev/null 2>&1 || true
     leftover="$(project_containers)"
@@ -234,6 +249,54 @@ cleanup() {
     rm -rf "${backup_dir}"
   fi
   exit "${rc}"
+}
+
+check_busy_port() {
+  local state status="unknown" remaining busy_exit busy_logs
+  local deadline
+
+  busy_squatter="$(docker run -d --entrypoint node "${image_ref}" \
+    -e "require('node:net').createServer().listen(${busy_port}, '127.0.0.1')")" \
+    && [[ -n "${busy_squatter}" ]] \
+    || fail_busy_port "could not start the squatter"
+
+  deadline=$(( SECONDS + http_wait_s ))
+  while (( (remaining = deadline - SECONDS) > 0 )); do
+    if state="$(timeout "${remaining}" docker inspect -f '{{.State.Status}}' "${busy_squatter}" 2>/dev/null)"; then
+      status="${state%% *}"
+      [[ "${status}" == "running" ]] && break
+    fi
+    if (( deadline - SECONDS < poll_s )); then
+      break
+    fi
+    sleep "${poll_s}"
+  done
+  [[ "${status}" == "running" ]] \
+    || fail_busy_port "squatter is ${status} (expected running within ${http_wait_s}s)"
+  sleep "${poll_s}"
+
+  busy_target="$(docker run -d --restart=no --network "container:${busy_squatter}" \
+    -e "SERVE_PORT=tcp://127.0.0.1:${busy_port}" "${image_ref}")" \
+    && [[ -n "${busy_target}" ]] \
+    || fail_busy_port "could not start the runtime"
+  if (( stop_timeout_s == 0 )) \
+    || ! busy_exit="$(timeout "${stop_timeout_s}" docker wait "${busy_target}")"; then
+    fail_busy_port "could not confirm the runtime exited within ${stop_timeout_s}s"
+  fi
+  [[ "${busy_exit}" =~ ^[0-9]+$ && ! "${busy_exit}" =~ ^0*(0|143)$ ]] \
+    || fail_busy_port "unexpected runtime exit code '${busy_exit}'"
+
+  busy_logs="$(docker logs "${busy_target}" 2>&1)" \
+    || fail_busy_port "could not read runtime logs"
+  awk -v port="${busy_port}" 'index($0, "EADDRINUSE") && index($0, port) { found=1 } END { exit !found }' \
+    <<< "${busy_logs}" \
+    || fail_busy_port "runtime logs have no EADDRINUSE line containing port ${busy_port}"
+  state="$(docker inspect -f '{{.RestartCount}}' "${busy_target}")" \
+    || fail_busy_port "could not inspect the runtime restart count"
+  [[ "${state##* }" == "0" ]] \
+    || fail_busy_port "runtime RestartCount=${state##* } (expected 0)"
+
+  log "busy port: ${busy_port}, runtime exit code ${busy_exit}"
 }
 
 # set_generated <KEY> <VALUE> -- 改 .env.generated 裡的一個鍵（run.sh 從這裡
@@ -356,6 +419,8 @@ if [[ -n "${serve_port}" ]]; then
     fail "something is already answering on ${address} before the runtime started; refusing to measure another service"
   fi
 fi
+
+check_busy_port
 
 log "run: ./script/run.sh -t ${SERVICE} -d (project ${project})"
 rc=0
