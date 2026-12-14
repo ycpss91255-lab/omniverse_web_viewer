@@ -161,6 +161,15 @@ _readme_workflow_heading() {
   esac
 }
 
+_readme_limits_heading() {
+  case "${1##*/}" in
+    README.md) printf '%s\n' '## Known limitations' ;;
+    README.zh-TW.md) printf '%s\n' '## 已知限制' ;;
+    README.zh-CN.md) printf '%s\n' '## 已知限制' ;;
+    README.ja.md) printf '%s\n' '## 既知の制限事項' ;;
+  esac
+}
+
 _readme_section() {
   awk -v heading="$2" -v mode="$3" '
     /^## / { inside = 0 }
@@ -334,6 +343,63 @@ _tier_b_pinned_isaac_version() {
       if [[ "${support}" != *'Tier B'* || "${support}" != *'digest'* ]]; then
         missing+=("Isaac Sim support cell must contain 'Tier B' and 'digest'")
       fi
+    fi
+
+    for token in "${missing[@]}"; do
+      printf '%s: %s\n' "${f}" "${token}" >&2
+      failed=1
+    done
+  done
+  return "${failed}"
+}
+
+# why: Keep the Kit and browser limitations in all four README editions,
+# with a version-free heading and an explicit verification basis on each bullet.
+@test "readme: Known limitations heading carries no version and each limitation states its basis (owv#285)" {
+  local f heading count body bullet bullet_count first_count='' token failed=0
+  local kit_found browsers_found matching_bullets
+  local -a bullets missing
+
+  for f in "${READMES[@]}"; do
+    missing=()
+    heading="$(_readme_limits_heading "${f}")"
+    count="$(_readme_section "${f}" "${heading}" count)"
+    if [[ "${count}" != 1 ]]; then
+      missing+=("expected exactly one '${heading}' heading (found ${count})")
+    fi
+
+    body="$(_readme_section "${f}" "${heading}" body)"
+    mapfile -t bullets < <(printf '%s\n' "${body}" | _readme_paragraphs 1 |
+      awk '/^[[:space:]]*- /')
+    bullet_count="${#bullets[@]}"
+    if [[ "${bullet_count}" != 2 ]]; then
+      missing+=("expected exactly two limitation bullets (found ${bullet_count})")
+    fi
+    if [[ -z "${first_count}" ]]; then
+      first_count="${bullet_count}"
+    elif [[ "${bullet_count}" != "${first_count}" ]]; then
+      missing+=("expected ${first_count} limitation bullets to match ${READMES[0]} (found ${bullet_count})")
+    fi
+
+    kit_found=0
+    browsers_found=0
+    matching_bullets=0
+    for bullet in "${bullets[@]}"; do
+      if [[ "${bullet}" != *'owv CI unverified'* ]]; then
+        missing+=("limitation bullet must contain 'owv CI unverified': ${bullet}")
+      fi
+      if [[ "${bullet}" == *Kit* ]]; then
+        kit_found=1
+      fi
+      if [[ "${bullet}" == *Firefox* && "${bullet}" == *Chrome/Chromium* ]]; then
+        browsers_found=1
+      fi
+      if [[ "${bullet}" == *Kit* || ( "${bullet}" == *Firefox* && "${bullet}" == *Chrome/Chromium* ) ]]; then
+        matching_bullets=$((matching_bullets + 1))
+      fi
+    done
+    if (( !kit_found || !browsers_found || matching_bullets < 2 )); then
+      missing+=('expected separate limitation bullets for Kit and for Firefox and Chrome/Chromium')
     fi
 
     for token in "${missing[@]}"; do

@@ -39,7 +39,7 @@
 - build：移除 `src` submodule（NVIDIA `web-viewer-sample` 1.5.2）、`.gitmodules`、`overlay/stream.config.json` 與 Dockerfile devel 階段的 upstream 安裝（`COPY src/`、無 lockfile 的 `npm install`）（owv#156，Refs #37）。Dockerfile 現在只剩 `npm ci` 與鎖定版本的 `npm install -g`，新增 `no_upstream_submodule.bats` 釘住（Dockerfile 文字，以及由新的 `ctx-listing` stage 列出的 build context 頂層不得有 `src` / `overlay` / `.gitmodules`）。`package.json` description 與相關註解、ADR 0001 一併對齊。
 
 ### Changed
-- 文件：四語 README 的 Isaac Sim 相容性表由 `5.1.0+` 改為 `6.2.0.1`，並註明這是 owv CI Tier B 以 digest 釘選的映像所驗證的版本，與 `script/ci/tier_b_visual_e2e.sh` 的 pin 一致；新增 `readme_operator_claims.bats` 案例讀取該 pin 比對四語版本，避免再度漂移（owv#285）。
+- 文件：四語 README 的 Isaac Sim 相容性表由 `5.1.0+` 改為 `6.2.0.1`，並註明這是 owv CI Tier B 以 digest 釘選的映像所驗證的版本，與 `script/ci/tier_b_visual_e2e.sh` 的 pin 一致；新增 `readme_operator_claims.bats` 案例讀取該 pin 比對四語版本，避免再度漂移。「已知限制」標題移除版本號，兩條限制各自標註 `owv CI unverified`（單一 Kit 僅一個互動式 client、Firefox 不相容目前皆未由 owv CI 量測）（owv#285）。
 - 文件：四語 README 新增 isaac 使用說明（#284），涵蓋 `just run stream`、`Viewer:` 網址、`OWV_IMAGE` 映像檔覆寫，以及 isaac 的 `network.public_ip` 和 `livestream.ports.signal` 設定。新增 bats 檢查，確保四個版本都包含這些操作資訊。
 - CI：`minPatchFraction` 由 0.01 改為 0.016，約為實測 0.0328 的一半（owv#266）。
 - test：Tier B 色塊門檻測試已收斂至 0.016，並驗證略低於門檻的 0.0159 會被拒絕（owv#279，Refs #266）。

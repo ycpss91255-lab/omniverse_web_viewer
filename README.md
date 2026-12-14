@@ -142,10 +142,10 @@ Per-instance port delivery rides the `.env` mechanism: each instance's `SIGNALIN
 | USD Viewer (kit-app-template) | Kit 107.3.1+ | Yes (originally designed for this) |
 | Any custom Kit app with NVCF livestream | Kit 107.3.1+ | Yes |
 
-## Known limitations (Isaac Sim 5.1.0)
+## Known limitations
 
-- One interactive client per Kit instance (second connection rejected)
-- Firefox incompatible — must use Chrome/Chromium
+- One interactive client per Kit instance (second connection rejected) (owv CI unverified)
+- Firefox incompatible — must use Chrome/Chromium (owv CI unverified)
 
 ## Examples
 

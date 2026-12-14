@@ -142,10 +142,10 @@ Compose を単独で使う場合、ポート（`SIGNALING_PORT` / `MEDIA_PORT` /
 | USD Viewer (kit-app-template) | Kit 107.3.1+ | 対応（元々このアプリ向けに設計） |
 | NVCF ライブストリーム対応のカスタム Kit アプリ | Kit 107.3.1+ | 対応 |
 
-## 既知の制限事項（Isaac Sim 5.1.0）
+## 既知の制限事項
 
-- Kit インスタンスあたりインタラクティブクライアントは 1 つのみ（2 番目の接続は拒否されます）
-- Firefox は非対応 — Chrome/Chromium を使用してください
+- Kit インスタンスあたりインタラクティブクライアントは 1 つのみ（2 番目の接続は拒否されます）（owv CI unverified、owv CI では未検証）
+- Firefox は非対応 — Chrome/Chromium を使用してください（owv CI unverified、owv CI では未検証）
 
 ## サンプル
 

@@ -141,10 +141,10 @@ docker run --rm -d --name owv \
 | USD Viewer (kit-app-template) | Kit 107.3.1+ | 是（原始設計對象） |
 | 任何啟用 NVCF livestream 的自訂 Kit 應用程式 | Kit 107.3.1+ | 是 |
 
-## 已知限制（Isaac Sim 5.1.0）
+## 已知限制
 
-- 每個 Kit 實例僅支援一個互動式客戶端（第二個連線會被拒絕）
-- Firefox 不相容，必須使用 Chrome/Chromium
+- 每個 Kit 實例僅支援一個互動式客戶端（第二個連線會被拒絕）（owv CI unverified，尚未由 owv CI 驗證）
+- Firefox 不相容，必須使用 Chrome/Chromium（owv CI unverified，尚未由 owv CI 驗證）
 
 ## 範例
 
