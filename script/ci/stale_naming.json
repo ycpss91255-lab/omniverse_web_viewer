@@ -40,6 +40,11 @@
       "line_contains": "no_usd_viewer_dist.bats for leftover mode env plumbing."
     },
     {
+      "path": "test/test-floor.json",
+      "rules": ["removed-usd-viewer-app"],
+      "line_contains": "no_usd_viewer_dist.bats"
+    },
+    {
       "path": "script/entrypoint.sh",
       "rules": ["removed-usd-viewer-app"],
       "line_contains": "serve-layer selector, owv#153 removed usd-viewer"

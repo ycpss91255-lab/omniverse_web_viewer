@@ -358,3 +358,27 @@ PY
   assert_equal "${status}" 0
   assert_output ""
 }
+
+@test "check_stale_naming.py: 測試下限檔掃描為 exit 0 且無輸出，同一行出現在 notes.md 則 exit 1 並指名 notes.md:1 (#302)" {
+  local tree="${BATS_TEST_TMPDIR}/tree"
+  local list="${BATS_TEST_TMPDIR}/files.lst"
+  local floor="test/test-floor.json"
+
+  mkdir -p "${tree}/test"
+  cp /floor/test-floor.json "${tree}/${floor}"
+  printf '%s\0' "${floor}" > "${list}"
+  grep -zFxq -- "${floor}" "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_success
+  assert_output ""
+
+  grep -F -- 'no_usd_viewer_dist.bats' "${tree}/${floor}" > "${tree}/notes.md"
+  printf '%s\0' notes.md >> "${list}"
+
+  run python3 /ci/check_stale_naming.py --root "${tree}" --file-list "${list}"
+
+  assert_failure 1
+  assert_output --partial "notes.md:1"
+}

@@ -49,7 +49,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
 | `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
 | `commands_table.bats` | 11 `integration` | 驗證指令表的 CI job 與手動依據，檢查已提交的指令表和生成文件，並比對公開 recipe 與 README 指令 |
-| `stale_naming.bats` | 15 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
+| `stale_naming.bats` | 16 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
 | `test_collection_floor.bats` | 34 `integration` | 用暫存測試資料與實際的清單檔驗證 `check_test_floor.py`、`collect-bats` 與 `inventory`，並解析 `Dockerfile` 與 `main.yaml` 的結構。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
@@ -633,7 +633,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `command table catalogue counts match bats` | 以 `bats --count` 取得 commands_table.bats 的測試數，`catalogue` 子命令比對 TEST.md 章節標題與索引表的數字，任一處被改動都以 exit 1 結束並指出 heading 或 index (owv#298) |
 | `gate builds devel-test on pull_request and merge_group` | 檢查 `gate` 在 `ubuntu-latest` 上恰有一個建置 `devel-test` 的步驟，涵蓋 `pull_request` 與 `merge_group`，失敗會使 `gate` 失敗，且步驟位於最後的 `gate_result.py` 之前 |
 
-## test/bats/smoke/devel-test/stale_naming.bats (15)
+## test/bats/smoke/devel-test/stale_naming.bats (16)
 
 執行 `/ci/check_stale_naming.py`，用 NUL 分隔的檔案清單指定暫存目錄中要掃描的檔案，並在暫存 Git 儲存庫中驗證透過 Git 索引列舉檔案的行為。另驗證 CI 工作流程中的掃描步驟（owv#303）。
 
@@ -654,6 +654,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_stale_naming.py: 三份翻譯 README 的歷史 org 改名說明行放行為 exit 0，同樣的行出現在 notes.md 則 exit 1 (#303)` | 將各語言的歷史 org 改名說明寫入暫存目錄中的 `doc/README.zh-TW.md`、`doc/README.zh-CN.md` 與 `doc/README.ja.md`，掃描須以 exit 0 結束。將同樣的行寫入 `notes.md` 第一行時，須以 exit 1 結束並印出 `notes.md:1`。 |
 | `check_stale_naming.py: example_demo、legacy_ui_mode_ignored、no_upstream_submodule、readme_operator_claims、runtime_boot_smoke、runtime_default_cmd 六份回歸 spec 含 usd-viewer 與 VIEWER_UI_MODE 放行為 exit 0，同樣內容出現在 other_spec.bats 則 exit 1 (#303)` | 將同一行含有 `usd-viewer` 與 `VIEWER_UI_MODE` 的內容寫入 `test/bats/smoke/devel-test/` 下六份回歸 spec 的對應路徑，掃描須以 exit 0 結束。將同一行寫入同目錄下的 `other_spec.bats` 時，須以 exit 1 結束並印出 `other_spec.bats:1`。 |
 | `check_stale_naming.py: 以映像內真實的 checker 設定、本 spec、README、CHANGELOG、workflows 依 repo 路徑組成樹掃描為 exit 0 (#303)` | 將測試映像內的 `/ci`、本 spec、README、三份翻譯 README、CHANGELOG 與 workflows 複製到暫存樹中對應的 repo 相對路徑。確認掃描清單包含 `stale_naming.json`、`check_stale_naming.py` 與 `stale_naming.bats`，確保實際掃描這些檔案。掃描須以 exit 0 結束且無輸出，驗證出貨設定會放行設定檔與本 spec 必須包含的舊名稱。 |
+| `check_stale_naming.py: 測試下限檔掃描為 exit 0 且無輸出，同一行出現在 notes.md 則 exit 1 並指名 notes.md:1 (#302)` | 將測試映像內的 `/floor/test-floor.json` 複製到暫存樹的 `test/test-floor.json`，確認掃描清單包含該路徑，再用映像內的 checker 與設定驗證掃描以 exit 0 結束且無輸出。將含 `no_usd_viewer_dist.bats` 的原始行寫入 `notes.md` 後，掃描須以 exit 1 結束並印出 `notes.md:1`。 |
 
 ## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
 
