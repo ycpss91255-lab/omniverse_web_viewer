@@ -1174,7 +1174,7 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 
 三套瀏覽器測試分布於四個 Playwright 專案，共執行 11 個 Playwright 案例，另有兩個 `.check.mjs` 檔案提供 4 個 Node 檢查。瀏覽器測試使用由 `runtime` 映像提供的實際 dist。測試套件獨立於 npm workspaces，且無 `@nvidia` 相依性。
 
-- **Tier 1 (9, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (`203.0.113.7:49177`, media `47998`), serves each mode, then runs Playwright against it. It selects the two Tier 1 projects explicitly.
+- **Tier 1 (9, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (a nonexistent test host, signaling port `49177`, media port `47998`), serves each mode, then runs Playwright against it. It selects the two Tier 1 projects explicitly.
 - **Playwright project checks (3, per-PR, no GPU)** -- `run-in-image.sh` separately lists `chromium-tier-b` and `chromium-tier-b-headed` with `playwright test --list`, then runs `node --test playwright-projects.check.mjs`. These checks load the spec without launching a browser and fail the build on configuration or spec-loading errors.
 - **Window capture check (1, per-PR, no GPU)** -- `run-in-image.sh` runs `node --test tier-b-window-capture.check.mjs` as the non-root user in the `e2e-test` stage, using Xvfb, headed Chromium, and ImageMagick.
 - **Tier B (2 project runs, self-hosted GPU; PRs by scope, push to main, tags -- #106)** -- `tier-b-visual.spec.ts`. `run-tier-b.sh` serves `stream-only` pointed at a real Kit producer and checks for rendered frames in headed Chromium under Xvfb (1280×720), then in headless Chromium.
