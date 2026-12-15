@@ -3648,6 +3648,57 @@ s/^      - if: \${{ github\.ref_type == .tag. }}$/      - name: release-tree/
   assert_output --partial "github.ref_type == 'tag'"
 }
 
+@test "release tree workflow rejects a job-level if" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+
+  _mutate "/^  verify-release-tree:\$/a\\    if: \${{ github.ref_type == 'tag' }}"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "[verify-release-tree-has-no-job-level-if]"
+}
+
+@test "release tree workflow requires its driver step" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+/^      - if: \${{ github\.ref_type == .tag. }}$/d
+/^        run: bash script\/ci\/check_release_tree\.sh$/d
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "[gate-job-work-step-is-unconditional]"
+}
+
+@test "release tree workflow rejects an unconditional decoy driver" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+/^        run: bash script\/ci\/check_release_tree\.sh$/a\      - run: bash script/ci/check_release_tree.sh --help
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "[gate-job-runs-its-driver-verbatim]"
+}
+
+@test "release tree workflow rejects a non-tag if on the driver step" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+
+  _mutate "/^  verify-release-tree:\$/,/^  call-release:\$/ {
+s/^      - if: \\\${{ github\\.ref_type == .tag. }}\$/      - if: \${{ github.ref_name == 'main' }}/
+}"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "[gate-job-work-step-is-unconditional]"
+}
+
 @test "tier-b upload evidence contract: success also uploads the evidence dir, hidden files included" {
   run python3 - "${WORKFLOW}" "/tier-b-spec/tier-b-visual.spec.ts" <<'PY'
 from pathlib import Path

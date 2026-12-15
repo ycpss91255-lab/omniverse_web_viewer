@@ -10,6 +10,12 @@ write_gh_stub() {
     '  printf "Unexpected gh arguments: %s\n" "$*" >&2' \
     '  exit 99' \
     'fi' \
+    'if [[ ! ( " $* " == *" --event push "* &&' \
+    '          " $* " == *" --workflow main.yaml "* &&' \
+    '          " $* " == *" --limit 1 "* &&' \
+    '          " $* " == *" --repo ycpss91255-lab/omniverse_web_viewer "* ) ]]; then' \
+    '  exit 99' \
+    'fi' \
     'if [[ -n "${STUB_GH_BRANCH:-}" && " $* " != *" --branch ${STUB_GH_BRANCH} "* ]]; then' \
     '  exit 99' \
     'fi' \
@@ -82,6 +88,17 @@ setup() {
   assert_output --partial 'run list'
   assert_output --partial '--branch v1.2.3-rc1'
   assert_output --partial '--repo ycpss91255-lab/omniverse_web_viewer'
+}
+
+@test "release tree queries only push runs of main.yaml for the rc branch" {
+  cd "${REPO}"
+
+  STUB_RC_SHA="$(git rev-parse 'v1.2.3-rc1^{commit}')"
+  export STUB_RC_SHA
+
+  run_release_tree
+  assert_success
+  assert_equal "$(cat "${STUB_GH_LOG}")" 'run list --repo ycpss91255-lab/omniverse_web_viewer --workflow main.yaml --event push --branch v1.2.3-rc1 --limit 1 --json headBranch,headSha,status,conclusion'
 }
 
 @test "release tree rejects a final tag whose tree differs from the checked-out tree" {

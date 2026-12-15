@@ -48,7 +48,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
 | `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
-| `check_release_tree.bats` | 17 `integration` | 在暫存 Git 儲存庫執行 `check_release_tree.sh`，以實際的 tag 與 Git tree 驗證比對，並用 `gh` 替身提供 CI 結果。 |
+| `check_release_tree.bats` | 18 `integration` | 在暫存 Git 儲存庫執行 `check_release_tree.sh`，以實際的 tag 與 Git tree 驗證比對，並用 `gh` 替身提供 CI 結果。 |
 | `commands_table.bats` | 11 `integration` | 驗證指令表的 CI job 與手動依據，檢查已提交的指令表和生成文件，並比對公開 recipe 與 README 指令 |
 | `stale_naming.bats` | 15 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
@@ -567,11 +567,12 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
-## test/bats/smoke/devel-test/check_release_tree.bats (17)
+## test/bats/smoke/devel-test/check_release_tree.bats (18)
 
 | Test | Description |
 |------|-------------|
 | `release tree accepts identical content at different commits` | 正式 tag 與同版本 rc 指向不同 commit，但 Git tree 相同，且 `gh` 替身回報該 rc commit 的 CI run 已成功完成時，檢查須以 exit 0 結束。 |
+| `release tree queries only push runs of main.yaml for the rc branch` | 檢查須成功，且只以 `gh run list` 查詢指定儲存庫中 rc 分支的 `main.yaml` push run，限制一筆並核對完整參數。 |
 | `release tree rejects a final tag whose tree differs from the checked-out tree` | 正式 tag 的 Git tree 與 CI checkout 的 Git tree（`HEAD^{tree}`）不同時，檢查須以 exit 1 結束，並在 stderr 以 `checked-out` 指出 checkout 的 tree。 |
 | `release tree rejects ambiguous rc numbering` | 同版本的 `rc1` 與 `rc01` 並列最大 rc 編號時，檢查須以 exit 1 結束，在 stderr 列出衝突的 tag，且不得呼叫 `gh`。 |
 | `release tree rejects a final tag whose tree differs from the newest rc` | Checkout 位於正式 tag，但其 Git tree 與最新 rc 不同時，須以 exit 1 結束、點名該 rc，且不得呼叫 `gh`。 |
@@ -665,7 +666,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
 | `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
 
-## test/bats/smoke/devel-test/release_gate_workflow.bats (238)
+## test/bats/smoke/devel-test/release_gate_workflow.bats (242)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
 
@@ -858,6 +859,10 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `release tree workflow requires the GH_TOKEN binding` | `verify-release-tree` 的 job 層級 `GH_TOKEN` 須綁定 `${{ secrets.GITHUB_TOKEN }}`，移除此綁定的變體必須失敗並點名 `verify-release-tree` 與 `GH_TOKEN`。 |
 | `release tree workflow requires job-local read-only permissions` | `verify-release-tree` 的 job 層級 `permissions` 須剛好是 `contents: read` 與 `actions: read`，移除 `actions: read` 的變體必須失敗並點名 `verify-release-tree` 與 `permissions`。 |
 | `release tree workflow requires the tag guard on the driver step` | `verify-release-tree` 執行 `script/ci/check_release_tree.sh` 的步驟須有 `if: ${{ github.ref_type == 'tag' }}`，移除此步驟條件的變體必須失敗並點名 `verify-release-tree` 與 `github.ref_type == 'tag'`。 |
+| `release tree workflow rejects a job-level if` | 為 `verify-release-tree` 新增 job 層級的 tag 條件時，須以 `[verify-release-tree-has-no-job-level-if]` 拒絕。 |
+| `release tree workflow requires its driver step` | 刪除 `verify-release-tree` 的 driver 步驟時，須以 `[gate-job-work-step-is-unconditional]` 拒絕。 |
+| `release tree workflow rejects an unconditional decoy driver` | 保留原 driver 並新增無條件執行 driver 的 `--help` 步驟時，須以 `[gate-job-runs-its-driver-verbatim]` 拒絕。 |
+| `release tree workflow rejects a non-tag if on the driver step` | 將 driver 步驟的條件改為檢查 ref 名稱是否為 `main` 時，須以 `[gate-job-work-step-is-unconditional]` 拒絕。 |
 | `tier-b upload evidence contract: success also uploads the evidence dir, hidden files included` | owv#282 — 驗證成功、失敗與取消時都會上傳 `.tier-b-artifacts`，並以 `include-hidden-files: true` 包含隱藏目錄。也確認 Tier B spec 會儲存截圖與統計資料。 |
 | `tier_b: no source text claims the evidence upload runs only on failure` | owv#282 — 不區分大小寫掃描 Tier B driver、Bats 測試與主 workflow，任一檔案宣稱證據只在失敗時上傳即判定失敗。 |
 | `tier-b queue ref parsing: merge-queue refs yield the PR number, other refs yield none` | owv#282 — 驗證 `script/ci/tier_b_pr_evidence.py parse-ref` 能從 `gh-readonly-queue/main/pr-<N>-<sha>` 取得 PR 編號，接受有無 `refs/heads/` 前綴的 ref，遇到不符格式的 ref（main、pr-0、非十六進位 SHA、額外路徑、其他目標分支或空字串）時不輸出。 |
