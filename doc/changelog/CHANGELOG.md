@@ -112,6 +112,7 @@
 
 ### Fixed
 
+- 測試下限清查略過 CI 建置上下文中的 `.worker-base`，避免將該目錄內的 Bats 檔誤報為 `unassigned`（owv#302）。
 - CI 的舊名稱掃描放行 `test/test-floor.json` 中含 `no_usd_viewer_dist.bats` 的測試路徑（owv#302）。
 - 文件：修正 `TEST.md` 的 coverage 門檻說明，補列已啟用的 JS 與 Python 90% 行覆蓋率門檻及執行階段（owv#301）。
 - CI：Tier B 的 producer 與 viewer 容器不再使用 `--network=host`（closes #167）。以前 Kit 的 signaling / media port 綁在 runner 主機的網路空間，同主機上別的 job 的 Kit 串流會撞車（NVST_R_BUSY）。現在 producer 走自己的網路空間（預設 bridge、不發佈任何 port），viewer 以 `--network container:<producer>` 加入同一個網路空間、仍連 127.0.0.1；原本探測主機 port 是否空閒的 `_pick_port` 因前提消失而移除，serve / signaling 改用固定預設 5399 / 49399（仍可由 `TIER_B_SERVE_PORT` / `TIER_B_SIGNAL_PORT` 覆寫）。新增 bats 測試對實際 `docker run` 參數斷言：沒有 host network、沒有發佈 port；producer 不指定網路、viewer 為 `--network container:<producer>` 且仍連 127.0.0.1；主機上真的有 listener 佔住 5399 / 49399 時 driver 照常通過；driver 不建立任何 docker network。Kit 在非 host 網路下的 ICE / media 是否正常，只有 GPU 上的 Tier B 實跑能證明，見 PR 連結的 run。

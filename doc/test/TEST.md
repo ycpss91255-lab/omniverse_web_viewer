@@ -50,7 +50,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
 | `commands_table.bats` | 11 `integration` | 驗證指令表的 CI job 與手動依據，檢查已提交的指令表和生成文件，並比對公開 recipe 與 README 指令 |
 | `stale_naming.bats` | 16 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
-| `test_collection_floor.bats` | 34 `integration` | 用暫存測試資料與實際的清單檔驗證 `check_test_floor.py`、`collect-bats` 與 `inventory`，並解析 `Dockerfile` 與 `main.yaml` 的結構。 |
+| `test_collection_floor.bats` | 35 `integration` | 用暫存測試資料與實際的清單檔驗證 `check_test_floor.py`、`collect-bats` 與 `inventory`，並解析 `Dockerfile` 與 `main.yaml` 的結構。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
 | `readme_operator_claims.bats` | 8 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現。另比對四語 README 的 isaac 操作說明，檢查指令、環境變數與設定鍵是否齊全。另比對四語 README 的 Isaac Sim 相容性表版本與 Tier B 釘選的版本一致（owv#285）。檢查四語 README 的「已知限制」標題已移除版本號，且每條限制都標註 `owv CI unverified`（owv#285）。 |
@@ -576,7 +576,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 - 清查略過上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍掃描 `.base/dist/test` 中匯出的測試及其餘路徑。`bats-base` 包含 `.base/dist/test/bats/smoke/` 下的 4 個檔案。若 `just base upgrade` 變更這些檔案或案例數，須在該升級 PR 更新下限設定。
 - 降低 `min` 或移除任何套件或檔案條目，必須另立 commit，並在 commit 訊息中說明原因。提高 `min` 可併入新增測試的同一個 commit 或 PR。稽核時先執行 `git log -p origin/main..HEAD -- test/test-floor.json`，再對每筆下修執行 `git show --format=full --name-only <sha>`。
 
-## test/bats/smoke/devel-test/test_collection_floor.bats (34)
+## test/bats/smoke/devel-test/test_collection_floor.bats (35)
 
 | Test | Description |
 |------|-------------|
@@ -592,6 +592,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_test_floor.py: 清查發現兩個來源目錄有同名 Bats 檔會在 /smoke_test 攤平時互相覆蓋，以狀態碼 1 結束並回報 basename collision 與兩個路徑 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證不同目錄中的同名 Bats 測試檔會觸發 `basename collision`，依序列出排序後的相對路徑，並以狀態碼 1 結束。 |
 | `check_test_floor.py: 清查略過 .base/test 內的同名 Bats 檔並以狀態碼 0 結束 (#302)` | 在 `.base/test/bats` 下建立同名 Bats 檔，並建立一個已列入套件的檔案，驗證清查成功且輸出不含 `.base/test` 與 `basename collision`。 |
 | `check_test_floor.py: 清查只回報 .base/dist/test 內未列入套件的 Bats 檔並以狀態碼 1 結束 (#302)` | 在相同目錄結構中加入未列入套件的 `.base/dist/test/bats/y_spec.bats`，驗證清查失敗且只回報該檔案為 `unassigned`。 |
+| `check_test_floor.py: 清查略過 CI 的 .worker-base 內的 Bats 檔，以狀態碼 0 結束且輸出為空 (#302)` | 建立一個已列入套件的 Bats 檔，以及 `.worker-base/dist/test/bats/smoke` 下 `shared` 和 `devel-test` 各一個 Bats 檔，驗證清查以狀態碼 0 結束且無輸出。 |
 | `check_test_floor.py: 清查使用實際建置上下文與下限檔時以狀態碼 0 結束 (#302)` | 使用 devel-test 執行 Bats 時掛載的 `/ctx-snapshot` 及其中的 `test/test-floor.json`，驗證包含 `.base/test/bats` 上游測試的實際建置上下文可通過清查且無輸出。 |
 | `node_test_floor.mjs: 報告以測試檔路徑為鍵並記錄該檔案通過的兩個測試 (#302)` | 以 `node --test --test-reporter=/ci/node_test_floor.mjs` 執行含兩個通過測試的 fixture 並設定 `NODE_TEST_FLOOR_REPORT`，驗證報告的 `files` 以該測試檔的絕對路徑為鍵、值為 2。 |
 | `check_test_floor.py: devel-test 階段缺少 Node 報告時以狀態碼 1 結束並回報套件 ID 與 node.json (#302)` | 執行 `/ci/check_test_floor.py check --stage devel-test`，驗證報告目錄為空時會回報 `node-example` 與 `missing report: node.json`，並以狀態碼 1 結束。 |

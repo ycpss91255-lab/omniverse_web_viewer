@@ -190,6 +190,24 @@ setup() {
   assert_output "unassigned: .base/dist/test/bats/y_spec.bats"
 }
 
+@test "check_test_floor.py: 清查略過 CI 的 .worker-base 內的 Bats 檔，以狀態碼 0 結束且輸出為空 (#302)" {
+  local root="${BATS_TEST_TMPDIR}/root"
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+
+  mkdir -p "${root}/test/bats/smoke/devel-test" \
+    "${root}/.worker-base/dist/test/bats/smoke/shared" \
+    "${root}/.worker-base/dist/test/bats/smoke/devel-test"
+  touch "${root}/test/bats/smoke/devel-test/a.bats" \
+    "${root}/.worker-base/dist/test/bats/smoke/shared/entrypoint.bats" \
+    "${root}/.worker-base/dist/test/bats/smoke/devel-test/display_env.bats"
+  printf '%s\n' '{"suites":[{"id":"bats-repo","runner":"bats","stage":"devel-test","min":1,"files":["test/bats/smoke/devel-test/a.bats"]}]}' > "${floor}"
+
+  run python3 /ci/check_test_floor.py inventory --root "${root}" --floor "${floor}"
+
+  assert_output ""
+  assert_equal "${status}" 0
+}
+
 @test "check_test_floor.py: 清查使用實際建置上下文與下限檔時以狀態碼 0 結束 (#302)" {
   local floor="${BATS_TEST_TMPDIR}/floor.json"
 

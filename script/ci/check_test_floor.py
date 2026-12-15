@@ -12,7 +12,7 @@ import tempfile
 
 
 TEST_FILE_PATTERNS = ("*.bats", "*.test.js", "*.test.mjs", "*.spec.ts")
-EXCLUDED_DIRS = {"node_modules", ".git"}
+EXCLUDED_DIRS = {"node_modules", ".git", ".worker-base"}
 EXCLUDED_SUBTREES = {
     (".base", "test", "bats"),
     (".base", "test", "fixtures"),
