@@ -101,7 +101,6 @@
 - CI: the `devel-test` stage copies `.github/workflows/` rather than `main.yaml` by name, and a bats case asserts what the directory holds. Nothing anywhere enumerated that directory, which made the cheapest bypass in the repo a NEW FILE: a second workflow carrying `on: push: tags: ['v*']` and a `docker push` publishes with no picture gate while every check here stays green, the release-gate checker included -- it is pointed at one file by name and cannot report on one it was never given. This does NOT make the checker read a second workflow; limitation 1 in its header still stands, and now says which half of it is closed. What changes is that adding a workflow is a red test and a decision rather than a silence.
 
 ### Fixed
-
 - standalone `setup.toml` 新增 `env_4 = "MEDIA_PORT="`（空值 = 經 SDP 協商），可用設定檔調整 media port；runtime-boot 的 `--print-expected-env` 會印出 `MEDIA_PORT=`（owv#322）。 runtime-boot 也會檢查 bundle 的 media slot：`MEDIA_PORT` 為空時須為裸 `null`，且渲染後的 bundle 不得殘留 `__OWV_MEDIA_PORT__`。
 - CI：runtime-boot 建置一次映像，先以空的 `MEDIA_PORT` 啟動並驗證 bundle 為裸 `null`，移除容器後再套用 `MEDIA_PORT=47998`，確認第二次啟動的容器環境與 bundle 都使用該值（owv#322）。
 - Runtime / devel：`SERVE_PORT` 被占用時，容器以非零狀態碼結束，日誌會記錄 `EADDRINUSE` 及被占用的連接埠。serve 不再自動切換連接埠（owv#318）。`runtime_boot_smoke.sh` 現在會在連接埠已被占用時啟動 runtime image，並要求容器以非零狀態碼結束，日誌須有一行同時記錄 `EADDRINUSE` 和該連接埠，且不得出現 `Accepting connections` 成功啟動訊息。

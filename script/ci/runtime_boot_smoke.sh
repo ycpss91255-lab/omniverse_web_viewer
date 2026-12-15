@@ -360,8 +360,6 @@ apply_setup() {
 
   set_generated PROJECT_NAME "${project}"
   set_generated DOCKER_HUB_USER "${project}"
-  # base 對 CI 的 _work/<repo>/<repo> 版面會猜錯 WS_PATH（base#586），和
-  # tier-b-visual-e2e 一樣釘在 checkout 根目錄。
   if [[ -n "${GITHUB_WORKSPACE:-}" ]]; then
     set_generated WS_PATH "${GITHUB_WORKSPACE}"
   fi
@@ -372,8 +370,6 @@ boot_and_check() {
   local image_env kv name address rc elapsed index want body waited actual
   local assets slot identifier identifier_regex probe_out status
   local -a mismatch
-  # 覆寫值若等於 image 的預設值，env_file 有沒有生效就分不出來（owv#136），
-  # 所以拒絕執行並指出是哪個鍵。
   image_env="$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${image_ref}" 2>/dev/null)" \
     || fail "cannot read Config.Env of image ${image_ref}"
   while IFS= read -r kv; do
@@ -401,7 +397,6 @@ boot_and_check() {
   cid="$(project_containers | head -n 1)"
   [[ -n "${cid}" ]] || fail "no runtime container found in project ${project}"
 
-  # --------------------------------------------------- 撐住、沒有重啟 --
   log "settle window ${settle_s}s (poll ${poll_s}s)"
   elapsed=0
   check_up
@@ -411,7 +406,6 @@ boot_and_check() {
     check_up
   done
 
-  # ------------------------------------------------------ 回對的頁面 --
   [[ -n "${serve_port}" ]] \
     || serve_port="$(docker exec "${cid}" printenv SERVE_PORT 2>/dev/null)" \
     || fail "SERVE_PORT is set neither in setup.toml nor in the container"
@@ -439,7 +433,6 @@ boot_and_check() {
   fi
   check_up
 
-  # ---------------------------------------- 容器內的值 == setup.toml --
   log "environment: compare the container with setup.toml [environment]"
   mismatch=()
   for name in $(printf '%s\n' "${!expected[@]}" | sort); do
@@ -474,14 +467,11 @@ boot_and_check() {
     fail "media slot: __OWV_MEDIA_PORT__ is still in the rendered *.js"
   fi
 
-  # ------------------------------------------- serve 是 init 的直接子行程 --
-  # 掉了 exec 時中間會多一層 shell，HTTP 照樣回 200，只有行程樹看得出來（owv#136）。
   log "parentage: serve must be a direct child of the init on port ${address##*:}"
   probe_out="$(docker exec -i "${cid}" bash -s -- "${address##*:}" \
     < "$(dirname "${BASH_SOURCE[0]}")/serve_parentage.sh" 2>&1)" \
     || fail "serve is not a direct child of the init: ${probe_out}"
 
-  # ------------------------------------------------------------ SIGTERM --
   log "SIGTERM: container must exit within ${stop_timeout_s}s"
   docker kill --signal TERM "${cid}" >/dev/null \
     || fail "docker kill --signal TERM ${cid} failed"

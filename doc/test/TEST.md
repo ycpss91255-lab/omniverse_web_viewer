@@ -937,7 +937,6 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `runtime-boot: a runtime that exits 0 on an occupied SERVE_PORT fails the run (#318)` | 腳本先用占位容器占用 `SERVE_PORT`，再於同一個網路命名空間以預設 `CMD` 和 `--restart=no` 啟動 runtime image。如果結束碼為 0、日誌中沒有同時包含 `EADDRINUSE` 和連接埠的同一行，或 `RestartCount` 不為 0，測試就失敗 |
 | `runtime-boot: a busy-port runtime that logs a startup message fails the run (#318)` | 模擬 runtime 因連接埠被占用而以非零狀態結束，日誌同時出現 `EADDRINUSE` 和 `Accepting connections`。確認 smoke 腳本指出成功啟動訊息、判定失敗並完成清理 |
 | `runtime-boot: the script header carries no non-directive busy-port comment (#318)` | 用 `grep -F` 在 `script/ci/runtime_boot_smoke.sh` 搜尋 `驗證連接埠被占用時會失敗`；如果腳本還留著這行非指令註解，測試就失敗 |
-
 | `--print-expected-env reads the shipped setup.toml` | 從出貨的 `setup.toml` 讀出四個鍵，包含空值 `MEDIA_PORT=` |
 | `the fixture holds exactly the stream-only and decoy app dirs (owv#188)` | 假容器的 `app/` 只有 `stream-only` 與 decoy `other-app` 兩個目錄，不留 owv#155 已移除的 usd-viewer stub |
 

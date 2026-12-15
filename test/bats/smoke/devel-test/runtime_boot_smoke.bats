@@ -265,7 +265,6 @@ _assert_torn_down() {
   _assert_torn_down
 }
 
-# why: 第二次啟動要將 setup.toml 指定的 MEDIA_PORT 帶進容器環境與 bundle。
 @test "runtime-boot: a second boot pins MEDIA_PORT from setup.toml and the container and bundle follow" {
   printf '%s\n' \
     SIGNALING_SERVER=203.0.113.7 \
@@ -442,7 +441,6 @@ _assert_torn_down() {
   _assert_torn_down
 }
 
-# why: MEDIA_PORT 為空時，若產出的 JavaScript 將 null 加上引號，啟動檢查必須失敗並清理容器。
 @test "runtime-boot: an empty MEDIA_PORT boot whose rendered bundle slot is not bare null fails" {
   printf '%s\n' 'var a=1,mediaPort="null",b=2;' \
     > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js"
@@ -559,7 +557,6 @@ _assert_torn_down() {
   _assert_torn_down
 }
 
-# why: `--print-expected-env` 從出貨的 setup.toml 讀出 README 寫的三個鍵
 @test "runtime-boot: --print-expected-env reads the shipped setup.toml" {
   run env RUNTIME_BOOT_REPO_ROOT="${FAKE_ROOT}" bash "${SCRIPT}" \
     --print-expected-env
