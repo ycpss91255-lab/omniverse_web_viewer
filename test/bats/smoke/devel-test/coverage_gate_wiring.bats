@@ -285,8 +285,6 @@ _mutate() {
   assert_output --partial "unmasked"
 }
 
-# ------------------------------------------------------------ Static server ---
-
 _ss_gate_ok() {
   local instrs runs run lines path_re=' ([^ ]*/)?test/static-server\.test\.mjs'
   instrs="$(_instructions "$1" devel-test)"
@@ -324,6 +322,58 @@ _ss_gate_ok() {
       return 1
     fi
   done <<<"${runs}"
+}
+
+_ss_copy_ok() {
+  local instrs
+  instrs="$(_instructions "$1" devel-test)"
+  if ! sed -nE '/^COPY / {
+    s/^COPY (--[[:alnum:]-]+=[^ ]+ +)*/COPY /
+    /^COPY \[ *"[^"\\, ]+"( *, *"[^"\\, ]+")+ *\] *$/ {
+      s/^COPY \[ *"/COPY /
+      s/" *, *"/ /g
+      s/" *\] *$//
+    }
+    p
+  }' <<<"${instrs}" | awk '
+    $NF ~ /^\/static-server\/script(\/|$)/ {
+      for (i = 2; i < NF; i++) {
+        if ($i != "script/static-server.mjs") exit 1
+        count++
+      }
+    }
+    END { if (count != 1) exit 1 }
+  '; then
+    echo "ss-copy: expected exactly one literal script/static-server.mjs source for /static-server/script/" >&2
+    return 1
+  fi
+}
+
+@test "wiring: static server module is copied by literal path" {
+  local copy
+  local copy_re='^COPY script/static-server\.mjs /static-server/script/$'
+  run _ss_copy_ok "${DOCKERFILE}"
+  assert_success
+
+  for copy in \
+    'COPY script/static-server.mjs* /static-server/script/' \
+    'COPY script/static-server.m?s /static-server/script/' \
+    'COPY script/*.mjs /static-server/script/' \
+    'COPY ["script/static-server.mjs*", "/static-server/script/"]' \
+    'COPY --chown=1000:1000 script/static-server.mjs script/*.mjs /static-server/script/'; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" "s#${copy_re}#${copy}#"
+    run _ss_copy_ok "${TMP}/Dockerfile"
+    assert_failure
+    assert_output --partial "literal"
+  done
+
+  for copy in \
+    'COPY ["script/static-server.mjs", "/static-server/script/"]' \
+    'COPY --chown=1000:1000 --from=source ["script/static-server.mjs", "/static-server/script/"]'; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" "s#${copy_re}#${copy}#"
+    run _ss_copy_ok "${TMP}/Dockerfile"
+    assert_success
+  done
 }
 
 @test "wiring: static server coverage RUN exists" {

@@ -576,7 +576,7 @@ COPY packages/stream-core/package.json /coverage/stream-core.package.json
 COPY test/e2e/tier-b-visual.spec.ts /tier-b-spec/
 
 COPY test/static-server.test.mjs /static-server/test/static-server.test.mjs
-COPY script/static-server.mjs* /static-server/script/
+COPY script/static-server.mjs /static-server/script/
 
 ARG USER
 USER "${USER}"
