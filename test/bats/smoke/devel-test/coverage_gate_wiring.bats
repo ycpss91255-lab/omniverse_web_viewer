@@ -288,16 +288,20 @@ _mutate() {
 # ------------------------------------------------------------ Static server ---
 
 _ss_gate_ok() {
-  local instrs
+  local instrs runs path_re=' ([^ ]*/)?test/static-server\.test\.mjs'
   instrs="$(_instructions "$1" devel-test)"
   if [ -z "${instrs}" ]; then
     echo "ss-gate: no devel-test stage in $1" >&2
     return 1
   fi
-  if ! grep -E '^RUN (cd /static-server && )?node --test ' <<<"${instrs}" |
+  if ! runs="$(grep -E '^RUN (cd /static-server && )?node --test ' <<<"${instrs}" |
     grep -E ' --experimental-test-coverage( |$)' |
-    grep -qE ' ([^ ]*/)?test/static-server\.test\.mjs( |$)'; then
+    grep -E "${path_re}( |;|$)")"; then
     echo "ss-gate: no RUN executes test/static-server.test.mjs under --experimental-test-coverage" >&2
+    return 1
+  fi
+  if grep -qEv "${path_re} *$" <<<"${runs}"; then
+    echo "ss-gate: static server coverage RUN masks its exit status" >&2
     return 1
   fi
 }
@@ -305,4 +309,16 @@ _ss_gate_ok() {
 @test "wiring: static server coverage RUN exists" {
   run _ss_gate_ok "${DOCKERFILE}"
   assert_success
+}
+
+@test "wiring: static server coverage refuses masking" {
+  local suffix
+  local -a suffixes=(' || true' '; true' ' || :' ' | cat')
+  for suffix in "${suffixes[@]}"; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" \
+      's#(^RUN node --test .*test/static-server\.test\.mjs)$#\1'"${suffix}"'#'
+    run _ss_gate_ok "${TMP}/Dockerfile"
+    assert_failure
+    assert_output --partial "mask"
+  done
 }
