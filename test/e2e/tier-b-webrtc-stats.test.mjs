@@ -222,3 +222,35 @@ test('judgeInboundVideo fails with framesDecodedDelta null when framesDecoded is
   assert.equal(passed.ok, true);
   assert.equal(passed.framesDecodedDelta, 3);
 });
+
+test('runStatsWindow rejects a missing, non-integer, negative or non-numeric stats threshold before sampling, and accepts the repo thresholds', async () => {
+  const video = { id: 'IT01V3333', type: 'inbound-rtp', kind: 'video', framesDecoded: 41 };
+
+  for (const key of ['webrtcStatsWindowMs', 'minFramesDecodedDelta', 'maxFreezeCountDelta']) {
+    for (const bad of [undefined, 2.5, -1, '5000', NaN, null]) {
+      const calls = [];
+      const thresholds = { ...THRESHOLDS, [key]: bad };
+      await assert.rejects(
+        stats.runStatsWindow({
+          sample: async () => {
+            calls.push('sample');
+            return [[video.id, video]];
+          },
+          wait: async () => calls.push('wait'),
+          writeEvidence: () => calls.push('write'),
+          thresholds,
+        }),
+        new RegExp(key),
+      );
+      assert.deepEqual(calls, []);
+    }
+  }
+
+  const verdict = await stats.runStatsWindow({
+    sample: async () => [[video.id, video]],
+    wait: async () => {},
+    writeEvidence: () => {},
+    thresholds: THRESHOLDS,
+  });
+  assert.equal(verdict.ok, false);
+});

@@ -89,7 +89,17 @@ function videoDiagnostics({ beforeVideo, afterVideo, failure }) {
   return { framesDecodedDelta, packetsLostDelta, qpSumDelta, windowMeanQp, before, after };
 }
 
+function validateThreshold(thresholds, key) {
+  const value = thresholds?.[key];
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${key} must be a non-negative integer`);
+  }
+}
+
 export async function runStatsWindow({ sample, wait, writeEvidence, thresholds }) {
+  validateThreshold(thresholds, 'webrtcStatsWindowMs');
+  validateThreshold(thresholds, 'minFramesDecodedDelta');
+  validateThreshold(thresholds, 'maxFreezeCountDelta');
   const before = await sample();
   await wait(thresholds.webrtcStatsWindowMs);
   const after = await sample();
