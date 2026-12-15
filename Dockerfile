@@ -80,6 +80,15 @@ RUN apt-get update && \
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
     apt-get install -y --no-install-recommends nodejs && \
     npm install -g serve@14.2.6 && \
+    node -e ' \
+      const { readFileSync, writeFileSync } = require("node:fs"); \
+      const bundle = process.argv[1]; \
+      const source = readFileSync(bundle, "utf8"); \
+      const anchor = "if (typeof endpoint.port === \"number\" && !isNaN(endpoint.port) && endpoint.port !== 0) {"; \
+      const matches = source.split(anchor).length - 1; \
+      if (matches !== 1) throw new Error("serve port-switching patch expected 1 match, got " + matches); \
+      writeFileSync(bundle, source.replace(anchor, anchor.replace("if (", "if (!args2[\"--no-port-switching\"] && "))); \
+    ' /usr/lib/node_modules/serve/build/main.js && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
@@ -222,7 +231,7 @@ ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 # stops in 0.24 s with exit code 0. The `${...}` still expand because `sh -c`
 # is still the one doing the expanding; `exec` only replaces the shell with
 # the process it was going to fork.
-CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
+CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT} --no-port-switching"]
 
 ############################## devel ##############################
 # Interactive dev image with the toolchain, sources for in-place builds, and
@@ -242,11 +251,6 @@ COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
 COPY --chown="${USER}":"${GROUP}" --chmod=0755 .base/dist/config "${CONFIG_DIR}"
 COPY --chown="${USER}":"${GROUP}" --chmod=0755 "${CONFIG_SRC}" "${CONFIG_DIR}"
 
-# Per-stage sudo grant (see the note in `sys`). Passwordless sudo in an
-# INTERACTIVE dev container is by design (it is why .hadolint.yaml ignores
-# DL3004); the defect was that `sys` handed the same grant to the published
-# runtime image. devel needs it for `sudo rm -rf "${CONFIG_DIR}"` below, and
-# devel-test (FROM devel) needs it for the bats specs that write /etc/host.yaml.
 RUN echo "${USER_NAME} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/${USER_NAME}" && \
     chmod 0440 "/etc/sudoers.d/${USER_NAME}"
 
@@ -275,7 +279,7 @@ ENV SIGNALING_PORT="49100"
 ENV SERVE_PORT="5173"
 
 ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
-CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
+CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT} --no-port-switching"]
 
 ############################## runtime-test ##############################
 # Install-check smoke for the LEAN runtime image. Mirrors `FROM devel AS
@@ -506,7 +510,6 @@ COPY doc/README.zh-TW.md doc/README.zh-CN.md doc/README.ja.md /doc/
 # The changelog too: owv#239 locks its producer-loss wording and the single-entry rule (tier_b_producer_loss.bats).
 COPY doc/changelog/CHANGELOG.md /doc/CHANGELOG.md
 COPY setup.toml /doc/setup.toml
-COPY config/host.yaml.example /doc/host.yaml.example
 
 COPY --from=test-tools-stage /opt/bats /opt/bats
 COPY --from=test-tools-stage /usr/lib/bats /usr/lib/bats

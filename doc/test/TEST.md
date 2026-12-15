@@ -48,12 +48,13 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
 | `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
 | `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
+| `check_release_tree.bats` | 18 `integration` | 在暫存 Git 儲存庫執行 `check_release_tree.sh`，以實際的 tag 與 Git tree 驗證比對，並用 `gh` 替身提供 CI 結果。 |
 | `commands_table.bats` | 11 `integration` | 驗證指令表的 CI job 與手動依據，檢查已提交的指令表和生成文件，並比對公開 recipe 與 README 指令 |
 | `stale_naming.bats` | 16 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
 | `test_collection_floor.bats` | 35 `integration` | 用暫存測試資料與實際的清單檔驗證 `check_test_floor.py`、`collect-bats` 與 `inventory`，並解析 `Dockerfile` 與 `main.yaml` 的結構。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
-| `readme_operator_claims.bats` | 8 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現。另比對四語 README 的 isaac 操作說明，檢查指令、環境變數與設定鍵是否齊全。另比對四語 README 的 Isaac Sim 相容性表版本與 Tier B 釘選的版本一致（owv#285）。檢查四語 README 的「已知限制」標題已移除版本號，且每條限制都標註 `owv CI unverified`（owv#285）。 |
+| `readme_operator_claims.bats` | 7 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現。另比對四語 README 的 isaac 操作說明，檢查指令、環境變數與設定鍵是否齊全。另比對四語 README 的 Isaac Sim 相容性表版本與 Tier B 釘選的版本一致（owv#285）。檢查四語 README 的「已知限制」標題已移除版本號，且每條限制都標註 `owv CI unverified`（owv#285）。 |
 | `app_dir_permissions.bats` | 2 `integration` | `COPY --chown` 只設定 `dist` 的所有權，並隱式建立父目錄 `/app` 與 `/app/stream-only`。目錄權限與入口頁可讀性是出貨的 devel-test 映像建置產物的屬性，在實際建好的映像內用 `stat -c` 與 `test -r` 驗證 |
 | `no_usd_viewer_dist.bats` | 2 `integration` | Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 workflow `build_args` 的副本是兩個自家產物；兩邊各自解碼後必須是同一條只 serve entrypoint 實際 serve 的 dist 的命令。解碼用真的 shell 與 YAML parser，dist 路徑讀 `entrypoint.sh`，不在測試裡手寫 |
 | `no_upstream_submodule.bats` | 2 `integration` | Dockerfile 不得有來源在 `src/` 或 `overlay/` 的 `COPY` / `ADD`（含 `./src/` 前綴、JSON array 寫法、大小寫變體，以及整個 context 的 `COPY . /app`，僅 `ctx-listing` stage 豁免），也不得有未鎖版的 `npm install`（含 `npm i`、`npm add`、多空白寫法；只允許 `npm ci` 與 `npm install -g|--global <pkg>@<x.y.z>`）；先用正反兩組 fixture 證明 matcher 咬得到，再對真的 Dockerfile 斷言 |
@@ -111,7 +112,7 @@ org 統一介面 `test --changed` / `test --all` / `test --level <unit|integrati
 
 <!-- generated: catalogue sections -->
 
-## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (36)
+## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (27)
 
 Two-app config-injection model (S5): the build preserves sentinel-bearing chunks as `*.js.tmpl` per app dir (`/app/stream-only/dist`); the entrypoint validates every value and re-renders the stream-only app's templates on every boot with 3 seds (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
 
@@ -129,15 +130,6 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `stream-only unset MEDIA_PORT renders literal null (negotiate, D1)` | Media default = null = SDP negotiation |
 | `stream-only MEDIA_PORT=47998 pins the media port` | Media knob pinned when set (D1) |
 | `re-render is idempotent with changed values (de-one-shot, #17)` | Second render wins, first value gone |
-| `host.yaml public_ip takes precedence over env` | `host.yaml` > env > default |
-| `host.yaml inline comment is stripped from the value` | `yaml_value` comment handling (#104-class) |
-| `host.yaml public_ip in a FOREIGN section does not win` | `/etc/host.yaml` is shared with other containers by design (isaac#65); an unscoped lookup let a foreign section's `public_ip` silently repoint the viewer, exit 0 and HTTP 200 |
-| `a FLAT host.yaml key is refused, not silently ignored` | Scoping the lookup to `network:` / `viewer:` stopped matching column 0, so a flat `public_ip:` went from working to being ignored -- exit 0, HTTP 200, dialling the env default instead of the address in the file. Refused with the section named, not guessed at (exit 1) |
-| `a top-level key does not refuse when the section supplies the value` | The refusal must not fire on a properly configured file: `/etc/host.yaml` is SHARED (isaac#65), so a stray top-level key someone else's container reads is ordinary, and our own section still wins |
-| `the refusal describes a present-but-incomplete section correctly` | `refuse_flat_key` shares the phrasing and predates the warning, so it is corrected in the same change rather than left as the odd one out |
-| `a genuinely absent section is still described as absent` | The fix must not have swapped one wrong sentence for another |
-| `the refusal names an empty key rather than a missing one` | The same shape on the `public_ip` side reaches the `exit 1` REFUSAL, where the stated reason is the only thing the operator has. It stays a refusal -- an empty `public_ip:` plus a column-0 one is still a file that would otherwise dial an address nobody chose -- but with the true reason, and nothing is rendered from the column-0 key |
-| `an unreadable host.yaml fails the container, not falls back` | awk's failure was swallowed, so a mode-000 / wrong-owner file booted silently on env/defaults and dialled an address nobody chose (exit 1) |
 | `non-numeric SIGNALING_PORT is rejected` | Validation (exit 1) |
 | `SIGNALING_PORT with a leading zero is rejected` | `049100` renders as the bare token `049100`, a strict-mode SyntaxError -> black page from a container that started fine (exit 1) |
 | `out-of-range SIGNALING_PORT is rejected` | 1..65535, same rule MEDIA_PORT always had (exit 1) |
@@ -155,11 +147,15 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `env: the entry point replaces itself with the CMD (same PID)` | The entry point exec's the CMD (same PID), so `docker stop`'s SIGTERM reaches the workload instead of stopping at a forking parent |
 ## test/bats/smoke/devel-test/legacy_ui_mode_ignored.bats (1)
 
-owv#154 移除 serve 層 app 選擇器後，殘留的 `VIEWER_UI_MODE` 與 host.yaml `viewer.ui_mode` 被靜默忽略。
+| Test | Description |
+|------|-------------|
+| `legacy VIEWER_UI_MODE environment variable is ignored (owv#154)` | 以 `stream-only`、`usd-viewer`、任意無效值及空值設定 `VIEWER_UI_MODE`。entrypoint 均成功結束，且 stream-only bundle 均以當次的 `SIGNALING_SERVER` 渲染。 |
+
+## test/bats/smoke/devel-test/legacy_host_yaml_rejected.bats (1)
 
 | Test | Description |
 |------|-------------|
-| `legacy VIEWER_UI_MODE and host.yaml viewer.ui_mode are ignored (owv#154)` | 真的 entrypoint 在 env 帶 `stream-only` / `usd-viewer` / 亂值 / 空值，以及 host.yaml 的 `viewer.ui_mode` 寫成引號值、裸值加行尾註解、亂值時，都以 exit 0 結束，且 stream-only dist 的 `*.js` 仍被 render 成測試給的 `SIGNALING_SERVER`；以前 `usd-viewer` 與亂值會 exit 1 |
+| `a mounted /etc/host.yaml fails startup and points to SIGNALING_SERVER (owv#321)` | 分別以檔案及目錄建立 `/etc/host.yaml`，確認 entrypoint 啟動失敗，且輸出同時指出該路徑及 `SIGNALING_SERVER`。 |
 
 ## test/bats/smoke/devel-test/app_dir_permissions.bats (3)
 
@@ -206,7 +202,7 @@ owv#156：移除 `src` submodule、`overlay/` 與 devel 階段的 upstream 安�
 | `example: a failed connect is not rendered with String()` | The library rejects with plain objects (`throw{action,status,info:"..."}`), so `String(e)` is `[object Object]` and the only actionable sentence is discarded. Asserts `describeStreamError` is used instead |
 | `example: stage block names no usd-viewer path (owv#152)` | The example stage borrows the default mode dir as a path alias; its block (incl. comments) must not name `usd-viewer`, an app it does not build |
 
-## test/bats/smoke/devel-test/readme_operator_claims.bats (8)
+## test/bats/smoke/devel-test/readme_operator_claims.bats (7)
 
 The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. Not a doc-sync tool and not a spell check: the four READMEs each told the user to write `SIGNALING_SERVER = <host-ip>` under `[environment]` in `setup.toml`, and the grammar is `env_N = KEY=VALUE` -- base's `setup.sh` collects only keys beginning `env_`, and one that does not is dropped with no warning and exit 0. Reproduced on a scratch copy before this spec was written: with the README's form `./script/setup.sh apply` exits 0 with zero warnings and the generated `compose.yaml` contains no `SIGNALING_SERVER` at all; with the `env_N` form it carries it. An operator following the primary override instruction got a viewer dialling `127.0.0.1`, HTTP 200, and no picture -- indistinguishable from a broken producer. It shipped for four versions because nothing in this repo reads a README. The `devel-test` stage `COPY`s the four READMEs and `setup.toml` to `/doc/`, below the lint RUNs for the same layer-invalidation reason the workflow COPY gives. The suite also checks that all four READMEs document the isaac viewer workflow (owv#284).
 
@@ -216,8 +212,7 @@ The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. No
 | `readme: the [environment] example uses the grammar setup.sh collects` | Every key in the fenced `[environment]` example must be `env_N`; asserts the block was non-empty, so an example that disappears is not a silent pass |
 | `readme: every variable the example names exists in setup.toml` | The README cannot name a variable the shipped `setup.toml` does not set |
 | `readme: setup.toml's own [environment] keys are all env_N` | The other direction: the file the README points at must itself hold the grammar |
-| `shipped host.yaml.example offers no ui_mode selector (owv#154)` | 確認映像內的 `/doc/host.yaml.example` 存在，以 YAML 解析檢查頂層 `viewer` mapping 沒有 `ui_mode`，並確認原文（含註解）沒有 `VIEWER_UI_MODE` |
-| `readme: all four editions document the isaac viewer workflow` | Checks that all four READMEs document the stream commands, the `Viewer:` URL, the `OWV_IMAGE` override, and the isaac address and signaling port keys (owv#284) |
+| `readme: all four editions document the isaac viewer workflow` | Checks that all four READMEs document the stream commands, the `Viewer:` URL, the `OWV_IMAGE` override, and the `SIGNALING_SERVER` address and `livestream.ports.signal` guidance in the isaac workflow and connection troubleshooting (owv#284) |
 | `readme: the Isaac Sim compatibility row states the version Tier B pins (owv#285)` | Reads the Isaac Sim tag from the comment above PRODUCER_IMAGE_DEFAULT in /ci/tier_b_visual_e2e.sh (fails loudly on zero or multiple matches), checks it against a hand-written version/digest baseline, and requires each README's single Isaac Sim row to carry exactly that version plus a Tier B and digest basis |
 | `readme: Known limitations heading carries no version and each limitation states its basis (owv#285)` | Requires exactly one known-limitations heading per README matching the per-language heading text in full, with no version suffix, and checks that the bullet count is exactly two in all four READMEs. Requires one bullet to name Kit, a separate bullet to name both Firefox and Chrome/Chromium, and every bullet to contain the literal `owv CI unverified`. |
 
@@ -437,11 +432,11 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | `GITHUB_SHA appears in success message` | Commit hash propagated to stdout |
 | `step summary is written on success` | `GITHUB_STEP_SUMMARY` file written |
 
-## test/bats/smoke/devel-test/runtime_default_cmd.bats (10)
+## test/bats/smoke/devel-test/runtime_default_cmd.bats (11)
 
 `script/ci/runtime_default_cmd_smoke.sh` 的覆蓋（#115）。這支腳本把 `runtime` stage 的 `ENTRYPOINT` + `CMD` 從 Dockerfile 讀出來、照 Docker 的方式執行，要求 `SERVE_PORT` 回的頁面就是 stream-only 的 `index.html`。`e2e-test` stage（FROM runtime）用真的 image ENV 跑它；這裡證明它分辨得出壞掉的啟動指令。每個壞掉的 Dockerfile 都是從真的 `/lint/Dockerfile` 在單一 stage 內 sed 一行衍生，並檢查確實有改到。
 
-界線：這些 case 在 `devel-test`（FROM devel）裡跑，所以執行的是 `runtime` stage 的 `CMD` / `ENTRYPOINT` 文字，搭配的卻是 `devel` stage 的 ENV 與 `/entrypoint.sh`。它們抓得到 runtime 啟動指令文字的錯誤；runtime stage 自己的 ENV 壞掉（例如刪掉 `ENV SERVE_PORT`）只有 `e2e-test` stage 的那一步抓得到（腳本會因 `SERVE_PORT is unset` 以 exit 2 讓 build 失敗）。
+界線：以下 runtime case 在 `devel-test`（FROM devel）裡跑，所以執行的是 `runtime` stage 的 `CMD` / `ENTRYPOINT` 文字，搭配的卻是 `devel` stage 的 ENV 與 `/entrypoint.sh`。它們抓得到 runtime 啟動指令文字的錯誤；runtime stage 自己的 ENV 壞掉（例如刪掉 `ENV SERVE_PORT`）只有 `e2e-test` stage 的那一步抓得到（腳本會因 `SERVE_PORT is unset` 以 exit 2 讓 build 失敗）。
 
 | Test | Description |
 |------|-------------|
@@ -454,7 +449,8 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | `a broken CMD in another stage does not change the runtime verdict` | 改壞 `devel` 的 CMD 不影響結果，證明讀的是 `runtime` stage |
 | `a Dockerfile with no runtime stage is a usage error` | 沒有 runtime stage 是 exit 2，不是通過 |
 | `a shell-form runtime CMD is refused rather than guessed at` | 只接受單行 exec form，其他 exit 2 |
-| `a SERVE_PORT that is already answering is refused, not passed` | port 已被佔用時 serve 會換 port，不能拿別人的 200 當通過 |
+| `a SERVE_PORT that is already answering is refused, not passed` | 探針在啟動前已有服務回應時拒絕執行，避免把既有服務的 HTTP 回應算成通過 |
+| `the shipped devel CMD fails startup when SERVE_PORT is already occupied (#318)` | 先占用 `SERVE_PORT`，執行 devel 的啟動指令，確認以非零狀態結束、日誌包含 `EADDRINUSE` 及被占用的連接埠，且沒有成功啟動訊息或新增監聽埠 |
 
 ## test/bats/smoke/devel-test/verify_tier_b_attestation.bats (35)
 
@@ -616,6 +612,29 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `映像建置的端對端下限檢查改成輸出命令或刪除時，結構檢查以狀態碼 1 結束並回報該階段 (#302)` | 將 `e2e-test` 的檢查指令改為 `echo` 或刪除該指令，確認兩種情況皆會回報 `e2e-test: missing checker RUN`。 |
 | `映像建置先執行端對端測試再檢查下限，對調順序時檢查失敗，測試腳本遇錯停止並按專案輸出報告 (#302)` | 確認 `e2e-test` 在 `run-in-image.sh` 之後檢查下限，對調兩個步驟時回報錯誤，並檢查測試腳本的錯誤處理設定與各專案的 JSON 報告路徑。 |
 
+## test/bats/smoke/devel-test/check_release_tree.bats (18)
+
+| Test | Description |
+|------|-------------|
+| `release tree accepts identical content at different commits` | 正式 tag 與同版本 rc 指向不同 commit，但 Git tree 相同，且 `gh` 替身回報該 rc commit 的 CI run 已成功完成時，檢查須以 exit 0 結束。 |
+| `release tree queries only push runs of main.yaml for the rc branch` | 檢查須成功，且只以 `gh run list` 查詢指定儲存庫中 rc 分支的 `main.yaml` push run，限制一筆並核對完整參數。 |
+| `release tree rejects a final tag whose tree differs from the checked-out tree` | 正式 tag 的 Git tree 與 CI checkout 的 Git tree（`HEAD^{tree}`）不同時，檢查須以 exit 1 結束，並在 stderr 以 `checked-out` 指出 checkout 的 tree。 |
+| `release tree rejects ambiguous rc numbering` | 同版本的 `rc1` 與 `rc01` 並列最大 rc 編號時，檢查須以 exit 1 結束，在 stderr 列出衝突的 tag，且不得呼叫 `gh`。 |
+| `release tree rejects a final tag whose tree differs from the newest rc` | Checkout 位於正式 tag，但其 Git tree 與最新 rc 不同時，須以 exit 1 結束、點名該 rc，且不得呼叫 `gh`。 |
+| `release tree requires a same-version rc` | 只有其他版本的 rc 且該 rc 的 CI 成功時，仍須以 exit 1 結束、指出缺少同版本 rc，且不得呼叫 `gh`。 |
+| `release tree ignores rc tags of a longer version prefix` | 只有 `v1.2.30-rc1` 與 `v1.2.3-foo-rc1` 時，須以 exit 1 結束、指出 `v1.2.3` 缺少 rc，且不得呼叫 `gh`。 |
+| `release tree prefers rc10 over rc2` | 即使 `rc2` 的 tag 日期較晚，仍須依數字選擇 Git tree 相符的 `rc10`，只查詢 `rc10` 的 CI 並以 exit 0 結束。 |
+| `release tree rejects a failed rc run` | CI run 已完成但結果為失敗時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree rejects a pending rc run` | CI run 仍在執行且尚無結果時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree rejects an rc run at a different commit` | CI run 的 commit SHA 屬於正式 tag時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree rejects an rc run for a different branch` | CI run 的 head branch 為另一個 rc時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree rejects an empty rc run list` | `gh` 回傳空陣列時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree rejects a failing run lookup` | `gh` 查詢以 exit 1 結束且無輸出時，須以 exit 1 結束並指出無法查詢 CI run。 |
+| `release tree rejects malformed run json` | `gh` 回傳無效 JSON 時，須以 exit 1 結束並指出需要一筆已成功完成的 CI run。 |
+| `release tree accepts a lightweight rc tag` | 輕量 rc tag 的 Git tree 與正式 tag 相同，且對應 commit 的 CI run 已成功完成時，須以 exit 0 結束。 |
+| `release tree skips an rc tag` | 事件 ref 為 rc tag 時，須以 exit 0 結束且不得呼叫 `gh`。 |
+| `release tree requires GITHUB_REF_NAME and GITHUB_REPOSITORY` | 分別取消設定兩個必要的環境變數。兩次檢查皆須以 exit 1 結束，並指出兩個變數都必須設定。 |
+
 ## test/bats/smoke/devel-test/commands_table.bats (11)
 
 `commands_table.py` 讀取暫存的指令表與 devel-test 映像中的 `/workflows/main.yaml`，驗證每一列都有 CI job 或手動驗證依據。測試也檢查生成文件是否一致，並比對公開 recipe 與指令表。README 指令比對涵蓋不同的旗標順序，以及直接指定環境變數或加上 `env` 的前綴寫法。README 找不到任何 `just` 指令時，比對也會失敗（owv#298）。
@@ -693,7 +712,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
 | `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
 
-## test/bats/smoke/devel-test/release_gate_workflow.bats (229)
+## test/bats/smoke/devel-test/release_gate_workflow.bats (242)
 
 Structural lock on the RELEASE INVARIANT, read off `.github/workflows/main.yaml` itself. The rule (#70, after `v0.3.0-rc1` published with no picture ever verified for it) is absolute: no version may publish without the Tier B picture gate having passed on that commit -- no override, no `continue-on-error`, no status-function escape, and an unavailable GPU runner BLOCKS the release. Until this file existed that rule was defended by prose: it lived in `if:` / `needs:` expressions and comments in one workflow and nothing read them, so `|| github.event_name == 'workflow_dispatch'` added to a gate while debugging, or `tier-b-visual-e2e` dropped from a `needs:` list, left every other gate green with the protection gone. The reading is done by `script/ci/check_release_gates.py`, a real YAML parse (PyYAML), fronted by `script/ci/check_release_gates.sh`, which verifies the one dependency out loud and refuses with exit 2 -- never a skip -- when `python3` or PyYAML is missing. PyYAML is added by the `devel-test` Dockerfile stage as `python3-yaml` and never ships: `runtime` is `FROM devel-base`, `devel-test` is `FROM devel`, and nothing is `FROM devel-test`. The workflow is `COPY`d to `/workflows/main.yaml` and `script/ci/` to `/ci/`, the same mechanism the other specs use for their inputs. No GPU, no tag push, no GitHub, no network: it runs on every PR.
 
@@ -877,6 +896,19 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `gates: a label set that lost the GPU says at least self-hosted and gpu` | owv#232 -- 把 `runs-on` 改成 `[self-hosted, ubuntu-latest]`（缺 gpu）的變體，Tier B runs-on 檢查必須失敗，訊息要說「至少含 self-hosted 與 gpu」（`at least self-hosted and gpu`），且不得再寫成恰好 `must run on [self-hosted, gpu]`；實際判斷是超集合檢查（出貨的 `[self-hosted, gpu, vram-gb-2]` 會通過） |
 | `gates: an unresolved runs-on says at least self-hosted and gpu` | owv#232 -- `runs-on` 是沒有 labels 的 runner group（`{group: gpu-hosts}`）而無法解析時，另一條違規訊息也要說「至少含 self-hosted 與 gpu」（`at least self-hosted and gpu`），且不得再寫成恰好 `must run on [self-hosted, gpu]`；兩條路徑的訊息是分開的，必須各自斷言 |
 | `gates: the module docstring says the runner labels are at least self-hosted and gpu` | owv#232 -- 以 `ast.get_docstring` 讀 checker 模組 docstring（不 import 執行、不 regex 掃原始碼），第 7 項要寫成「至少含 `self-hosted` 與 `gpu`」（`at least `self-hosted` and `gpu``），不再寫成恰好 `[self-hosted, gpu]` |
+| `release tree workflow requires the job` | `main.yaml` 須有 hosted 的 `verify-release-tree` job，`check_release_gates.py` 對真的 workflow 通過，刪除該 job 的變體必須失敗並點名 `verify-release-tree`。 |
+| `release tree workflow gates call-release` | `call-release` 的 `needs` 須含 `verify-release-tree`，移除該項的變體必須失敗並點名 `call-release` 與 `verify-release-tree`。 |
+| `release tree workflow gates publish-image` | `publish-image` 的 `needs` 須含 `verify-release-tree`，移除該項的變體必須失敗並點名 `publish-image` 與 `verify-release-tree`。 |
+| `release tree workflow reaches gate` | `gate` 的 `needs` 須含 `verify-release-tree`，移除該項的變體必須失敗並點名 `gate` 與 `verify-release-tree`。 |
+| `release tree workflow requires publish success` | `publish-image` 的 `if` 須有強制的頂層 `&&` 項 `needs.verify-release-tree.result == 'success'`，把它改成也接受 `skipped` 的變體必須失敗並點名 `verify-release-tree` 與 `publish-image`。 |
+| `release tree workflow requires the tag guard on the checkout step` | `verify-release-tree` 的 `actions/checkout` 步驟須有 `if: ${{ github.ref_type == 'tag' }}`，移除此步驟條件的變體必須失敗並點名 `verify-release-tree` 與 `github.ref_type == 'tag'`。 |
+| `release tree workflow requires the GH_TOKEN binding` | `verify-release-tree` 的 job 層級 `GH_TOKEN` 須綁定 `${{ secrets.GITHUB_TOKEN }}`，移除此綁定的變體必須失敗並點名 `verify-release-tree` 與 `GH_TOKEN`。 |
+| `release tree workflow requires job-local read-only permissions` | `verify-release-tree` 的 job 層級 `permissions` 須剛好是 `contents: read` 與 `actions: read`，移除 `actions: read` 的變體必須失敗並點名 `verify-release-tree` 與 `permissions`。 |
+| `release tree workflow requires the tag guard on the driver step` | `verify-release-tree` 執行 `script/ci/check_release_tree.sh` 的步驟須有 `if: ${{ github.ref_type == 'tag' }}`，移除此步驟條件的變體必須失敗並點名 `verify-release-tree` 與 `github.ref_type == 'tag'`。 |
+| `release tree workflow rejects a job-level if` | 為 `verify-release-tree` 新增 job 層級的 tag 條件時，須以 `[verify-release-tree-has-no-job-level-if]` 拒絕。 |
+| `release tree workflow requires its driver step` | 刪除 `verify-release-tree` 的 driver 步驟時，須以 `[gate-job-work-step-is-unconditional]` 拒絕。 |
+| `release tree workflow rejects an unconditional decoy driver` | 保留原 driver 並新增無條件執行 driver 的 `--help` 步驟時，須以 `[gate-job-runs-its-driver-verbatim]` 拒絕。 |
+| `release tree workflow rejects a non-tag if on the driver step` | 將 driver 步驟的條件改為檢查 ref 名稱是否為 `main` 時，須以 `[gate-job-work-step-is-unconditional]` 拒絕。 |
 | `tier-b upload evidence contract: success also uploads the evidence dir, hidden files included` | owv#282 — 驗證成功、失敗與取消時都會上傳 `.tier-b-artifacts`，並以 `include-hidden-files: true` 包含隱藏目錄。也確認 Tier B spec 會儲存截圖與統計資料。 |
 | `tier_b: no source text claims the evidence upload runs only on failure` | owv#282 — 不區分大小寫掃描 Tier B driver、Bats 測試與主 workflow，任一檔案宣稱證據只在失敗時上傳即判定失敗。 |
 | `tier-b queue ref parsing: merge-queue refs yield the PR number, other refs yield none` | owv#282 — 驗證 `script/ci/tier_b_pr_evidence.py parse-ref` 能從 `gh-readonly-queue/main/pr-<N>-<sha>` 取得 PR 編號，接受有無 `refs/heads/` 前綴的 ref，遇到不符格式的 ref（main、pr-0、非十六進位 SHA、額外路徑、其他目標分支或空字串）時不輸出。 |
@@ -923,7 +955,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 - 基底啟動腳本有 exec，serve 的父行程就是 init。
 - 基底啟動腳本的複本只移除縮排兩格的 `exec "${@}"` 中的 `exec`，仍以傳入的參數呼叫 main 並載入原有腳本。探針會失敗並指出中間的 bash 父行程（PPid 與 parent comm）。
 
-## test/bats/smoke/devel-test/runtime_boot_smoke.bats (24)
+## test/bats/smoke/devel-test/runtime_boot_smoke.bats (27)
 
 `script/ci/runtime_boot_smoke.sh` 的判斷（#136，ycpss91255-lab/.github#56 第 3 層「系統測試」，做法對齊 isaac#461）。那支腳本照部署方式啟動 runtime：將出貨的 `setup.toml` 的 `[environment]` 暫時換成非 image 預設值 -> `setup.sh apply` -> `build.sh -t runtime` -> `run.sh -t runtime -d`（compose 的 `runtime` service，帶 `env_file`、`init`、`network_mode`、`restart: unless-stopped`），用這次專屬的 compose project 與 image 名稱，然後要求容器在等待期間每次都是 `running` 且 `RestartCount == 0`、`SERVE_PORT` 回 `/app/stream-only/dist/index.html` 的內容、容器內每個鍵的值等於 `setup.toml` 的 `[environment]`、`SIGTERM` 後在時限內結束，最後一律收掉並還原 `setup.toml` 與 `.env.generated`。真的跑一次在 CI 的 `runtime-boot` job；這裡用假的 `docker` / `curl` 與假的 base wrapper 只測判斷。假的 docker 不讀 `setup.toml`，容器的值與 serve 的頁面由各個 case 另外指定，腳本要自己讀出預期值再比。在實際容器中，只有 `runtime-boot` 啟動的 Compose 部署會抓到 Dockerfile 的 CMD（`sh -c "exec serve ..."`）漏掉 `exec` 所造成的行程樹變化，Bats 對這條啟動鏈只檢查 Dockerfile 文字與基底 ENTRYPOINT 的 `exec`。
 
@@ -951,6 +983,9 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `an [environment] value that is not a TOML string is refused` | 讀不懂就拒絕，不猜 |
 | `a setup.toml with no env_N entries is refused` | 沒有東西可比，不能當成一致 |
 | `an invalid project name is refused` | 不合法的 compose project 名稱不帶去 `down` |
+| `runtime-boot: a runtime that exits 0 on an occupied SERVE_PORT fails the run (#318)` | 腳本先用占位容器占用 `SERVE_PORT`，再於同一個網路命名空間以預設 `CMD` 和 `--restart=no` 啟動 runtime image。如果結束碼為 0、日誌中沒有同時包含 `EADDRINUSE` 和連接埠的同一行，或 `RestartCount` 不為 0，測試就失敗 |
+| `runtime-boot: a busy-port runtime that logs a startup message fails the run (#318)` | 模擬 runtime 因連接埠被占用而以非零狀態結束，日誌同時出現 `EADDRINUSE` 和 `Accepting connections`。確認 smoke 腳本指出成功啟動訊息、判定失敗並完成清理 |
+| `runtime-boot: the script header carries no non-directive busy-port comment (#318)` | 用 `grep -F` 在 `script/ci/runtime_boot_smoke.sh` 搜尋 `驗證連接埠被占用時會失敗`；如果腳本還留著這行非指令註解，測試就失敗 |
 | `--print-expected-env reads the shipped setup.toml` | 從出貨的 `setup.toml` 讀出 README 寫的三個鍵 |
 | `the fixture holds exactly the stream-only and decoy app dirs (owv#188)` | 假容器的 `app/` 只有 `stream-only` 與 decoy `other-app` 兩個目錄，不留 owv#155 已移除的 usd-viewer stub |
 

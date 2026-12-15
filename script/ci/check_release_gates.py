@@ -287,6 +287,7 @@ GATE_JOBS = (
     "call-docker-build",
     "verify-tag-shape",
     "verify-tag-on-main",
+    "verify-release-tree",
     "call-release",
     "publish-image",
     "tier-b-visual-e2e",
@@ -346,6 +347,7 @@ GATE_WORK_DRIVERS = {
     "require-picture-evidence": "bash script/ci/require_attestation.sh",
     TIER_B: "bash script/ci/tier_b_visual_e2e.sh",
     "verify-tag-shape": "bash script/ci/derive_image_tag.sh",
+    "verify-release-tree": "bash script/ci/check_release_tree.sh",
     # 工作就是這一行：參數、`env:`（例如把等待時間設成 0）、`|| true` 都會讓
     # job 在什麼都沒驗的情況下 success。
     RUNTIME_BOOT: "bash script/ci/runtime_boot_smoke.sh",
@@ -401,6 +403,7 @@ GATE_WORK_STEP_MODIFIERS = ("shell", "working-directory", "env")
 # is not in this table is refused exactly as before.
 GATE_WORK_DRIVER_ENV = {
     "require-picture-evidence": frozenset(("ATTESTATION",)),
+    "verify-release-tree": frozenset(("GH_TOKEN",)),
 }
 
 # A `--print-<x>` QUERY is the one other spelling a driver job may contain:
@@ -865,6 +868,12 @@ RUNTIME_BOOT_SUCCESS_TESTS = frozenset(
     (
         "needs.runtime-boot.result=='success'",
         "'success'==needs.runtime-boot.result",
+    )
+)
+VERIFY_RELEASE_TREE_SUCCESS_TESTS = frozenset(
+    (
+        "needs.verify-release-tree.result=='success'",
+        "'success'==needs.verify-release-tree.result",
     )
 )
 
@@ -1843,6 +1852,14 @@ def check(wf):
             "booted the way it is deployed. needs: %s"
             % (RUNTIME_BOOT, wf.needs("call-release") or "<absent>"),
         )
+    if not wf.needs_job("call-release", "verify-release-tree"):
+        violation(
+            "call-release-needs-verify-release-tree",
+            "call-release does not have verify-release-tree as an ITEM of its "
+            "needs, so a GitHub Release can be cut for a tag whose tree differs "
+            "from the verified rc. needs: %s"
+            % (wf.needs("call-release") or "<absent>"),
+        )
     if not wf.needs_job("publish-image", RUNTIME_BOOT):
         violation(
             "publish-image-needs-runtime-boot",
@@ -1850,6 +1867,13 @@ def check(wf):
             "image can be pushed whose runtime was never booted the way it is "
             "deployed. needs: %s"
             % (RUNTIME_BOOT, wf.needs("publish-image") or "<absent>"),
+        )
+    if not wf.needs_job("publish-image", "verify-release-tree"):
+        violation(
+            "publish-image-needs-verify-release-tree",
+            "publish-image does not have verify-release-tree as an ITEM of its "
+            "needs. needs: %s"
+            % (wf.needs("publish-image") or "<absent>"),
         )
     if not any(
         canon_key(term) in RUNTIME_BOOT_SUCCESS_TESTS
@@ -1864,12 +1888,32 @@ def check(wf):
             "(or that with the operands reversed). if: %s"
             % (RUNTIME_BOOT, RUNTIME_BOOT, publish_if or "<absent>"),
         )
+    if not any(
+        canon_key(term) in VERIFY_RELEASE_TREE_SUCCESS_TESTS
+        for term in top_terms(publish_if, "&")
+    ):
+        violation(
+            "publish-image-requires-verify-release-tree-success",
+            "publish-image's condition has no MANDATORY top-level conjunct "
+            "requiring verify-release-tree to have succeeded. Write it as "
+            "one top-level '&&' term spelled "
+            "\"needs.verify-release-tree.result == 'success'\" "
+            "(or that with the operands reversed). if: %s"
+            % (publish_if or "<absent>"),
+        )
     if not wf.needs_job("gate", RUNTIME_BOOT):
         violation(
             "gate-needs-runtime-boot",
             "gate does not have %s as an ITEM of its needs, so on a PR and in "
             "the merge queue a runtime that does not boot as deployed is "
             "green. needs: %s" % (RUNTIME_BOOT, wf.needs("gate") or "<absent>"),
+        )
+    if not wf.needs_job("gate", "verify-release-tree"):
+        violation(
+            "gate-needs-verify-release-tree",
+            "gate does not have verify-release-tree as an ITEM of its needs, "
+            "so it can pass without release tree verification. needs: %s"
+            % (wf.needs("gate") or "<absent>"),
         )
     if wf.has(RUNTIME_BOOT):
         boot_if = wf.condition(RUNTIME_BOOT)
@@ -2082,7 +2126,48 @@ def check(wf):
             "must always run. Guard the tag check per-step instead."
             % (wf.condition("verify-tag-on-main") or "<empty>"),
         )
-
+    if wf.has("verify-release-tree") and wf.body("verify-release-tree").get("if") is not None:
+        violation(
+            "verify-release-tree-has-no-job-level-if",
+            "verify-release-tree has a job-level 'if:' (%s). "
+            "Guard the release tree check per-step."
+            % (wf.condition("verify-release-tree") or "<empty>"),
+        )
+    if wf.has("verify-release-tree"):
+        for step in wf.steps("verify-release-tree"):
+            if as_text(step.get("uses") or "").startswith("actions/checkout@"):
+                condition = wf.step_condition(step) or ""
+                if not is_tag_ref_test(condition):
+                    violation(
+                        "verify-release-tree-checkout-tag-guard",
+                        "verify-release-tree checkout must be guarded by "
+                        "github.ref_type == 'tag' (found %r)." % condition,
+                    )
+            if "script/ci/check_release_tree.sh" in as_text(step.get("run") or ""):
+                condition = wf.step_condition(step) or ""
+                if not is_tag_ref_test(condition):
+                    violation(
+                        "verify-release-tree-driver-tag-guard",
+                        "verify-release-tree driver must be guarded by "
+                        "github.ref_type == 'tag' (found %r)." % condition,
+                    )
+        job_env = wf.body("verify-release-tree").get("env")
+        token = job_env.get("GH_TOKEN") if isinstance(job_env, dict) else None
+        if " ".join(as_text(token).split()) != "${{ secrets.GITHUB_TOKEN }}":
+            violation(
+                "verify-release-tree-gh-token-binding",
+                "verify-release-tree must bind job-level GH_TOKEN to "
+                "${{ secrets.GITHUB_TOKEN }}.",
+            )
+        permissions = wf.body("verify-release-tree").get("permissions")
+        if not isinstance(permissions, dict) or {
+            key: as_text(value) for key, value in permissions.items()
+        } != {"contents": "read", "actions": "read"}:
+            violation(
+                "verify-release-tree-permissions",
+                "verify-release-tree must declare job-local permissions of exactly "
+                "contents: read and actions: read.",
+            )
 
     # --- 10. a gate job's WORK may not be conditionally skipped -----------
     # A job's `result` is all a `needs:` or a `needs.*.result` check can see,
@@ -2114,7 +2199,7 @@ def check(wf):
             # the per-step tag guard property 9 requires it to have INSTEAD of
             # a job-level `if:`, so it may carry a condition -- but only a
             # tag-ref test.
-            if job == "verify-tag-shape" and is_tag_ref_test(step_if):
+            if job in ("verify-tag-shape", "verify-release-tree") and is_tag_ref_test(step_if):
                 continue
             violation(
                 "gate-job-work-step-is-unconditional",
@@ -2149,7 +2234,7 @@ def check(wf):
                     % (job, step_if, reason, step_label(step)),
                 )
 
-        if work_steps == 0 and job in (TIER_B, "verify-tag-shape"):
+        if work_steps == 0 and job in (TIER_B, "verify-tag-shape", "verify-release-tree"):
             violation(
                 "gate-job-work-step-is-unconditional",
                 "gate job '%s' no longer runs any script/ci/ helper, so there "
@@ -2343,7 +2428,8 @@ def check(wf):
             if collapsed == driver:
                 found_verbatim = True
                 if step_if and not (
-                    job == "verify-tag-shape" and is_tag_ref_test(step_if)
+                    job in ("verify-tag-shape", "verify-release-tree")
+                    and is_tag_ref_test(step_if)
                 ):
                     violation(
                         "gate-job-runs-its-driver-verbatim",
@@ -2805,6 +2891,11 @@ GATE_JOB_ALLOWED_STEPS = {
     "verify-tag-shape": (
         "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
         "run:bash script/ci/derive_image_tag.sh",
+    ),
+    "verify-release-tree": (
+        "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803"
+        " with:fetch-depth=0,fetch-tags=true",
+        "run:bash script/ci/check_release_tree.sh",
     ),
     "require-picture-evidence": (
         "uses:actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
