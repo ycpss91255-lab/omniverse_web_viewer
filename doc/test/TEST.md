@@ -570,6 +570,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 
 - `test/test-floor.json` 獨立於 `TEST.md`，每個套件都有 `id`、`runner`（`bats`、`node` 或 `playwright`）、`stage`、`min` 和 `files`。Tier B 設定 `"count": "collected"`，因為執行需要 GPU，hosted CI 透過 `--list` 收集案例。
 - Dockerfile 的 `devel-test` 檢查 `bats-repo`、`bats-base`、`node-warmup`、`node-producer-loss`，`stream-only-build` 檢查 `node-stream-core`、`node-stream-only`，`example` 檢查 `node-example`，`e2e-test` 檢查 `chromium`、`chromium-loopback`、`chromium-tier-b`。`changes` job 無條件執行 `check_test_floor.py inventory`，略過 `node_modules`、`.git` 及上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍清查 `.base/dist/test` 及其餘路徑，並檢查 `unassigned`、`duplicate`、`stale` 和 `basename collision`。
+- 各階段以 `check --record PATH` 在下限檢查通過後原子寫入 JSON 記錄，內容包含下限檔的 SHA-256 摘要、階段名稱與各套件的計數。`example` 在建置範例前掛載其餘階段的記錄，以 `verify-records --floor F --records DIR`（可重複指定 `--records`）驗證四個階段的記錄。缺少記錄、摘要或階段不符、套件 ID 集合不符，或計數不是達到下限的整數時，會在 stderr 回報階段並以狀態碼 1 結束。
 - Bats 以 `bats --count` 計算收集的案例，使用 `skip` 的案例仍會計入。Node 計算通過的案例。Playwright hosted 專案計算已完成且未跳過的案例，重試在 JSON 報告中仍是同一筆案例，因此只計一次。Tier B 計算收集的案例。
 - 清查略過上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍掃描 `.base/dist/test` 中匯出的測試及其餘路徑。`bats-base` 包含 `.base/dist/test/bats/smoke/` 下的 4 個檔案。若 `just base upgrade` 變更這些檔案或案例數，須在該升級 PR 更新下限設定。
 - 降低 `min` 或移除任何套件或檔案條目，必須另立 commit，並在 commit 訊息中說明原因。提高 `min` 可併入新增測試的同一個 commit 或 PR。稽核時先執行 `git log -p origin/main..HEAD -- test/test-floor.json`，再對每筆下修執行 `git show --format=full --name-only <sha>`。
@@ -607,6 +608,11 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: changes job 以無條件 step 執行 check_test_floor.py inventory 且在 gate.needs (#302)` | 解析 main.yaml，驗證 `changes` job 恰有一個無條件執行 `python3 script/ci/check_test_floor.py inventory --root . --floor test/test-floor.json` 的步驟，且 `changes` 列入 `gate.needs`。 |
 | `Dockerfile: stream-only-build 以 NODE_TEST_FLOOR_REPORT 記錄 stream-core 與 stream-only 的 Node 測試，並在搬出 dist 前以 check --stage stream-only-build 驗證下限 (#302)` | 檢查 Dockerfile 是否將檢查所需的檔案複製至 `stream-only-build`，設定 Node 報告路徑，並在 `stream-only` 測試之後、搬出 `dist` 之前驗證下限，同時確認 `runtime` 階段未引用檢查程式或報告器。 |
 | `Dockerfile: 下限檔宣告的每個階段皆執行對應的下限檢查，且 e2e-test 複製 Playwright 套件所需檔案 (#302)` | 檢查下限檔宣告的每個 Dockerfile 階段是否執行對應的 `check --stage`，並確認 `e2e-test` 複製檢查程式與下限檔。 |
+| `下限檢查通過時寫入清單摘要、階段與套件計數，低於下限時以狀態碼 1 結束且不寫入記錄 (#302)` | 執行 `check --record`，核對 JSON 中的 SHA-256 摘要、階段名稱與各套件的整數計數，並驗證提高下限使檢查失敗時不產生記錄。 |
+| `驗證記錄齊全時列出四個階段，缺少記錄或清單摘要不符時以狀態碼 1 結束並回報階段 (#302)` | 以多個 `--records` 目錄執行 `verify-records`，驗證成功時依序列出排序後的階段名稱，並確認缺少記錄或摘要不符時會在 stderr 回報階段及原因。 |
+| `映像建置的各階段執行下限檢查並寫入記錄，範例階段掛載其餘階段的記錄後一併驗證 (#302)` | 解析 Dockerfile，確認每個宣告階段都指定對應的 `--record` 路徑，且 `example` 在自身下限檢查後掛載其他階段的記錄目錄並執行 `verify-records`。 |
+| `映像建置的端對端下限檢查改成輸出命令或刪除時，結構檢查以狀態碼 1 結束並回報該階段 (#302)` | 將 `e2e-test` 的檢查指令改為 `echo` 或刪除該指令，確認兩種情況皆會回報 `e2e-test: missing checker RUN`。 |
+| `映像建置先執行端對端測試再檢查下限，對調順序時檢查失敗，測試腳本遇錯停止並按專案輸出報告 (#302)` | 確認 `e2e-test` 在 `run-in-image.sh` 之後檢查下限，對調兩個步驟時回報錯誤，並檢查測試腳本的錯誤處理設定與各專案的 JSON 報告路徑。 |
 
 ## test/bats/smoke/devel-test/commands_table.bats (11)
 

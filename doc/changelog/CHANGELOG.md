@@ -18,6 +18,7 @@
 - `devel-test` 在執行 Bats 並驗證 Python 覆蓋率後檢查下限。 (owv#302)
 - `stream-only-build` 在搬移 `dist` 前檢查下限。 (owv#302)
 - `example` 在建置範例前檢查下限。 (owv#302)
+- `example` 在建置範例前驗證四個階段的下限檢查記錄。`e2e-test` 在 `run-in-image.sh` 完成後檢查下限並寫入記錄，刪除該檢查或改成 `echo` 都會使 `example` 建置失敗。 (owv#302)
 - `e2e-test` 在 `run-in-image.sh` 結束後以各 Playwright 專案的 JSON 報告檢查下限，Tier B 透過 `--list` 取得收集數。 (owv#302)
 - `changes` job 無條件執行 `inventory`，清查失敗會使 `gate` 失敗。 (owv#302)
 - test/ci：新增 `script/ci/commands_table.py` 的 `validate`，驗證指令表（`doc/test/commands.toml`）的每一列皆指定現有的 workflow job，或同時提供非空白的理由與手動步驟。新增 `generate` 產生 Markdown 指令涵蓋表，並可用 `--check` 確認文件是否與生成結果一致。新增 `recipes` 子指令，比對 `just --list --list-submodules` 與指令表，公開 recipe 新增或移除皆會使比對失敗。新增 `readme` 子指令，檢查 README 中的 `just` 指令是否收錄於指令表，支援不同的旗標順序、環境變數前綴及反斜線續行。找不到任何 `just` 指令時會回報失敗。提供手動驗證依據的列可用 `interim_job` 連結暫代的 workflow job，驗證時會檢查該 job 是否存在。devel-test 映像現在附帶 `just`。 映像也包含指令表與生成的 `doc/test/COMMANDS.md`，供測試驗證實際文件。`commands_table.bats` 比對 `TEST.md` 章節標題與索引表的測試數是否符合 `bats --count`，並固定此契約。`gate` 在 PR 與合併佇列上直接建置 `devel-test`，涵蓋只改文件與來自 fork 的 PR（owv#298，Refs #298；相關議題 #288；第 4 項拆至 #306）。僅新增測試與 CI 工具，無使用者可見的行為變更。

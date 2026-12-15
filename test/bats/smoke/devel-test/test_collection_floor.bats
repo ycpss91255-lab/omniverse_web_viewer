@@ -561,3 +561,312 @@ PY
   assert_output --partial "example"
   assert_output --partial "e2e-test"
 }
+
+make_record_fixture() {
+  local floor="$1"
+  local reports="$2"
+
+  cp /floor/test-floor.json "${floor}"
+  mkdir -p "${reports}"
+  python3 - "${floor}" "${reports}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+floor, reports = map(Path, sys.argv[1:])
+manifest = json.loads(floor.read_text())
+ids = {"bats-repo", "bats-base", "node-stream-core", "node-example", "chromium"}
+manifest["suites"] = [suite for suite in manifest["suites"] if suite["id"] in ids]
+counts = {"bats": {}, "node": {}}
+for suite in manifest["suites"]:
+    path = suite["files"][0]
+    suite["files"] = [path]
+    suite["min"] = 1
+    runner = suite["runner"]
+    if runner == "playwright":
+        project = suite["id"]
+        filename = Path(path).name
+        report = {
+            "config": {"projects": [{"name": project}]},
+            "suites": [{
+                "title": filename,
+                "file": filename,
+                "specs": [{
+                    "title": "dial",
+                    "file": filename,
+                    "tests": [{
+                        "projectName": project,
+                        "status": "expected",
+                        "results": [{"status": "passed"}],
+                    }],
+                }],
+            }],
+        }
+        (reports / f"playwright-{project}.json").write_text(json.dumps(report))
+    else:
+        counts[runner][path] = 2 if suite["id"] == "bats-repo" else 1
+
+for runner, files in counts.items():
+    (reports / f"{runner}.json").write_text(json.dumps({"files": files}))
+floor.write_text(json.dumps(manifest))
+PY
+}
+
+@test "下限檢查通過時寫入清單摘要、階段與套件計數，低於下限時以狀態碼 1 結束且不寫入記錄 (#302)" {
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+  local reports="${BATS_TEST_TMPDIR}/reports"
+  local record="${BATS_TEST_TMPDIR}/verified/devel-test.json"
+  local failed_record="${BATS_TEST_TMPDIR}/failed/devel-test.json"
+
+  make_record_fixture "${floor}" "${reports}"
+  run python3 /ci/check_test_floor.py check --stage devel-test --reports "${reports}" --floor "${floor}" --record "${record}"
+  assert_success
+
+  run python3 - "${floor}" "${record}" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+floor, record = map(Path, sys.argv[1:])
+data = json.loads(record.read_text())
+assert data["manifest_sha256"] == hashlib.sha256(floor.read_bytes()).hexdigest(), data
+assert data["stage"] == "devel-test", data
+assert data["suites"] == {"bats-repo": 2, "bats-base": 1}, data
+assert all(type(count) is int for count in data["suites"].values()), data
+PY
+  assert_success
+
+  python3 - "${floor}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+floor = Path(sys.argv[1])
+manifest = json.loads(floor.read_text())
+for suite in manifest["suites"]:
+    if suite["id"] == "bats-repo":
+        suite["min"] = 3
+floor.write_text(json.dumps(manifest))
+PY
+  run python3 /ci/check_test_floor.py check --stage devel-test --reports "${reports}" --floor "${floor}" --record "${failed_record}"
+  assert_equal "${status}" 1
+  assert_output --partial "bats-repo: 2 < 3"
+  [ ! -e "${failed_record}" ]
+}
+
+@test "驗證記錄齊全時列出四個階段，缺少記錄或清單摘要不符時以狀態碼 1 結束並回報階段 (#302)" {
+  local floor="${BATS_TEST_TMPDIR}/floor.json"
+  local reports="${BATS_TEST_TMPDIR}/reports"
+  local records="${BATS_TEST_TMPDIR}/verified"
+  local others="${BATS_TEST_TMPDIR}/other-records"
+  local stage directory
+
+  make_record_fixture "${floor}" "${reports}"
+  for stage in devel-test e2e-test example stream-only-build; do
+    directory="${records}"
+    if [ "${stage}" = e2e-test ]; then
+      directory="${others}"
+    fi
+    run python3 /ci/check_test_floor.py check --stage "${stage}" --reports "${reports}" --floor "${floor}" --record "${directory}/${stage}.json"
+    assert_success
+  done
+
+  run python3 /ci/check_test_floor.py verify-records --floor "${floor}" --records "${records}" --records "${others}"
+  assert_success
+  assert_output "OK stages=devel-test,e2e-test,example,stream-only-build"
+
+  mv "${others}/e2e-test.json" "${BATS_TEST_TMPDIR}/e2e-test.json"
+  run --separate-stderr python3 /ci/check_test_floor.py verify-records --floor "${floor}" --records "${records}" --records "${others}"
+  assert_equal "${status}" 1
+  [[ "${stderr}" == *"e2e-test: missing verification record"* ]]
+
+  python3 - "${BATS_TEST_TMPDIR}/e2e-test.json" "${others}/e2e-test.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+original, stale = map(Path, sys.argv[1:])
+record = json.loads(original.read_text())
+record["manifest_sha256"] = "0" * 64
+stale.write_text(json.dumps(record))
+PY
+  run --separate-stderr python3 /ci/check_test_floor.py verify-records --floor "${floor}" --records "${records}" --records "${others}"
+  assert_equal "${status}" 1
+  [[ "${stderr}" == *"e2e-test: manifest digest mismatch"* ]]
+}
+
+analyze_floor_dockerfile() {
+  python3 - "$1" <<'PY'
+import json
+import re
+import shlex
+import sys
+from pathlib import Path, PurePosixPath
+
+def instructions(dockerfile):
+    continued = ""
+    for line in dockerfile.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.endswith("\\"):
+            continued += line[:-1] + " "
+            continue
+        yield continued + line
+        continued = ""
+
+def stage_blocks(dockerfile):
+    blocks = {}
+    block = None
+    for index, line in enumerate(instructions(dockerfile)):
+        instruction, _, arguments = line.partition(" ")
+        if instruction.upper() == "FROM":
+            alias = re.fullmatch(r".*\s+AS\s+(\S+)", arguments, re.IGNORECASE)
+            block = blocks.setdefault(alias[1], []) if alias else None
+        elif block is not None:
+            block.append((index, instruction.upper(), arguments))
+    return blocks
+
+def runs(block):
+    for index, instruction, arguments in block:
+        if instruction != "RUN":
+            continue
+        tokens = shlex.split(arguments)
+        mounts = []
+        while tokens and tokens[0].startswith("--"):
+            option = tokens.pop(0)
+            if option.startswith("--mount="):
+                mounts.append(dict(field.split("=", 1) for field in option[8:].split(",") if "=" in field))
+        command = []
+        for token in tokens:
+            if token in {"&&", "||", ";", "|"}:
+                yield index, mounts, command
+                command = []
+            else:
+                command.append(token)
+        yield index, mounts, command
+
+def checker(command, subcommand):
+    return (
+        len(command) >= 3
+        and command[0] == "python3"
+        and PurePosixPath(command[1]).name == "check_test_floor.py"
+        and command[2] == subcommand
+    )
+
+def option_values(command, option):
+    return {value for flag, value in zip(command, command[1:]) if flag == option}
+
+def stage_checks(block, stage):
+    for index, _, command in runs(block):
+        if checker(command, "check") and option_values(command, "--stage") == {stage}:
+            yield index, command
+
+def analyze(dockerfile, stages):
+    blocks = stage_blocks(dockerfile)
+    missing = []
+    check_indices = {}
+    for stage in sorted(stages):
+        record = f"/tmp/owv-floor-verified/{stage}.json"
+        indices = [
+            index for index, command in stage_checks(blocks.get(stage, []), stage)
+            if option_values(command, "--record") == {record}
+        ]
+        if indices:
+            check_indices[stage] = min(indices)
+        else:
+            missing.append(f"{stage}: missing checker RUN with --record {record}")
+
+    dependencies = stages - {"example"}
+    required_dirs = {"/tmp/owv-floor-verified"} | {f"/verified/{stage}" for stage in dependencies}
+    for index, mounts, command in runs(blocks.get("example", [])):
+        mounted_stages = {
+            mount.get("from") for mount in mounts
+            if mount.get("type") == "bind"
+            and mount.get("source") == "/tmp/owv-floor-verified"
+            and mount.get("target") == f'/verified/{mount.get("from")}'
+        }
+        if (
+            "example" in check_indices
+            and index > check_indices["example"]
+            and checker(command, "verify-records")
+            and option_values(command, "--floor")
+            and required_dirs <= option_values(command, "--records")
+            and dependencies <= mounted_stages
+        ):
+            break
+    else:
+        missing.append("example: missing verification RUN after its check with all stage mounts and record directories")
+
+    if missing:
+        sys.exit("\n".join(missing))
+
+def e2e_order(dockerfile):
+    block = stage_blocks(dockerfile).get("e2e-test", [])
+    runners = [
+        index for index, _, command in runs(block)
+        if command == ["bash", "/e2e/run-in-image.sh"]
+    ]
+    checks = [index for index, _ in stage_checks(block, "e2e-test")]
+    if len(runners) != 1 or len(checks) != 1 or runners[0] >= checks[0]:
+        sys.exit("e2e-test: checker RUN must follow RUN bash /e2e/run-in-image.sh")
+    return runners[0], checks[0]
+
+dockerfile = Path("/lint/Dockerfile").read_text()
+suites = json.loads(Path("/floor/test-floor.json").read_text())["suites"]
+stages = {suite["stage"] for suite in suites}
+mode = sys.argv[1]
+if mode == "structure":
+    analyze(dockerfile, stages)
+elif mode == "order":
+    e2e_order(dockerfile)
+else:
+    lines = list(instructions(dockerfile))
+    block = stage_blocks(dockerfile).get("e2e-test", [])
+    checks = [index for index, _ in stage_checks(block, "e2e-test")]
+    if len(checks) != 1:
+        sys.exit("expected one e2e-test checker RUN before mutation")
+    check = checks[0]
+    if mode == "echo":
+        lines[check] = (
+            "RUN echo /e2e-floor/check_test_floor.py check --stage e2e-test "
+            "--reports /tmp/owv-floor-reports --floor /e2e-floor/test-floor.json"
+        )
+    elif mode == "delete":
+        del lines[check]
+    elif mode == "swap":
+        runner, check = e2e_order(dockerfile)
+        lines[runner], lines[check] = lines[check], lines[runner]
+        e2e_order("\n".join(lines))
+        sys.exit(0)
+    analyze("\n".join(lines), stages)
+PY
+}
+
+@test "映像建置的各階段執行下限檢查並寫入記錄，範例階段掛載其餘階段的記錄後一併驗證 (#302)" {
+  run analyze_floor_dockerfile structure
+  assert_success
+}
+
+@test "映像建置的端對端下限檢查改成輸出命令或刪除時，結構檢查以狀態碼 1 結束並回報該階段 (#302)" {
+  run analyze_floor_dockerfile echo
+  assert_equal "${status}" 1
+  assert_output --partial "e2e-test: missing checker RUN"
+
+  run analyze_floor_dockerfile delete
+  assert_equal "${status}" 1
+  assert_output --partial "e2e-test: missing checker RUN"
+}
+
+@test "映像建置先執行端對端測試再檢查下限，對調順序時檢查失敗，測試腳本遇錯停止並按專案輸出報告 (#302)" {
+  run analyze_floor_dockerfile order
+  assert_success
+
+  run analyze_floor_dockerfile swap
+  assert_equal "${status}" 1
+  assert_output --partial "e2e-test: checker RUN must follow RUN bash /e2e/run-in-image.sh"
+
+  grep -Fq 'set -euo pipefail' /e2e-scan/run-in-image.sh
+  grep -Fq 'PLAYWRIGHT_JSON_OUTPUT_FILE="${FLOOR_REPORT_DIR}/playwright-${project}.json"' /e2e-scan/run-in-image.sh
+}

@@ -2,10 +2,13 @@
 """Check Bats and Node test collection counts against configured minimums."""
 
 import argparse
+import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 
 TEST_FILE_PATTERNS = ("*.bats", "*.test.js", "*.test.mjs", "*.spec.ts")
@@ -36,6 +39,61 @@ def count_playwright_tests(suites, reported_files, suite_id, collected):
     return count
 
 
+def write_record(path, record):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False
+    )
+    temporary_path = Path(temporary.name)
+    try:
+        with temporary:
+            json.dump(record, temporary)
+        os.replace(temporary_path, path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def record_error(path, digest, minimums):
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        return f"suites mismatch: cannot read record: {error}"
+    if not isinstance(record, dict):
+        return "suites mismatch: record must be an object"
+    if record.get("manifest_sha256") != digest:
+        return "manifest digest mismatch"
+    if record.get("stage") != path.stem:
+        return f"suites mismatch: stage field is {record.get('stage')!r}"
+    counts = record.get("suites")
+    if not isinstance(counts, dict) or counts.keys() != minimums.keys():
+        return f"suites mismatch: expected suite IDs {', '.join(sorted(minimums))}"
+    for suite_id, minimum in minimums.items():
+        count = counts[suite_id]
+        if type(count) is not int or count < minimum:
+            return f"suites mismatch: {suite_id} count {count!r} must be an integer >= {minimum}"
+    return None
+
+
+def verify_records(suites, digest, directories):
+    stages = {}
+    for suite in suites:
+        stages.setdefault(suite["stage"], {})[suite["id"]] = suite["min"]
+    exit_code = 0
+    for stage in sorted(stages):
+        candidates = (directory / f"{stage}.json" for directory in directories)
+        path = next((candidate for candidate in candidates if candidate.is_file()), None)
+        error = (
+            record_error(path, digest, stages[stage])
+            if path is not None else "missing verification record"
+        )
+        if error:
+            print(f"{stage}: {error}", file=sys.stderr)
+            exit_code = 1
+    if not exit_code:
+        print(f"OK stages={','.join(sorted(stages))}")
+    return exit_code
+
+
 def main():
     """Run the collection floor check and return its exit code."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -44,6 +102,10 @@ def main():
     check.add_argument("--stage", required=True)
     check.add_argument("--reports", required=True, type=Path)
     check.add_argument("--floor", required=True, type=Path)
+    check.add_argument("--record", type=Path)
+    verify = subparsers.add_parser("verify-records", help="Verify all stage records.")
+    verify.add_argument("--floor", required=True, type=Path)
+    verify.add_argument("--records", action="append", required=True, type=Path)
     inventory = subparsers.add_parser("inventory", help="Find unassigned Bats files.")
     inventory.add_argument("--root", required=True, type=Path)
     inventory.add_argument("--floor", required=True, type=Path)
@@ -53,7 +115,12 @@ def main():
     collect_bats.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 
-    floor = json.loads(args.floor.read_text(encoding="utf-8"))
+    floor_bytes = args.floor.read_bytes()
+    floor = json.loads(floor_bytes.decode("utf-8"))
+    if args.command == "verify-records":
+        return verify_records(
+            floor["suites"], hashlib.sha256(floor_bytes).hexdigest(), args.records
+        )
     if args.command == "collect-bats":
         declared_paths = {
             Path(path).name: path
@@ -127,6 +194,7 @@ def main():
         return int(bool(unassigned or duplicates or stale or collisions))
 
     exit_code = 0
+    suite_counts = {}
     for runner in ("bats", "node"):
         suites = [
             suite for suite in floor["suites"]
@@ -144,6 +212,7 @@ def main():
         counts = json.loads(report_path.read_text(encoding="utf-8"))["files"]
         for suite in suites:
             total = sum(counts.get(path, 0) for path in suite["files"])
+            suite_counts[suite["id"]] = total
             minimum = suite["min"]
             missing = [path for path in suite["files"] if path not in counts]
             if total < minimum:
@@ -183,6 +252,7 @@ def main():
         count = count_playwright_tests(
             report["suites"], reported_files, suite["id"], suite.get("count") == "collected"
         )
+        suite_counts[suite["id"]] = count
         minimum = suite["min"]
         if count < minimum:
             print(f"{suite['id']}: {count} < {minimum}", file=sys.stderr)
@@ -191,6 +261,12 @@ def main():
             if not any(path == file or path.endswith(f"/{file}") for file in reported_files):
                 print(f"{suite['id']}: missing: {path}", file=sys.stderr)
                 exit_code = 1
+    if exit_code == 0 and args.record is not None:
+        write_record(args.record, {
+            "manifest_sha256": hashlib.sha256(floor_bytes).hexdigest(),
+            "stage": args.stage,
+            "suites": suite_counts,
+        })
     return exit_code
 
 

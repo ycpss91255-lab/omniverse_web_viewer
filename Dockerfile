@@ -136,7 +136,7 @@ RUN npm ci && \
              for name in ("stream-core.json", "stream-only.json") \
              for path, count in json.loads((reports / name).read_text())["files"].items()}; \
     (reports / "node.json").write_text(json.dumps({"files": files}))' && \
-    python3 /build/script/ci/check_test_floor.py check --stage stream-only-build --reports /tmp/owv-floor-reports --floor /build/test/test-floor.json && \
+    python3 /build/script/ci/check_test_floor.py check --stage stream-only-build --reports /tmp/owv-floor-reports --floor /build/test/test-floor.json --record /tmp/owv-floor-verified/stream-only-build.json && \
     npm -w stream-only run build && \
     for f in apps/stream-only/dist/assets/*.js; do \
         if grep -q '__OWV_' "${f}"; then cp -- "${f}" "${f}.tmpl"; fi; \
@@ -321,89 +321,6 @@ RUN present=""; \
         echo "runtime-test: the shipped image still carries:${present}" >&2; \
         exit 1; \
     fi
-
-############################## example ##############################
-# Embeddable stream demo site (examples/embedded-site-demo). Vanilla
-# TS + Vite, served on EXAMPLE_PORT (8080) -- independent of the main
-# viewer so both can run at once. Reuses the same entrypoint, serving the
-# example bundle at /app/stream-only/dist. Closes #15.
-FROM devel-base AS example
-
-ARG USER_NAME="user"
-ARG USER_GROUP="user"
-ARG USER="${USER_NAME}"
-ARG GROUP="${USER_GROUP}"
-ARG ENTRYPOINT_FILE="script/entrypoint.sh"
-
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends python3 && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
-
-COPY --chmod=0755 "./${ENTRYPOINT_FILE}" "/entrypoint.sh"
-# Same orchestrator + helpers as the runtime/devel stages: this stage builds
-# from devel-base, so those COPYs are not inherited and must be repeated.
-COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
-
-USER "${USER}"
-ENV HOME="/home/${USER_NAME}"
-
-WORKDIR /app
-# Workspace-aware build: the example imports its sibling `stream-core`, so the
-# whole npm workspace must be present and installed at the root (an isolated
-# install of only the example can no longer resolve stream-core). The built
-# example dist is placed at /app/stream-only/dist (owv#154) so the
-# entrypoint renders it.
-COPY --chown="${USER}":"${GROUP}" package.json package-lock.json .npmrc /app/
-COPY --chown="${USER}":"${GROUP}" packages/stream-core /app/packages/stream-core
-COPY --chown="${USER}":"${GROUP}" examples/embedded-site-demo /app/examples/embedded-site-demo
-COPY --chown="${USER}":"${GROUP}" script/ci/check_test_floor.py /app/script/ci/check_test_floor.py
-COPY --chown="${USER}":"${GROUP}" script/ci/node_test_floor.mjs /app/script/ci/node_test_floor.mjs
-COPY --chown="${USER}":"${GROUP}" test/test-floor.json /app/test/test-floor.json
-# Same committed lockfile as stream-only-build; the workspace is partial here
-# too (no apps/), which npm ci tolerates.
-RUN npm ci && \
-    npm -w stream-core test && \
-    npm -w embedded-site-demo run lint && \
-    mkdir -p /tmp/owv-floor-reports && \
-    export NODE_OPTIONS=--test-reporter=/app/script/ci/node_test_floor.mjs NODE_TEST_FLOOR_REPORT=/tmp/owv-floor-reports/example.json && \
-    npm -w embedded-site-demo test && \
-    unset NODE_OPTIONS NODE_TEST_FLOOR_REPORT && \
-    python3 -c 'import json; from pathlib import Path; \
-    reports = Path("/tmp/owv-floor-reports"); \
-    files = {Path(path).relative_to("/app").as_posix(): count \
-             for path, count in json.loads((reports / "example.json").read_text())["files"].items()}; \
-    (reports / "node.json").write_text(json.dumps({"files": files}))' && \
-    python3 /app/script/ci/check_test_floor.py check --stage example --reports /tmp/owv-floor-reports --floor /app/test/test-floor.json && \
-    npm -w embedded-site-demo run build && \
-    mkdir -p /app/stream-only && \
-    cp -r examples/embedded-site-demo/dist /app/stream-only/dist && \
-    for f in /app/stream-only/dist/assets/*.js; do \
-        if grep -q '__OWV_' "${f}"; then cp -- "${f}" "${f}.tmpl"; fi; \
-    done && \
-    test -n "$(ls /app/stream-only/dist/assets/*.js.tmpl 2>/dev/null)"
-# Smoke: the static server answers 200 on 8080 (pre-render bundle is fine).
-# Run in a bounded inner shell that backgrounds serve and exits as soon as a
-# request succeeds; the build step tears the backgrounded server down on exit.
-# SC2016: the $ expressions are meant for the inner `bash -c`, not the outer shell.
-# hadolint ignore=SC2016
-RUN timeout 30 bash -c 'serve -s /app/stream-only/dist -l 8080 & \
-    for _ in $(seq 1 30); do \
-        curl -fsS http://127.0.0.1:8080 >/dev/null 2>&1 && exit 0; \
-        sleep 0.5; \
-    done; \
-    exit 1'
-
-WORKDIR "${HOME}/work"
-
-ENV SIGNALING_SERVER="127.0.0.1"
-ENV SIGNALING_PORT="49100"
-ENV EXAMPLE_PORT="8080"
-# This stage builds no stream-only app, so /app/stream-only/dist (the fixed
-# path the entrypoint renders, owv#154) holds the example bundle here.
-
-ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
-CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${EXAMPLE_PORT}"]
 
 ############################## ctx-listing ##############################
 # owv#156: records the TOP-LEVEL entries of the build context so devel-test can
@@ -675,7 +592,7 @@ RUN python3 -c 'import json; from pathlib import Path; \
              for path, count in json.loads((reports / name).read_text())["files"].items()}; \
     (reports / "node.json").write_text(json.dumps({"files": files}))' && \
     python3 /ci/check_test_floor.py collect-bats --smoke-dir /smoke_test --floor /floor/test-floor.json --out /tmp/owv-floor-reports/bats.json && \
-    python3 /ci/check_test_floor.py check --stage devel-test --reports /tmp/owv-floor-reports --floor /floor/test-floor.json
+    python3 /ci/check_test_floor.py check --stage devel-test --reports /tmp/owv-floor-reports --floor /floor/test-floor.json --record /tmp/owv-floor-verified/devel-test.json
 
 ############################## e2e-test ##############################
 # Tier-1 browser config-dial e2e (#47). FROM runtime so it drives the REAL
@@ -746,7 +663,7 @@ RUN npm ci --no-audit --no-fund && \
 USER "${USER}"
 RUN bash /e2e/run-in-image.sh
 # hadolint ignore=DL3059
-RUN python3 /e2e-floor/check_test_floor.py check --stage e2e-test --reports /tmp/owv-floor-reports --floor /e2e-floor/test-floor.json
+RUN python3 /e2e-floor/check_test_floor.py check --stage e2e-test --reports /tmp/owv-floor-reports --floor /e2e-floor/test-floor.json --record /tmp/owv-floor-verified/e2e-test.json
 
 # THE RUNTIME IMAGE'S OWN START COMMAND, run as Docker would run it (#115).
 # Everything above -- and runtime-test, and Tier B -- calls `/entrypoint.sh
@@ -761,3 +678,92 @@ RUN python3 /e2e-floor/check_test_floor.py check --stage e2e-test --reports /tmp
 COPY --chmod=0755 script/ci/runtime_default_cmd_smoke.sh /smoke/runtime_default_cmd_smoke.sh
 COPY Dockerfile /smoke/Dockerfile
 RUN /smoke/runtime_default_cmd_smoke.sh /smoke/Dockerfile runtime
+
+############################## example ##############################
+# Embeddable stream demo site (examples/embedded-site-demo). Vanilla
+# TS + Vite, served on EXAMPLE_PORT (8080) -- independent of the main
+# viewer so both can run at once. Reuses the same entrypoint, serving the
+# example bundle at /app/stream-only/dist. Closes #15.
+FROM devel-base AS example
+
+ARG USER_NAME="user"
+ARG USER_GROUP="user"
+ARG USER="${USER_NAME}"
+ARG GROUP="${USER_GROUP}"
+ARG ENTRYPOINT_FILE="script/entrypoint.sh"
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends python3 && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --chmod=0755 "./${ENTRYPOINT_FILE}" "/entrypoint.sh"
+# Same orchestrator + helpers as the runtime/devel stages: this stage builds
+# from devel-base, so those COPYs are not inherited and must be repeated.
+COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
+
+USER "${USER}"
+ENV HOME="/home/${USER_NAME}"
+
+WORKDIR /app
+# Workspace-aware build: the example imports its sibling `stream-core`, so the
+# whole npm workspace must be present and installed at the root (an isolated
+# install of only the example can no longer resolve stream-core). The built
+# example dist is placed at /app/stream-only/dist (owv#154) so the
+# entrypoint renders it.
+COPY --chown="${USER}":"${GROUP}" package.json package-lock.json .npmrc /app/
+COPY --chown="${USER}":"${GROUP}" packages/stream-core /app/packages/stream-core
+COPY --chown="${USER}":"${GROUP}" examples/embedded-site-demo /app/examples/embedded-site-demo
+COPY --chown="${USER}":"${GROUP}" script/ci/check_test_floor.py /app/script/ci/check_test_floor.py
+COPY --chown="${USER}":"${GROUP}" script/ci/node_test_floor.mjs /app/script/ci/node_test_floor.mjs
+COPY --chown="${USER}":"${GROUP}" test/test-floor.json /app/test/test-floor.json
+# Same committed lockfile as stream-only-build; the workspace is partial here
+# too (no apps/), which npm ci tolerates.
+RUN npm ci && \
+    npm -w stream-core test && \
+    npm -w embedded-site-demo run lint && \
+    mkdir -p /tmp/owv-floor-reports && \
+    export NODE_OPTIONS=--test-reporter=/app/script/ci/node_test_floor.mjs NODE_TEST_FLOOR_REPORT=/tmp/owv-floor-reports/example.json && \
+    npm -w embedded-site-demo test && \
+    unset NODE_OPTIONS NODE_TEST_FLOOR_REPORT && \
+    python3 -c 'import json; from pathlib import Path; \
+    reports = Path("/tmp/owv-floor-reports"); \
+    files = {Path(path).relative_to("/app").as_posix(): count \
+             for path, count in json.loads((reports / "example.json").read_text())["files"].items()}; \
+    (reports / "node.json").write_text(json.dumps({"files": files}))' && \
+    python3 /app/script/ci/check_test_floor.py check --stage example --reports /tmp/owv-floor-reports --floor /app/test/test-floor.json --record /tmp/owv-floor-verified/example.json
+
+RUN --mount=type=bind,from=e2e-test,source=/tmp/owv-floor-verified,target=/verified/e2e-test \
+    --mount=type=bind,from=devel-test,source=/tmp/owv-floor-verified,target=/verified/devel-test \
+    --mount=type=bind,from=stream-only-build,source=/tmp/owv-floor-verified,target=/verified/stream-only-build \
+    python3 /app/script/ci/check_test_floor.py verify-records --floor /app/test/test-floor.json --records /tmp/owv-floor-verified --records /verified/e2e-test --records /verified/devel-test --records /verified/stream-only-build
+
+RUN npm -w embedded-site-demo run build && \
+    mkdir -p /app/stream-only && \
+    cp -r examples/embedded-site-demo/dist /app/stream-only/dist && \
+    for f in /app/stream-only/dist/assets/*.js; do \
+        if grep -q '__OWV_' "${f}"; then cp -- "${f}" "${f}.tmpl"; fi; \
+    done && \
+    test -n "$(ls /app/stream-only/dist/assets/*.js.tmpl 2>/dev/null)"
+# Smoke: the static server answers 200 on 8080 (pre-render bundle is fine).
+# Run in a bounded inner shell that backgrounds serve and exits as soon as a
+# request succeeds; the build step tears the backgrounded server down on exit.
+# SC2016: the $ expressions are meant for the inner `bash -c`, not the outer shell.
+# hadolint ignore=SC2016
+RUN timeout 30 bash -c 'serve -s /app/stream-only/dist -l 8080 & \
+    for _ in $(seq 1 30); do \
+        curl -fsS http://127.0.0.1:8080 >/dev/null 2>&1 && exit 0; \
+        sleep 0.5; \
+    done; \
+    exit 1'
+
+WORKDIR "${HOME}/work"
+
+ENV SIGNALING_SERVER="127.0.0.1"
+ENV SIGNALING_PORT="49100"
+ENV EXAMPLE_PORT="8080"
+# This stage builds no stream-only app, so /app/stream-only/dist (the fixed
+# path the entrypoint renders, owv#154) holds the example bundle here.
+
+ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
+CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${EXAMPLE_PORT}"]
