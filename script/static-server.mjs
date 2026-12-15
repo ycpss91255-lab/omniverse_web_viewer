@@ -1,4 +1,4 @@
-import {readFile, realpath} from 'node:fs/promises';
+import {readFile, realpath, stat} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {extname, join, sep} from 'node:path';
 
@@ -48,6 +48,9 @@ export function createStaticServer(distRoot) {
         if (resolvedFile !== root && !resolvedFile.startsWith(rootPrefix)) {
           response.writeHead(403).end();
           return;
+        }
+        if (!(await stat(resolvedFile)).isFile()) {
+          throw new Error('Expected a regular file');
         }
         body = await readFile(resolvedFile);
       } catch {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import { createRequire } from 'node:module';
 import { connect } from 'node:net';
@@ -403,4 +404,32 @@ test('rejects unknown and lowercase methods', async (context) => {
     assert.equal(headers['content-length'], '0', `${requestLine}: expected Content-Length: 0`);
     assert.equal(body.length, 0, `${requestLine}: expected an empty body`);
   }
+});
+
+test('non-regular file falls back to index', async (context) => {
+  const distRoot = mkdtempSync(join(tmpdir(), 'static-server-'));
+  const fifoPath = join(distRoot, 'pipe.txt');
+  const index = Buffer.from('<!doctype html><title>index</title>');
+  let fifoCreated = false;
+  context.after(() => {
+    try {
+      if (fifoCreated) closeSync(openSync(fifoPath, 'r+'));
+    } finally {
+      rmSync(distRoot, { recursive: true, force: true });
+    }
+  });
+  writeFileSync(join(distRoot, 'index.html'), index);
+  execFileSync('mkfifo', [fifoPath]);
+  fifoCreated = true;
+
+  const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+  const { status, headers, body } = await rawRequest(server, 'GET /pipe.txt HTTP/1.1');
+
+  assert.equal(status, 200);
+  assert.deepEqual(body, index);
+  assert.equal(headers['content-type'], 'text/html; charset=utf-8');
+
+  const root = await rawRequest(server, 'GET / HTTP/1.1');
+  assert.equal(root.status, 200);
+  assert.deepEqual(root.body, index);
 });
