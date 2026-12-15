@@ -1,22 +1,47 @@
 import {readFile} from 'node:fs';
 import {createServer} from 'node:http';
-import {join} from 'node:path';
+import {extname, join} from 'node:path';
+
+const contentTypes = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+};
 
 export function createStaticServer(distRoot) {
   return createServer((request, response) => {
-    if (request.method !== 'GET' || request.url !== '/') {
+    if (request.method !== 'GET') {
       response.writeHead(404).end();
       return;
     }
 
-    readFile(join(distRoot, 'index.html'), (error, index) => {
+    let path;
+    try {
+      path = decodeURIComponent(request.url.split('?', 1)[0]);
+    } catch {
+      response.writeHead(404).end();
+      return;
+    }
+
+    const file = join(distRoot, path === '/' ? 'index.html' : path);
+    readFile(file, (error, body) => {
       if (error) {
-        response.writeHead(500).end();
+        response.writeHead(path === '/' ? 500 : 404).end();
         return;
       }
 
-      response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
-      response.end(index);
+      const contentType = contentTypes[extname(file).toLowerCase()];
+      if (contentType) {
+        response.setHeader('Content-Type', contentType);
+      }
+      response.writeHead(200).end(body);
     });
   });
 }
