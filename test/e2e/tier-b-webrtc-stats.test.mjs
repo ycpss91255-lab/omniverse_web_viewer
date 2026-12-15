@@ -63,3 +63,18 @@ test('runStatsWindow samples twice, waits the configured window between them, wr
   assert.deepEqual(evidence.before, before);
   assert.deepEqual(evidence.after, after);
 });
+
+test('judgeInboundVideo fails when freezeCount rises 7 to 8 during a decoding window and passes when it stays at 7', () => {
+  const video = { id: 'IT01V3333', type: 'inbound-rtp', kind: 'video', framesDecoded: 41, freezeCount: 7 };
+  const before = [['IT01V3333', video]];
+  const frozen = [['IT01V3333', { ...video, framesDecoded: 42, freezeCount: 8 }]];
+  const steady = [['IT01V3333', { ...video, framesDecoded: 42, freezeCount: 7 }]];
+
+  const failed = judgeInboundVideo(before, frozen, THRESHOLDS);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.framesDecodedDelta, 1);
+
+  const passed = judgeInboundVideo(before, steady, THRESHOLDS);
+  assert.equal(passed.ok, true);
+  assert.deepEqual(passed.failures, []);
+});
