@@ -223,11 +223,6 @@ COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
 COPY --chown="${USER}":"${GROUP}" --chmod=0755 .base/dist/config "${CONFIG_DIR}"
 COPY --chown="${USER}":"${GROUP}" --chmod=0755 "${CONFIG_SRC}" "${CONFIG_DIR}"
 
-# Per-stage sudo grant (see the note in `sys`). Passwordless sudo in an
-# INTERACTIVE dev container is by design (it is why .hadolint.yaml ignores
-# DL3004); the defect was that `sys` handed the same grant to the published
-# runtime image. devel needs it for `sudo rm -rf "${CONFIG_DIR}"` below, and
-# devel-test (FROM devel) needs it for the bats specs that write /etc/host.yaml.
 RUN echo "${USER_NAME} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/${USER_NAME}" && \
     chmod 0440 "/etc/sudoers.d/${USER_NAME}"
 
@@ -552,7 +547,6 @@ COPY doc/README.zh-TW.md doc/README.zh-CN.md doc/README.ja.md /doc/
 # The changelog too: owv#239 locks its producer-loss wording and the single-entry rule (tier_b_producer_loss.bats).
 COPY doc/changelog/CHANGELOG.md /doc/CHANGELOG.md
 COPY setup.toml /doc/setup.toml
-COPY config/host.yaml.example /doc/host.yaml.example
 
 COPY --from=test-tools-stage /opt/bats /opt/bats
 COPY --from=test-tools-stage /usr/lib/bats /usr/lib/bats
