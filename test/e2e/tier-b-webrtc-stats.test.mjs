@@ -148,3 +148,48 @@ test('judgeInboundVideo skips the freezeCount check with a skip message when it 
   );
   assert.deepEqual(verdict.skips, []);
 });
+
+test('runStatsWindow evidence diagnostics report window deltas and mean QP per frame, and null for missing qpSum or zero decoded frames', async () => {
+  const video = { id: 'IT01V3333', type: 'inbound-rtp', kind: 'video' };
+  const captureEvidence = async (before, after) => {
+    const samples = [[[video.id, { ...video, ...before }]], [[video.id, { ...video, ...after }]]];
+    let evidence;
+    await stats.runStatsWindow({
+      sample: async () => samples.shift(),
+      wait: async () => {},
+      writeEvidence: (value) => {
+        evidence = value;
+      },
+      thresholds: THRESHOLDS,
+    });
+    return evidence;
+  };
+
+  const decoding = await captureEvidence(
+    { framesDecoded: 40, packetsLost: 1, qpSum: 100, freezeCount: 0 },
+    { framesDecoded: 43, packetsLost: 3, qpSum: 160, freezeCount: 0 },
+  );
+  assert.equal(decoding.diagnostics.framesDecodedDelta, 3);
+  assert.equal(decoding.diagnostics.packetsLostDelta, 2);
+  assert.equal(decoding.diagnostics.qpSumDelta, 60);
+  assert.equal(decoding.diagnostics.windowMeanQp, 20);
+  assert.deepEqual(decoding.diagnostics.before, { framesDecoded: 40, freezeCount: 0, packetsLost: 1, qpSum: 100 });
+  assert.deepEqual(decoding.diagnostics.after, { framesDecoded: 43, freezeCount: 0, packetsLost: 3, qpSum: 160 });
+
+  const missingQp = await captureEvidence({ framesDecoded: 40 }, { framesDecoded: 43 });
+  assert.equal(missingQp.diagnostics.framesDecodedDelta, 3);
+  assert.equal(missingQp.diagnostics.packetsLostDelta, null);
+  assert.equal(missingQp.diagnostics.qpSumDelta, null);
+  assert.equal(missingQp.diagnostics.windowMeanQp, null);
+  assert.deepEqual(missingQp.diagnostics.before, { framesDecoded: 40, freezeCount: null, packetsLost: null, qpSum: null });
+  assert.deepEqual(missingQp.diagnostics.after, { framesDecoded: 43, freezeCount: null, packetsLost: null, qpSum: null });
+
+  const frozen = await captureEvidence(
+    { framesDecoded: 41, packetsLost: 5, qpSum: 100 },
+    { framesDecoded: 41, packetsLost: 3, qpSum: 100 },
+  );
+  assert.equal(frozen.diagnostics.framesDecodedDelta, 0);
+  assert.equal(frozen.diagnostics.packetsLostDelta, -2);
+  assert.equal(frozen.diagnostics.qpSumDelta, 0);
+  assert.equal(frozen.diagnostics.windowMeanQp, null);
+});

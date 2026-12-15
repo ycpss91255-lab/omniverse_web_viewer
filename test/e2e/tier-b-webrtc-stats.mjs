@@ -2,34 +2,38 @@ function isInboundVideo([, report]) {
   return report.type === 'inbound-rtp' && (report.kind ?? report.mediaType) === 'video';
 }
 
-export function judgeInboundVideo(before, after, thresholds) {
+function pairInboundVideo(before, after) {
   const beforeVideos = new Map(before.filter(isInboundVideo));
   const afterVideos = new Map(after.filter(isInboundVideo));
 
   if (!beforeVideos.size || !afterVideos.size) {
-    return {
-      ok: false,
-      framesDecodedDelta: null,
-      freezeCountDelta: null,
-      failures: ['Missing inbound video report'],
-      skips: [],
-    };
+    return { failure: 'Missing inbound video report' };
   }
 
   const commonIds = [...beforeVideos.keys()].filter(id => afterVideos.has(id));
   if (commonIds.length !== 1) {
+    return { failure: commonIds.length ? 'Ambiguous inbound video reports' : 'Inbound video report IDs differ' };
+  }
+
+  const [id] = commonIds;
+  return { beforeVideo: beforeVideos.get(id), afterVideo: afterVideos.get(id) };
+}
+
+export function judgeInboundVideo(before, after, thresholds) {
+  return judgeVideoPair(pairInboundVideo(before, after), thresholds);
+}
+
+function judgeVideoPair({ beforeVideo, afterVideo, failure }, thresholds) {
+  if (failure) {
     return {
       ok: false,
       framesDecodedDelta: null,
       freezeCountDelta: null,
-      failures: [commonIds.length ? 'Ambiguous inbound video reports' : 'Inbound video report IDs differ'],
+      failures: [failure],
       skips: [],
     };
   }
 
-  const [id] = commonIds;
-  const beforeVideo = beforeVideos.get(id);
-  const afterVideo = afterVideos.get(id);
   const framesDecodedDelta = afterVideo.framesDecoded - beforeVideo.framesDecoded;
   const beforeFreezeCount = beforeVideo.freezeCount;
   const afterFreezeCount = afterVideo.freezeCount;
@@ -50,11 +54,44 @@ export function judgeInboundVideo(before, after, thresholds) {
   return { ok: failures.length === 0, framesDecodedDelta, freezeCountDelta, failures, skips };
 }
 
+function finiteOrNull(value) {
+  return Number.isFinite(value) ? value : null;
+}
+
+function counterDelta(before, after) {
+  return before !== null && after !== null ? after - before : null;
+}
+
+function snapshotCounters({ framesDecoded, freezeCount, packetsLost, qpSum }) {
+  return {
+    framesDecoded: finiteOrNull(framesDecoded),
+    freezeCount: finiteOrNull(freezeCount),
+    packetsLost: finiteOrNull(packetsLost),
+    qpSum: finiteOrNull(qpSum),
+  };
+}
+
+function videoDiagnostics({ beforeVideo, afterVideo, failure }) {
+  if (failure) return null;
+
+  const before = snapshotCounters(beforeVideo);
+  const after = snapshotCounters(afterVideo);
+  const framesDecodedDelta = counterDelta(before.framesDecoded, after.framesDecoded);
+  const packetsLostDelta = counterDelta(before.packetsLost, after.packetsLost);
+  const qpSumDelta = counterDelta(before.qpSum, after.qpSum);
+  const windowMeanQp = framesDecodedDelta > 0 && qpSumDelta !== null
+    ? qpSumDelta / framesDecodedDelta
+    : null;
+  return { framesDecodedDelta, packetsLostDelta, qpSumDelta, windowMeanQp, before, after };
+}
+
 export async function runStatsWindow({ sample, wait, writeEvidence, thresholds }) {
   const before = await sample();
   await wait(thresholds.webrtcStatsWindowMs);
   const after = await sample();
-  const verdict = judgeInboundVideo(before, after, thresholds);
-  await writeEvidence({ before, after, verdict });
+  const pair = pairInboundVideo(before, after);
+  const verdict = judgeVideoPair(pair, thresholds);
+  const diagnostics = videoDiagnostics(pair);
+  await writeEvidence({ before, after, verdict, diagnostics });
   return verdict;
 }

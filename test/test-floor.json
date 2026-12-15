@@ -100,7 +100,7 @@
       "id": "node-webrtc-stats",
       "runner": "node",
       "stage": "devel-test",
-      "min": 6,
+      "min": 7,
       "files": [
         "test/e2e/tier-b-webrtc-stats.test.mjs"
       ]
