@@ -34,7 +34,11 @@ function judgeVideoPair({ beforeVideo, afterVideo, failure }, thresholds) {
     };
   }
 
-  const framesDecodedDelta = afterVideo.framesDecoded - beforeVideo.framesDecoded;
+  const beforeFramesDecoded = beforeVideo.framesDecoded;
+  const afterFramesDecoded = afterVideo.framesDecoded;
+  const framesDecodedDelta = Number.isFinite(beforeFramesDecoded) && Number.isFinite(afterFramesDecoded)
+    ? afterFramesDecoded - beforeFramesDecoded
+    : null;
   const beforeFreezeCount = beforeVideo.freezeCount;
   const afterFreezeCount = afterVideo.freezeCount;
   const freezeCountDelta = Number.isFinite(beforeFreezeCount) && Number.isFinite(afterFreezeCount)
@@ -42,7 +46,7 @@ function judgeVideoPair({ beforeVideo, afterVideo, failure }, thresholds) {
     : null;
 
   const failures = [];
-  if (!(framesDecodedDelta >= thresholds.minFramesDecodedDelta)) {
+  if (framesDecodedDelta === null || !(framesDecodedDelta >= thresholds.minFramesDecodedDelta)) {
     failures.push('framesDecoded did not increase');
   }
   if (freezeCountDelta !== null && freezeCountDelta > thresholds.maxFreezeCountDelta) {

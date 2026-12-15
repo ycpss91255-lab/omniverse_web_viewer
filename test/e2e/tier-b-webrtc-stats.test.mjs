@@ -193,3 +193,32 @@ test('runStatsWindow evidence diagnostics report window deltas and mean QP per f
   assert.equal(frozen.diagnostics.qpSumDelta, 0);
   assert.equal(frozen.diagnostics.windowMeanQp, null);
 });
+
+test('judgeInboundVideo fails with framesDecodedDelta null when framesDecoded is a numeric string, undefined, NaN or null on either side', () => {
+  const video = { id: 'IT01V3333', type: 'inbound-rtp', kind: 'video' };
+
+  for (const [before, after] of [
+    ['41', '42'],
+    [41, '42'],
+    [41, undefined],
+    [NaN, 42],
+    [null, 42],
+  ]) {
+    const verdict = judgeInboundVideo(
+      [[video.id, { ...video, framesDecoded: before }]],
+      [[video.id, { ...video, framesDecoded: after }]],
+      THRESHOLDS,
+    );
+    assert.equal(verdict.ok, false);
+    assert.equal(verdict.framesDecodedDelta, null);
+    assert.ok(verdict.failures.length >= 1);
+  }
+
+  const passed = judgeInboundVideo(
+    [[video.id, { ...video, framesDecoded: 41 }]],
+    [[video.id, { ...video, framesDecoded: 44 }]],
+    THRESHOLDS,
+  );
+  assert.equal(passed.ok, true);
+  assert.equal(passed.framesDecodedDelta, 3);
+});
