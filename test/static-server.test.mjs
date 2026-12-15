@@ -300,3 +300,39 @@ test('rejects other methods', async (context) => {
     assert.equal(body.length, 0, `${requestLine}: expected an empty body`);
   }
 });
+
+test('HEAD matches GET headers', async (context) => {
+  const distRoot = mkdtempSync(join(tmpdir(), 'static-server-'));
+  context.after(() => rmSync(distRoot, { recursive: true, force: true }));
+  const index = '<!doctype html><title>index</title>';
+  const app = 'console.log("head-test");';
+  writeFileSync(join(distRoot, 'index.html'), index);
+  writeFileSync(join(distRoot, 'app.js'), app);
+
+  const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+  const datePattern = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+  const resources = [
+    { path: '/app.js', file: 'app.js', literal: app },
+    { path: '/', file: 'index.html', literal: index },
+    { path: '/session/42', file: 'index.html', literal: index },
+  ];
+  for (const { path, file, literal } of resources) {
+    const getResponse = await rawRequest(server, `GET ${path} HTTP/1.1`);
+    const headResponse = await rawRequest(server, `HEAD ${path} HTTP/1.1`);
+    const { date: getDate, ...getHeaders } = getResponse.headers;
+    const { date: headDate, ...headHeaders } = headResponse.headers;
+    const expectedLength = String(Buffer.byteLength(literal));
+
+    assert.equal(getResponse.status, 200, `GET ${path}: expected status 200`);
+    assert.equal(headResponse.status, 200, `HEAD ${path}: expected status 200`);
+    assert.deepEqual(headHeaders, getHeaders, `HEAD ${path}: expected the same non-Date headers as GET`);
+    assert.match(getDate ?? '', datePattern, `GET ${path}: expected a valid Date header`);
+    assert.match(headDate ?? '', datePattern, `HEAD ${path}: expected a valid Date header`);
+    assert.equal(getHeaders['content-length'], expectedLength, `GET ${path}: expected Content-Length to equal the file size`);
+    assert.equal(headHeaders['content-length'], expectedLength, `HEAD ${path}: expected Content-Length to equal the file size`);
+    assert.ok(!Object.hasOwn(getHeaders, 'transfer-encoding'), `GET ${path}: expected no Transfer-Encoding header`);
+    assert.ok(!Object.hasOwn(headHeaders, 'transfer-encoding'), `HEAD ${path}: expected no Transfer-Encoding header`);
+    assert.equal(headResponse.body.length, 0, `HEAD ${path}: expected zero body bytes`);
+    assert.deepEqual(getResponse.body, readFileSync(join(distRoot, file)), `GET ${path}: expected the fixture bytes`);
+  }
+});

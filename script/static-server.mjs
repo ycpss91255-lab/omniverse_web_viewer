@@ -53,7 +53,12 @@ export function createStaticServer(distRoot) {
         if (contentType) {
           response.setHeader('Content-Type', contentType);
         }
-        response.writeHead(200).end(body);
+        response.setHeader('Content-Length', body.length);
+        if (request.method === 'HEAD') {
+          response.writeHead(200).end();
+        } else {
+          response.writeHead(200).end(body);
+        }
       });
     }
 
