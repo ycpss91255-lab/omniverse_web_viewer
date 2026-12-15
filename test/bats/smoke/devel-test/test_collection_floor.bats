@@ -199,8 +199,8 @@ setup() {
 
   run python3 /ci/check_test_floor.py inventory --root /ctx-snapshot --floor "${floor}"
 
-  assert_equal "${status}" 0
   assert_output ""
+  assert_equal "${status}" 0
 }
 
 @test "node_test_floor.mjs: 報告以測試檔路徑為鍵並記錄該檔案通過的兩個測試 (#302)" {
