@@ -36,14 +36,10 @@ function judgeVideoPair({ beforeVideo, afterVideo, failure }, thresholds) {
 
   const beforeFramesDecoded = beforeVideo.framesDecoded;
   const afterFramesDecoded = afterVideo.framesDecoded;
-  const framesDecodedDelta = Number.isFinite(beforeFramesDecoded) && Number.isFinite(afterFramesDecoded)
-    ? afterFramesDecoded - beforeFramesDecoded
-    : null;
+  const framesDecodedDelta = counterDelta(finiteOrNull(beforeFramesDecoded), finiteOrNull(afterFramesDecoded));
   const beforeFreezeCount = beforeVideo.freezeCount;
   const afterFreezeCount = afterVideo.freezeCount;
-  const freezeCountDelta = Number.isFinite(beforeFreezeCount) && Number.isFinite(afterFreezeCount)
-    ? afterFreezeCount - beforeFreezeCount
-    : null;
+  const freezeCountDelta = counterDelta(finiteOrNull(beforeFreezeCount), finiteOrNull(afterFreezeCount));
 
   const failures = [];
   if (framesDecodedDelta === null || !(framesDecodedDelta >= thresholds.minFramesDecodedDelta)) {
