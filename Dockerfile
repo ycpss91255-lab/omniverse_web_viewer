@@ -621,8 +621,13 @@ COPY packages/stream-core/package.json /coverage/stream-core.package.json
 # itself needs a GPU and runs only in Tier B.
 COPY test/e2e/tier-b-visual.spec.ts /tier-b-spec/
 
+COPY test/static-server.test.mjs /static-server/test/static-server.test.mjs
+COPY script/static-server.mjs* /static-server/script/
+
 ARG USER
 USER "${USER}"
+
+RUN node --test /static-server/test/static-server.test.mjs
 
 # ONE bats run, measured, then the gate. `coverage report` exits non-zero
 # below `fail_under`, which fails the build; the table it prints names each
