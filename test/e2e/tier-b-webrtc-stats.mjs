@@ -100,9 +100,19 @@ export async function runStatsWindow({ sample, wait, writeEvidence, thresholds, 
   validateThreshold(thresholds, 'webrtcStatsWindowMs');
   validateThreshold(thresholds, 'minFramesDecodedDelta');
   validateThreshold(thresholds, 'maxFreezeCountDelta');
-  const before = await sample();
-  await wait(thresholds.webrtcStatsWindowMs);
-  const after = await sample();
+  let before = null;
+  let after = null;
+  try {
+    before = await sample();
+    await wait(thresholds.webrtcStatsWindowMs);
+    after = await sample();
+  } catch (error) {
+    try {
+      await writeEvidence({ before, after, error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      throw error;
+    }
+  }
   const pair = pairInboundVideo(before, after);
   const verdict = judgeVideoPair(pair, thresholds);
   const diagnostics = videoDiagnostics(pair);

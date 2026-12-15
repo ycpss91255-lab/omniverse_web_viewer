@@ -286,3 +286,30 @@ test('runStatsWindow forwards each verdict skip message to the injected log, and
   assert.equal(afterOnly.logged.length, 1);
   assert.ok(afterOnly.logged[0].includes('freezeCount unavailable, check skipped'));
 });
+
+test('runStatsWindow writes partial evidence with the first sample and the error message, then rethrows, when the second sample rejects', async () => {
+  const firstSample = [['IT01V3333', { id: 'IT01V3333', type: 'inbound-rtp', kind: 'video', framesDecoded: 41 }]];
+  const samples = [firstSample];
+  let evidence = null;
+
+  await assert.rejects(
+    stats.runStatsWindow({
+      sample: async () => {
+        const sample = samples.shift();
+        if (sample === undefined) throw new Error('peer closed');
+        return sample;
+      },
+      wait: async () => {},
+      writeEvidence: (value) => {
+        evidence = value;
+      },
+      thresholds: THRESHOLDS,
+    }),
+    /peer closed/,
+  );
+
+  assert.notEqual(evidence, null);
+  assert.deepEqual(evidence.before, firstSample);
+  assert.equal(evidence.after, null);
+  assert.equal(evidence.error, 'peer closed');
+});
