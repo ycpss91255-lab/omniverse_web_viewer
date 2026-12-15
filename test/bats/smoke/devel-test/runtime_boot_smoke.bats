@@ -44,7 +44,8 @@ setup() {
   _container_env \
     SIGNALING_SERVER=203.0.113.7 \
     SIGNALING_PORT=49123 \
-    SERVE_PORT=5199
+    SERVE_PORT=5199 \
+    MEDIA_PORT=
 
   _write_wrappers
   _write_docker_stub
@@ -226,6 +227,7 @@ _assert_torn_down() {
     "env_1 =  'SIGNALING_SERVER=127.0.0.1'   # the Kit host" \
     'env_2="SIGNALING_PORT=49100"' \
     "env_3 = 'SERVE_PORT=5173'" \
+    "env_4 =  'MEDIA_PORT='" \
     'note = "ignored by setup.sh, so ignored here"' \
     '' \
     '[logging]' \
@@ -241,7 +243,7 @@ _assert_torn_down() {
   sed -i 's|SERVE_PORT=5173|SERVE_PORT=tcp://0.0.0.0:5180|' \
     "${FAKE_ROOT}/setup.toml"
   _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49123 \
-    SERVE_PORT=tcp://0.0.0.0:5199
+    SERVE_PORT=tcp://0.0.0.0:5199 MEDIA_PORT=
   _smoke STUB_LISTEN_PORT=5199
   assert_success
   run grep -q "127.0.0.1:5199" "${STUB_STATE}/curl.argv"
@@ -347,7 +349,7 @@ _assert_torn_down() {
 # why: 容器內的值和 setup.toml 的 [environment] 不一樣要失敗，並說出是哪個鍵
 @test "runtime-boot: a container value differing from setup.toml fails" {
   _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49200 \
-    SERVE_PORT=5199
+    SERVE_PORT=5199 MEDIA_PORT=
   _smoke
   assert_failure 1
   assert_output --partial "SIGNALING_PORT"
@@ -357,8 +359,7 @@ _assert_torn_down() {
 
 # why: setup.toml 有、容器裡沒有的鍵要失敗
 @test "runtime-boot: a key missing from the container fails" {
-  _container_env SIGNALING_PORT=49123 SERVE_PORT=5199 \
-   
+  _container_env SIGNALING_PORT=49123 SERVE_PORT=5199 MEDIA_PORT=
   _smoke
   assert_failure 1
   assert_output --partial "SIGNALING_SERVER"
@@ -372,7 +373,7 @@ _assert_torn_down() {
 # 相同，這一種壞掉的樣子就看不出來。
 @test "runtime-boot: a container left on the image defaults fails against the non-default values" {
   _container_env SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 \
-    SERVE_PORT=5173
+    SERVE_PORT=5173 MEDIA_PORT=
   _smoke STUB_LISTEN_PORT=5199
   assert_failure 1
   assert_output --partial "SIGNALING_PORT: setup.toml has '49123', the container has '49100'"
@@ -459,6 +460,7 @@ _assert_torn_down() {
   assert_line --regexp '^SIGNALING_SERVER='
   assert_line --regexp '^SIGNALING_PORT='
   assert_line --regexp '^SERVE_PORT='
+  assert_line 'MEDIA_PORT='
 }
 
 # why: owv#155 移除 usd-viewer dist、owv#153 讓 entrypoint 不再 serve 它，

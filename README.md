@@ -49,7 +49,10 @@ To override the default host IP or ports, edit `setup.toml`:
 env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
+env_4 = "MEDIA_PORT="
 ```
+
+Leave `MEDIA_PORT` empty to negotiate the media port via SDP, or set it to an integer from 1 to 65535 without leading zeros to pin the port.
 
 The `env_N = KEY=VALUE` shape is the grammar, not a style: `setup.sh`
 collects only keys beginning `env_`, and a key in this section that does not

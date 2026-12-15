@@ -49,7 +49,10 @@ just docker run -t runtime -d
 env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
+env_4 = "MEDIA_PORT="
 ```
+
+`MEDIA_PORT` 留空时会通过 SDP 协商媒体端口，填入 1 到 65535 且不带前导零的整数即可固定媒体端口。
 
 `env_N = KEY=VALUE` 是语法，不是排版风格：`setup.sh` 只收集以 `env_` 开头的
 键，这个 section 里不是这个形状的键会被**静默丢弃，且 exit 0、没有任何警告**。

@@ -158,6 +158,7 @@ parse_environment() {
       case "${name}" in
         SIGNALING_SERVER) value="203.0.113.7" ;;
         SIGNALING_PORT) value="49123" ;;
+        MEDIA_PORT) ;;
         SERVE_PORT)
           case "${value}" in
             tcp://*) value="${value%:*}:5199" ;;

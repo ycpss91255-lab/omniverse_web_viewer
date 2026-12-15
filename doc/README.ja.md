@@ -49,7 +49,10 @@ just docker run -t runtime -d
 env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
+env_4 = "MEDIA_PORT="
 ```
+
+`MEDIA_PORT` を空欄にすると SDP でメディアポートがネゴシエーションされ、先頭にゼロを付けずに 1〜65535 の整数を指定するとポートが固定されます。
 
 `env_N = KEY=VALUE` は書式の好みではなく文法です。`setup.sh` が収集するのは
 `env_` で始まるキーだけで、このセクション内のそれ以外のキーは**警告なし・
