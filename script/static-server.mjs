@@ -30,7 +30,7 @@ export function createStaticServer(distRoot) {
       return;
     }
 
-    if (!request.url.startsWith('/') || path.startsWith('//') || path.includes('\0') || path.split('/').includes('..')) {
+    if (!request.url.startsWith('/') || path.startsWith('//') || path.includes('\0') || path.includes('\\') || path.split('/').includes('..')) {
       response.writeHead(400).end();
       return;
     }

@@ -251,6 +251,33 @@ test('rejects absolute paths', async (context) => {
   }
 });
 
+test('rejects backslash paths', async (context) => {
+  const base = mkdtempSync(join(tmpdir(), 'static-server-'));
+  context.after(() => rmSync(base, { recursive: true, force: true }));
+  const distRoot = join(base, 'dist');
+  const index = Buffer.from('<!doctype html><title>index</title>');
+  const marker = 'OUTSIDE-MARKER-7f3a';
+  mkdirSync(distRoot);
+  writeFileSync(join(distRoot, 'index.html'), index);
+  writeFileSync(join(base, 'secret.txt'), marker);
+
+  const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+  const rejectedPaths = [
+    '/%5c..%5csecret.txt',
+    '/%5C..%5Csecret.txt',
+    '/a%5cb',
+    '/assets%5c..%5c..%5csecret.txt',
+    '/..%5csecret.txt',
+  ];
+  for (const path of rejectedPaths) {
+    const { response, body } = await fetchFile(server, path, { raw: true });
+
+    assert.equal(response.statusCode, 400, `${path}: expected status 400`);
+    assert.ok(!body.includes(marker), `${path}: response contains outside marker bytes`);
+    assert.notDeepEqual(body, index, `${path}: response contains the index.html bytes`);
+  }
+});
+
 test('rejects escaping symlink', async (context) => {
   const base = mkdtempSync(join(tmpdir(), 'static-server-'));
   context.after(() => rmSync(base, { recursive: true, force: true }));
