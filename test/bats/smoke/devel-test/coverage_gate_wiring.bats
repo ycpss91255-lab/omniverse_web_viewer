@@ -306,6 +306,10 @@ _ss_gate_ok() {
   fi
   while IFS= read -r run; do
     lines="$(grep -oE ' --test-coverage-lines[= ][^ ]*' <<<"${run}")"
+    if grep -qE ' --test-coverage-exclude[= ]' <<<"${run}"; then
+      echo "ss-gate: static server coverage RUN excludes files from the coverage denominator" >&2
+      return 1
+    fi
     if [[ ! "${lines}" =~ ^\ --test-coverage-lines[=\ ]0*(9[0-9]|[1-9][0-9]{2,})$ ]]; then
       echo "ss-gate: static server coverage threshold below 90 (or missing)" >&2
       return 1
@@ -351,4 +355,20 @@ _ss_gate_ok() {
   run _ss_gate_ok "${TMP}/Dockerfile"
   assert_failure
   assert_output --partial "script/static-server.mjs"
+}
+
+@test "wiring: static server coverage refuses exclude" {
+  local spelling
+  local -a spellings=(
+    '--test-coverage-exclude=script/static-server.mjs'
+    '--test-coverage-exclude script/static-server.mjs'
+    '--test-coverage-exclude=script/*.mjs'
+  )
+  for spelling in "${spellings[@]}"; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" \
+      '/^RUN .* test\/static-server\.test\.mjs$/s# --experimental-test-coverage#& '"${spelling}"'#'
+    run _ss_gate_ok "${TMP}/Dockerfile"
+    assert_failure
+    assert_output --partial "denominator"
+  done
 }
