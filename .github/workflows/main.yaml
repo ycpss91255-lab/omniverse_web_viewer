@@ -294,6 +294,22 @@ jobs:
           fi
           echo "Confirmed: $GITHUB_SHA is reachable from origin/main"
 
+  verify-release-tree:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: ${{ github.ref_type == 'tag' }}
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - if: ${{ github.ref_type == 'tag' }}
+        run: bash script/ci/check_release_tree.sh
+
   call-release:
     # THE PICTURE GATE (#70). v0.3.0-rc1 was published without the Tier B
     # visual acceptance ever having run for that commit -- a tag push skipped
@@ -334,7 +350,7 @@ jobs:
     # revisiting this one.
     # runtime-boot（#136）與 call-docker-build 同樣是前提：它沒成功，預設的
     # skip 傳遞就擋住 Release。
-    needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
+    needs: [verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
     if: >-
       startsWith(github.ref, 'refs/tags/')
       && !(github.event_name == 'workflow_dispatch'
@@ -444,11 +460,12 @@ jobs:
     # publish_image_tag makes the Tier B job run for that dispatch too).
     # runtime-boot（#136）：沒有照部署方式啟動過的 runtime 不推 image，所以
     # 下面要求它 success，和 call-docker-build 一樣。
-    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
+    needs: [call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot]
     if: >-
       !cancelled()
       && needs.call-docker-build.result == 'success'
       && needs.runtime-boot.result == 'success'
+      && needs.verify-release-tree.result == 'success'
       && needs.tier-b-visual-e2e.result == 'success'
       && needs.require-picture-evidence.result == 'success'
       && (needs.call-release.result == 'success'
@@ -910,7 +927,7 @@ jobs:
   # script/ci/check_required_checks.py 會與 script/ci/required_checks.json 比對。
   gate:
     name: gate
-    needs: [changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]
+    needs: [changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, verify-release-tree, tier-b-visual-e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:
