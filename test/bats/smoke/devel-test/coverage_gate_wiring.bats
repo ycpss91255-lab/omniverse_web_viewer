@@ -284,3 +284,25 @@ _mutate() {
   assert_failure
   assert_output --partial "unmasked"
 }
+
+# ------------------------------------------------------------ Static server ---
+
+_ss_gate_ok() {
+  local instrs
+  instrs="$(_instructions "$1" devel-test)"
+  if [ -z "${instrs}" ]; then
+    echo "ss-gate: no devel-test stage in $1" >&2
+    return 1
+  fi
+  if ! grep -E '^RUN (cd /static-server && )?node --test ' <<<"${instrs}" |
+    grep -E ' --experimental-test-coverage( |$)' |
+    grep -qE ' ([^ ]*/)?test/static-server\.test\.mjs( |$)'; then
+    echo "ss-gate: no RUN executes test/static-server.test.mjs under --experimental-test-coverage" >&2
+    return 1
+  fi
+}
+
+@test "wiring: static server coverage RUN exists" {
+  run _ss_gate_ok "${DOCKERFILE}"
+  assert_success
+}

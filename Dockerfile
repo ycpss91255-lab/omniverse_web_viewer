@@ -627,7 +627,9 @@ COPY script/static-server.mjs* /static-server/script/
 ARG USER
 USER "${USER}"
 
-RUN node --test /static-server/test/static-server.test.mjs
+WORKDIR /static-server
+RUN node --test --experimental-test-coverage --test-coverage-include=script/static-server.mjs --test-coverage-lines=90 test/static-server.test.mjs
+WORKDIR /lint
 
 # ONE bats run, measured, then the gate. `coverage report` exits non-zero
 # below `fail_under`, which fails the build; the table it prints names each

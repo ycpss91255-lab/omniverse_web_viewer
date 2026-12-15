@@ -637,7 +637,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `pycov: the report fails below the threshold` | 門檻是真的：資料不足時 report 以 exit 2 失敗 |
 | `pycov: every script under /ci is in the denominator, run or not` | 沒跑到的檔案以 0% 算進分母，不會因為沒人測就消失 |
 
-## test/bats/smoke/devel-test/coverage_gate_wiring.bats (18)
+## test/bats/smoke/devel-test/coverage_gate_wiring.bats (19)
 
 兩個 line coverage 關卡（#85）的**接線**結構鎖。`python_coverage_gate.bats` 證明 rcfile 與 hook 有用，但沒證明 build 有用到它們；這裡讀 `/lint/Dockerfile` 與 `/coverage/stream-core.package.json`（devel-test 安裝的那兩份），比照 `release_gate_workflow.bats` 的做法：每個性質證兩次，出貨的檔案必須成立，拿掉那一項的副本必須被擋並點名；`_mutate` 的 sed 沒改到任何東西就直接失敗。接受案例把出貨檔案改成另一種等價寫法，檢查不是逐字比對。
 
@@ -661,6 +661,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `wiring: js gate refuses stream-only-build without the stream-core tests` | 出貨的 bundle 不受關卡管 |
 | `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
 | `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
+| `wiring: static server coverage RUN exists` | devel-test 有一個 RUN 在 `--experimental-test-coverage` 下執行 `test/static-server.test.mjs`，否則靜態伺服器不在 coverage 分母內 |
 
 ## test/bats/smoke/devel-test/release_gate_workflow.bats (242)
 
@@ -978,7 +979,7 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 
 ## test/static-server.test.mjs (9, node --test)
 
-Runs in `devel-test` with `node --test /static-server/test/static-server.test.mjs` (owv#320).
+Runs in `devel-test` from `/static-server` with `node --test --experimental-test-coverage --test-coverage-include=script/static-server.mjs --test-coverage-lines=90 test/static-server.test.mjs` (owv#320).
 
 | Case | What it verifies |
 |---|---|
