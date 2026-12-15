@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -210,6 +210,30 @@ test('rejects absolute paths', async (context) => {
     const { response, body } = await fetchFile(server, path, { raw: true });
 
     assert.equal(response.statusCode, 400, `${path}: expected status 400`);
+    assert.ok(!body.includes(marker), `${path}: response contains outside marker bytes`);
+    assert.notDeepEqual(body, index, `${path}: response contains the index.html bytes`);
+  }
+});
+
+test('rejects escaping symlink', async (context) => {
+  const base = mkdtempSync(join(tmpdir(), 'static-server-'));
+  context.after(() => rmSync(base, { recursive: true, force: true }));
+  const distRoot = join(base, 'dist');
+  const index = Buffer.from('<!doctype html><title>index</title>');
+  const marker = 'OUTSIDE-MARKER-7f3a';
+  mkdirSync(distRoot);
+  mkdirSync(join(base, 'outside'));
+  writeFileSync(join(distRoot, 'index.html'), index);
+  writeFileSync(join(base, 'secret.txt'), marker);
+  writeFileSync(join(base, 'outside', 'inner.txt'), marker);
+  symlinkSync(join(base, 'secret.txt'), join(distRoot, 'link.txt'));
+  symlinkSync(join(base, 'outside'), join(distRoot, 'linkdir'), 'dir');
+
+  const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+  for (const path of ['/link.txt', '/linkdir/inner.txt', '/linkdir']) {
+    const { response, body } = await fetchFile(server, path, { raw: true });
+
+    assert.equal(response.statusCode, 403, `${path}: expected status 403`);
     assert.ok(!body.includes(marker), `${path}: response contains outside marker bytes`);
     assert.notDeepEqual(body, index, `${path}: response contains the index.html bytes`);
   }

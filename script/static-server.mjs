@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs';
+import {realpath} from 'node:fs/promises';
 import {createServer} from 'node:http';
-import {extname, join} from 'node:path';
+import {extname, join, sep} from 'node:path';
 
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -16,7 +17,7 @@ const contentTypes = {
 };
 
 export function createStaticServer(distRoot) {
-  return createServer((request, response) => {
+  return createServer(async (request, response) => {
     if (request.method !== 'GET') {
       response.writeHead(404).end();
       return;
@@ -37,8 +38,8 @@ export function createStaticServer(distRoot) {
 
     const index = join(distRoot, 'index.html');
 
-    function serveFile(file) {
-      readFile(file, (error, body) => {
+    function serveFile(file, resolvedFile = file) {
+      readFile(resolvedFile, (error, body) => {
         if (error) {
           if (file !== index && ['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code)) {
             serveFile(index);
@@ -56,6 +57,27 @@ export function createStaticServer(distRoot) {
       });
     }
 
-    serveFile(path === '/' ? index : join(distRoot, path));
+    if (path === '/') {
+      serveFile(index);
+      return;
+    }
+
+    const file = join(distRoot, path);
+    try {
+      const resolvedFile = await realpath(file);
+      const root = await realpath(distRoot);
+      const rootPrefix = root.endsWith(sep) ? root : root + sep;
+      if (resolvedFile !== root && !resolvedFile.startsWith(rootPrefix)) {
+        response.writeHead(403).end();
+        return;
+      }
+      serveFile(file, resolvedFile);
+    } catch (error) {
+      if (['ENOENT', 'ENOTDIR'].includes(error.code)) {
+        serveFile(index);
+        return;
+      }
+      response.writeHead(404).end();
+    }
   });
 }
