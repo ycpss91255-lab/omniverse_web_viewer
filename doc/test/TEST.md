@@ -873,7 +873,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 - 基底啟動腳本有 exec，serve 的父行程就是 init。
 - 基底啟動腳本的複本只移除縮排兩格的 `exec "${@}"` 中的 `exec`，仍以傳入的參數呼叫 main 並載入原有腳本。探針會失敗並指出中間的 bash 父行程（PPid 與 parent comm）。
 
-## test/bats/smoke/devel-test/runtime_boot_smoke.bats (25)
+## test/bats/smoke/devel-test/runtime_boot_smoke.bats (26)
 
 `script/ci/runtime_boot_smoke.sh` 的判斷（#136，ycpss91255-lab/.github#56 第 3 層「系統測試」，做法對齊 isaac#461）。那支腳本照部署方式啟動 runtime：將出貨的 `setup.toml` 的 `[environment]` 暫時換成非 image 預設值 -> `setup.sh apply` -> `build.sh -t runtime` -> `run.sh -t runtime -d`（compose 的 `runtime` service，帶 `env_file`、`init`、`network_mode`、`restart: unless-stopped`），用這次專屬的 compose project 與 image 名稱，然後要求容器在等待期間每次都是 `running` 且 `RestartCount == 0`、`SERVE_PORT` 回 `/app/stream-only/dist/index.html` 的內容、容器內每個鍵的值等於 `setup.toml` 的 `[environment]`、`SIGTERM` 後在時限內結束，最後一律收掉並還原 `setup.toml` 與 `.env.generated`。真的跑一次在 CI 的 `runtime-boot` job；這裡用假的 `docker` / `curl` 與假的 base wrapper 只測判斷。假的 docker 不讀 `setup.toml`，容器的值與 serve 的頁面由各個 case 另外指定，腳本要自己讀出預期值再比。在實際容器中，只有 `runtime-boot` 啟動的 Compose 部署會抓到 Dockerfile 的 CMD（`sh -c "exec serve ..."`）漏掉 `exec` 所造成的行程樹變化，Bats 對這條啟動鏈只檢查 Dockerfile 文字與基底 ENTRYPOINT 的 `exec`。
 
@@ -902,6 +902,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `a setup.toml with no env_N entries is refused` | 沒有東西可比，不能當成一致 |
 | `an invalid project name is refused` | 不合法的 compose project 名稱不帶去 `down` |
 | `runtime-boot: a runtime that exits 0 on an occupied SERVE_PORT fails the run (#318)` | 腳本先用占位容器占用 `SERVE_PORT`，再於同一個網路命名空間以預設 `CMD` 和 `--restart=no` 啟動 runtime image。如果結束碼為 0、日誌中沒有同時包含 `EADDRINUSE` 和連接埠的同一行，或 `RestartCount` 不為 0，測試就失敗 |
+| `runtime-boot: the script header carries no non-directive busy-port comment (#318)` | 用 `grep -F` 在 `script/ci/runtime_boot_smoke.sh` 搜尋 `驗證連接埠被占用時會失敗`；如果腳本還留著這行非指令註解，測試就失敗 |
 | `--print-expected-env reads the shipped setup.toml` | 從出貨的 `setup.toml` 讀出 README 寫的三個鍵 |
 | `the fixture holds exactly the stream-only and decoy app dirs (owv#188)` | 假容器的 `app/` 只有 `stream-only` 與 decoy `other-app` 兩個目錄，不留 owv#155 已移除的 usd-viewer stub |
 
