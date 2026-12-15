@@ -75,14 +75,24 @@ assert_headed_artifacts() {
   [ "${missing}" -eq 0 ]
 }
 
-@test "tier_b_docs_sync: the CI driver header documents headed execution" {
-  local file=/ci/tier_b_visual_e2e.sh header term missing=0
-  header=$(head -n 25 "${file}") || return 1
-  for term in headed Xvfb; do
-    if ! grep -Fwq "${term}" <<< "${header}"; then
-      printf '%s: first 25 lines are missing %s\n' "${file}" "${term}" >&2
-      missing=1
-    fi
-  done
-  [ "${missing}" -eq 0 ]
+@test "tier_b_docs_sync: the runner executes the headed project under Xvfb before the headless project" {
+  local runner="${E2E}/run-tier-b.sh" xvfb_line headed_line headless_line header expected_header
+  xvfb_line=$(grep -nm1 '^Xvfb ' "${runner}" | cut -d: -f1)
+  headed_line=$(grep -nm1 'playwright test --project=chromium-tier-b-headed$' "${runner}" | cut -d: -f1)
+  headless_line=$(grep -nm1 'playwright test --project=chromium-tier-b$' "${runner}" | cut -d: -f1)
+  [ -n "${xvfb_line}" ]
+  [ -n "${headed_line}" ]
+  [ -n "${headless_line}" ]
+  [ "${xvfb_line}" -lt "${headed_line}" ]
+  [ "${headed_line}" -lt "${headless_line}" ]
+
+  header=$(sed -n '11,14p' /ci/tier_b_visual_e2e.sh)
+  expected_header=$(cat <<'EOF'
+# entrypoint and drives headless Chromium at it (test/e2e/run-tier-b.sh ->
+# tier-b-visual.spec.ts), asserting a connected RTCPeerConnection, a remote
+# track, videoWidth > 0 and a sampled NON-BLACK frame.
+#
+EOF
+)
+  [ "${header}" = "${expected_header}" ]
 }

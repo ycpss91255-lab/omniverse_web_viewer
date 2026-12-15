@@ -7,6 +7,7 @@ setup() {
 }
 
 @test "tier_b_screen: unit tests pass (node --test)" {
-  run node --test "${E2E}/tier-b-screen.test.mjs"
+  run env NODE_TEST_FLOOR_REPORT=/tmp/owv-floor-reports/screen.json \
+    node --test --test-reporter=/ci/node_test_floor.mjs "${E2E}/tier-b-screen.test.mjs"
   assert_success
 }

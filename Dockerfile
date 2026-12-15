@@ -597,7 +597,7 @@ RUN --mount=type=bind,from=ctx-listing,source=/ctx,target=/ctx-snapshot,readonly
 RUN python3 -c 'import json; from pathlib import Path; \
     reports = Path("/tmp/owv-floor-reports"); \
     files = {Path(path).relative_to("/tierb").as_posix(): count \
-             for name in ("warmup.json", "producer-loss.json") \
+             for name in ("warmup.json", "producer-loss.json", "mode-evidence.json", "picture-evidence.json", "screen.json", "status-evidence.json") \
              for path, count in json.loads((reports / name).read_text())["files"].items()}; \
     (reports / "node.json").write_text(json.dumps({"files": files}))' && \
     python3 /ci/check_test_floor.py collect-bats --smoke-dir /smoke_test --floor /floor/test-floor.json --out /tmp/owv-floor-reports/bats.json && \

@@ -49,7 +49,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `tier_b_status_evidence.bats` | 1 `unit` | 驗證 `captureStatusEvidence` 的視窗狀態截圖檔名、DOM 文字、PNG 寬高與 Xvfb 畫面尺寸比對結果，並確認截圖失敗時記錄 `statusCaptured: false` 與 `captureError` |
 | `tier_b_picture_evidence.bats` | 1 `unit` | 驗證 `recordPictureEvidence` 依專案名稱選擇模式、擷取視窗與決定是否繼續產生 attestation |
 | `tier_b_spec_wiring.bats` | 5 `unit` | 檢查 Playwright spec 的畫面證據、啟動狀態證據與視窗擷取函式匯入，證據函式的呼叫次數與有頭專案的名稱判斷，以及既有首幀日誌與影格產物只由 headless 專案輸出，並確認有頭模式的畫面樣本日誌使用 `[tier-b-headed] sample:` 前綴 |
-| `tier_b_docs_sync.bats` | 3 `unit` | 從證據模組推導有頭模式的產物檔名，檢查四份 README、測試說明及 CI driver 檔頭是否記載所需資訊 |
+| `tier_b_docs_sync.bats` | 3 `unit` | 從證據模組推導有頭模式的產物檔名，檢查四份 README 與測試說明是否記載這些證據，並驗證 runner 先在 Xvfb 下執行有頭專案，再執行 headless 專案 |
 | `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
 | `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
@@ -372,7 +372,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 |---|---|
 | `tier_b_docs_sync: READMEs document headed evidence` | 四份 README 的 Tier B 證據段落須列出所有推導出的檔名，並提及 headed 或 Xvfb |
 | `tier_b_docs_sync: TEST.md documents headed evidence` | Tier B 段落須列出所有推導出的檔名並提及 Xvfb |
-| `tier_b_docs_sync: the CI driver header documents headed execution` | CI driver 前 25 行須提及 headed 和 Xvfb |
+| `tier_b_docs_sync: the runner executes the headed project under Xvfb before the headless project` | `run-tier-b.sh` 須先啟動 Xvfb，再依序執行 `chromium-tier-b-headed` 與 `chromium-tier-b`，且 CI driver 檔頭第 11 至 14 行與 `origin/main` 相同 |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 
@@ -645,6 +645,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 - 各階段以 `check --record PATH` 在下限檢查通過後原子寫入 JSON 記錄，內容包含下限檔的 SHA-256 摘要、階段名稱與各套件的計數。`example` 在建置範例前掛載其餘階段的記錄，以 `verify-records --floor F --records DIR`（可重複指定 `--records`）驗證四個階段的記錄。缺少記錄、摘要或階段不符、套件 ID 集合不符，或計數不是達到下限的整數時，會在 stderr 回報階段並以狀態碼 1 結束。
 - Bats 以 `bats --count` 計算收集的案例，使用 `skip` 的案例仍會計入。Node 計算通過的案例。Playwright hosted 專案計算已完成且未跳過的案例，重試在 JSON 報告中仍是同一筆案例，因此只計一次。Tier B 計算收集的案例。
 - 清查略過上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍掃描 `.base/dist/test` 中匯出的測試及其餘路徑。`bats-base` 包含 `.base/dist/test/bats/smoke/` 下的 4 個檔案。若 `just base upgrade` 變更這些檔案或案例數，須在該升級 PR 更新下限設定。
+- `devel-test` 的下限清單也包含 `node-mode-evidence`（4）、`node-picture-evidence`（3）、`node-screen`（1）和 `node-status-evidence`（2）。Dockerfile 將這四個測試套件的 Node 報告與 warmup、producer-loss 的報告合併至 `node.json`。
 - 降低 `min` 或移除任何套件或檔案條目，必須另立 commit，並在 commit 訊息中說明原因。提高 `min` 可併入新增測試的同一個 commit 或 PR。稽核時先執行 `git log -p origin/main..HEAD -- test/test-floor.json`，再對每筆下修執行 `git show --format=full --name-only <sha>`。
 
 ## test/bats/smoke/devel-test/test_collection_floor.bats (35)
