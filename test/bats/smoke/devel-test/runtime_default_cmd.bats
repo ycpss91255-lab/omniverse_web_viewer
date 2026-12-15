@@ -266,6 +266,10 @@ _listen_ports() {
     echo "Expected EADDRINUSE and 5199 on the same output line." >&2
     failed=1
   fi
+  if grep -q 'Accepting connections' "${serve_log}"; then
+    echo "Devel logs contain a successful startup message." >&2
+    failed=1
+  fi
   if [ -s "${delta}" ]; then
     echo "Unexpected new LISTEN ports appeared." >&2
     failed=1

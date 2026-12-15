@@ -291,6 +291,8 @@ check_busy_port() {
   awk -v port="${busy_port}" 'index($0, "EADDRINUSE") && index($0, port) { found=1 } END { exit !found }' \
     <<< "${busy_logs}" \
     || fail_busy_port "runtime logs have no EADDRINUSE line containing port ${busy_port}"
+  awk 'index($0, "Accepting connections") { exit 1 }' <<< "${busy_logs}" \
+    || fail_busy_port "runtime logs contain a successful startup message"
   state="$(docker inspect -f '{{.RestartCount}}' "${busy_target}")" \
     || fail_busy_port "could not inspect the runtime restart count"
   [[ "${state##* }" == "0" ]] \

@@ -157,7 +157,7 @@ _write_docker_stub() {
     '    esac' \
     '    ;;' \
     '  wait) echo "${STUB_BUSY_EXIT:-1}" ;;' \
-    '  logs) echo "Error: listen EADDRINUSE: address already in use 127.0.0.1:5199" ;;' \
+    '  logs) echo "Error: listen EADDRINUSE: address already in use 127.0.0.1:5199"; [ -z "${STUB_BUSY_EXTRA_LOG:-}" ] || echo "${STUB_BUSY_EXTRA_LOG}" ;;' \
     '  *) : ;;' \
     'esac' \
     > "${STUB_BIN}/docker"
@@ -469,6 +469,13 @@ _assert_torn_down() {
   assert_success
   run grep -E " ${PROJECT}/omniverse_web_viewer:runtime( |$)" <<< "${output}"
   assert_success
+  _assert_torn_down
+}
+
+@test "runtime-boot: a busy-port runtime that logs a startup message fails the run (#318)" {
+  _smoke STUB_BUSY_EXTRA_LOG="INFO: Accepting connections at http://localhost:5199"
+  assert_failure
+  assert_output --partial "runtime logs contain a successful startup message"
   _assert_torn_down
 }
 
