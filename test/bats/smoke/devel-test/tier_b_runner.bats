@@ -60,7 +60,7 @@ STUB
 
   chmod +x "${stub_dir}/"{entrypoint,curl,Xvfb,npx}
   run env PATH="${stub_dir}:${PATH}" RUNNER_STUB_DIR="${BATS_TEST_TMPDIR}" \
-    SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 SERVE_PORT=5999 \
+    SIGNALING_SERVER=localhost SIGNALING_PORT=49100 SERVE_PORT=5999 \
     OWV_ARTIFACT_DIR="${BATS_TEST_TMPDIR}/art" OWV_ENTRYPOINT="${stub_dir}/entrypoint" \
     bash /tierb/test/e2e/run-tier-b.sh
   assert_success
@@ -130,7 +130,7 @@ STUB
 
   chmod +x "${stub_dir}/"{entrypoint,curl,Xvfb,npx}
   env PATH="${stub_dir}:${PATH}" RUNNER_STUB_DIR="${BATS_TEST_TMPDIR}" \
-    SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 SERVE_PORT=5999 \
+    SIGNALING_SERVER=localhost SIGNALING_PORT=49100 SERVE_PORT=5999 \
     OWV_ARTIFACT_DIR="${BATS_TEST_TMPDIR}/art" OWV_ENTRYPOINT="${stub_dir}/entrypoint" \
     bash /tierb/test/e2e/run-tier-b.sh >/dev/null 2>&1 3>&- &
   local runner_pid="$!"
@@ -208,7 +208,7 @@ STUB
 
   chmod +x "${stub_dir}/"{entrypoint,curl,Xvfb,npx}
   env PATH="${stub_dir}:${PATH}" RUNNER_STUB_DIR="${BATS_TEST_TMPDIR}" \
-    SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 SERVE_PORT=5999 \
+    SIGNALING_SERVER=localhost SIGNALING_PORT=49100 SERVE_PORT=5999 \
     OWV_ARTIFACT_DIR="${BATS_TEST_TMPDIR}/art" OWV_ENTRYPOINT="${stub_dir}/entrypoint" \
     bash /tierb/test/e2e/run-tier-b.sh >/dev/null 2>&1 3>&- &
   local runner_pid="$!"
@@ -287,7 +287,7 @@ STUB
 
   chmod +x "${stub_dir}/"{entrypoint,curl,Xvfb,npx}
   run env PATH="${stub_dir}:${PATH}" RUNNER_STUB_DIR="${BATS_TEST_TMPDIR}" \
-    SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 SERVE_PORT=5999 \
+    SIGNALING_SERVER=localhost SIGNALING_PORT=49100 SERVE_PORT=5999 \
     OWV_HEADED_SETTLE_SECONDS=2 \
     OWV_ARTIFACT_DIR="${BATS_TEST_TMPDIR}/art" OWV_ENTRYPOINT="${stub_dir}/entrypoint" \
     bash /tierb/test/e2e/run-tier-b.sh
@@ -343,7 +343,7 @@ STUB
 
   chmod +x "${stub_dir}/"{entrypoint,curl,Xvfb,npx}
   run env PATH="${stub_dir}:${PATH}" RUNNER_STUB_DIR="${BATS_TEST_TMPDIR}" \
-    SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 SERVE_PORT=5999 \
+    SIGNALING_SERVER=localhost SIGNALING_PORT=49100 SERVE_PORT=5999 \
     OWV_HEADED_SETTLE_SECONDS=0 OWV_XVFB_SCREEN=1024x768 \
     OWV_ARTIFACT_DIR="${BATS_TEST_TMPDIR}/art" OWV_ENTRYPOINT="${stub_dir}/entrypoint" \
     bash /tierb/test/e2e/run-tier-b.sh
