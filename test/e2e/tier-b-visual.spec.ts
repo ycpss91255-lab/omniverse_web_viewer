@@ -515,7 +515,6 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
     ).toBe('none');
 
     const sample = createStatsSampler(page);
-    const thresholds = visualThresholds;
     const statsVerdict = await runStatsWindow({
       sample,
       wait: (ms: number) => page.waitForTimeout(ms),
@@ -524,7 +523,7 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
         // eslint-disable-next-line no-console
         console.log(`[tier-b] webrtc-stats: ${JSON.stringify(evidence)}`);
       },
-      thresholds,
+      thresholds: { ...visualThresholds },
       // eslint-disable-next-line no-console
       log: (line: string) => console.log(`[tier-b] ${line}`),
     });

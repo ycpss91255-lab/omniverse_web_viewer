@@ -63,6 +63,13 @@ setup() {
   assert_output "0"
 }
 
+@test "tier_b_warmup: the spec hands visualThresholds straight to runStatsWindow without an alias (owv#290)" {
+  run grep -c "const thresholds = visualThresholds" "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run grep -cE "^      thresholds,$" "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+}
+
 # why: The warm-up and the picture assertion must agree on what a picture is,
 # or the warm-up could accept a session the assertion then rejects
 @test "tier_b_warmup: the picture poll uses the same predicate as the warm-up" {
