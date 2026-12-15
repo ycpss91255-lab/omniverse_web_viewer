@@ -313,3 +313,25 @@ test('runStatsWindow writes partial evidence with the first sample and the error
   assert.equal(evidence.after, null);
   assert.equal(evidence.error, 'peer closed');
 });
+
+test('runStatsWindow rejects a zero minFramesDecodedDelta or webrtcStatsWindowMs before sampling, because a frozen 41 to 41 window would otherwise pass', async () => {
+  const video = { id: 'IT01V3333', type: 'inbound-rtp', kind: 'video', framesDecoded: 41, freezeCount: 0 };
+
+  for (const key of ['minFramesDecodedDelta', 'webrtcStatsWindowMs']) {
+    const calls = [];
+    const thresholds = { ...THRESHOLDS, [key]: 0 };
+    await assert.rejects(
+      stats.runStatsWindow({
+        sample: async () => {
+          calls.push('sample');
+          return [[video.id, video]];
+        },
+        wait: async () => calls.push('wait'),
+        writeEvidence: () => calls.push('write'),
+        thresholds,
+      }),
+      new RegExp(key),
+    );
+    assert.deepEqual(calls, []);
+  }
+});
