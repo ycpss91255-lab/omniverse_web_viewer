@@ -30,6 +30,7 @@ set -euo pipefail
 ENTRYPOINT="/usr/local/lib/base/entrypoint.sh"
 
 E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FLOOR_REPORT_DIR="/tmp/owv-floor-reports"
 
 # Distinctive injected values -- chosen so they cannot collide with any baked
 # default (127.0.0.1 / 49100), proving the rendered bundle, not a default, wins.
@@ -124,7 +125,8 @@ run_mode() {
       OWV_EXPECT_SERVER="${TEST_SERVER}" \
       OWV_EXPECT_PORT="${TEST_SIGNALING_PORT}" \
       OWV_EXPECT_MEDIA="${media_port}" \
-        npx playwright test --project="${project}"
+      PLAYWRIGHT_JSON_OUTPUT_FILE="${FLOOR_REPORT_DIR}/playwright-${project}.json" \
+        npx playwright test --project="${project}" --reporter=list,json
     ) || rc=$?
     if [ "${rc}" -ne 0 ]; then
       break
@@ -136,6 +138,7 @@ run_mode() {
 }
 
 trap stop_server EXIT
+mkdir -p "${FLOOR_REPORT_DIR}"
 
 # Tier B 的 spec 只在 GPU host 上執行，但它能不能被「載入」不需要 GPU。
 # #88 把門檻值抽到 script/ci/visual_thresholds.json 之後，spec 在 e2e-test
@@ -146,9 +149,9 @@ trap stop_server EXIT
 echo "=== e2e: load check for the GPU-only Tier B spec (no run) ==="
 (
   cd "${E2E_DIR}"
-  for project in chromium-tier-b chromium-tier-b-headed; do
-    npx playwright test --list --project="${project}"
-  done
+  PLAYWRIGHT_JSON_OUTPUT_FILE="${FLOOR_REPORT_DIR}/playwright-chromium-tier-b.json" \
+    npx playwright test --list --project=chromium-tier-b --reporter=json
+  npx playwright test --list --project=chromium-tier-b-headed
 )
 
 echo "=== e2e: Playwright Tier B project settings check ==="

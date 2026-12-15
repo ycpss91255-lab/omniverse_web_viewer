@@ -31,7 +31,7 @@ setup() {
   FAKE_ROOT="${TMP}/repo"
   STUB_ENV_FILE="${TMP}/container.env"
   mkdir -p "${STUB_BIN}" "${STUB_STATE}" "${FAKE_ROOT}/script" \
-    "${STUB_APP_ROOT}/app/stream-only/dist" \
+    "${STUB_APP_ROOT}/app/stream-only/dist/assets" \
     "${STUB_APP_ROOT}/app/other-app/dist"
 
   # stream-only 的頁面，加一個腳本必須拒絕的 decoy 頁面。內容不同，才分得出 serve 的是哪一個。
@@ -39,12 +39,19 @@ setup() {
     > "${STUB_APP_ROOT}/app/stream-only/dist/index.html"
   printf '<!doctype html><title>other-app</title>\n' \
     > "${STUB_APP_ROOT}/app/other-app/dist/index.html"
+  printf '%s\n' 'var a=1,mediaPort="__OWV_MEDIA_PORT__",b=2;' \
+    > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js.tmpl"
+  printf '%s\n' 'var a=1,mediaPort=null,b=2;' \
+    > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js"
+  printf '%s\n' 'var a=1,mediaPort=47998,b=2;' \
+    > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js.boot2"
 
   cp "${SHIPPED_SETUP_TOML}" "${FAKE_ROOT}/setup.toml"
   _container_env \
     SIGNALING_SERVER=203.0.113.7 \
     SIGNALING_PORT=49123 \
-    SERVE_PORT=5199
+    SERVE_PORT=5199 \
+    MEDIA_PORT=
 
   _write_wrappers
   _write_docker_stub
@@ -54,6 +61,22 @@ setup() {
 # _container_env KEY=VALUE... -- 容器裡 printenv 看得到的值。
 _container_env() {
   printf '%s\n' "$@" > "${STUB_ENV_FILE}"
+  local entry has_empty_media_port=0
+  local -a boot2_env=()
+  for entry in "$@"; do
+    case "${entry}" in
+      MEDIA_PORT=)
+        has_empty_media_port=1
+        boot2_env+=(MEDIA_PORT=47998)
+        ;;
+      *) boot2_env+=("${entry}") ;;
+    esac
+  done
+  if [ "${has_empty_media_port}" -eq 1 ]; then
+    printf '%s\n' "${boot2_env[@]}" > "${STUB_ENV_FILE}.2"
+  else
+    rm -f "${STUB_ENV_FILE}.2"
+  fi
 }
 
 # 假的 base wrapper。setup.sh 寫出開發者自己的 .env.generated（project 名稱
@@ -63,9 +86,13 @@ _write_wrappers() {
   printf '%s\n' \
     '#!/usr/bin/env bash' \
     'root="$(cd "$(dirname "$0")/.." && pwd)"' \
+    'applies="$(grep -Fxc "setup.sh apply" "${STUB_STATE}/wrappers.argv" 2>/dev/null || true)"' \
     'echo "setup.sh $*" >> "${STUB_STATE}/wrappers.argv"' \
     'printf "%s\n" "DOCKER_HUB_USER=dev" "IMAGE_NAME=omniverse_web_viewer" \' \
     '  "PROJECT_NAME=dev-project" "WS_PATH=/home/dev/ws" > "${root}/.env.generated"' \
+    'if [ "${STUB_PENDING_PROJECT:-0}" = 1 ] && [ "${1:-}" = apply ] && [ "${applies:-0}" -ge 1 ]; then' \
+    '  echo "PROJECT_NAME_PENDING=pending-project" >> "${root}/.env.generated"' \
+    'fi' \
     ': > "${root}/compose.yaml"' \
     'exit "${STUB_SETUP_RC:-0}"' \
     > "${FAKE_ROOT}/script/setup.sh"
@@ -78,9 +105,24 @@ _write_wrappers() {
     '#!/usr/bin/env bash' \
     'root="$(cd "$(dirname "$0")/.." && pwd)"' \
     'echo "run.sh $*" >> "${STUB_STATE}/wrappers.argv"' \
+    'boot=$(( $(cat "${STUB_STATE}/boots" 2>/dev/null || echo 0) + 1 ))' \
+    'echo "${boot}" > "${STUB_STATE}/boots"' \
     'cp "${root}/setup.toml" "${STUB_STATE}/setup-at-run.toml"' \
+    'cp "${root}/setup.toml" "${STUB_STATE}/setup-at-run.${boot}.toml"' \
+    'if [ "${boot}" -ge 2 ]; then' \
+    '  cp "${STUB_STATE}/docker.argv" "${STUB_STATE}/docker-before-boot.${boot}.argv"' \
+    '  rm -f "${STUB_STATE}/removed" "${STUB_STATE}/killed"' \
+    '  bundle="${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js"' \
+    '  if [ -f "${bundle}.boot${boot}" ]; then' \
+    '    cp "${bundle}.boot${boot}" "${bundle}"' \
+    '  fi' \
+    'fi' \
     'grep -E "^(PROJECT_NAME|DOCKER_HUB_USER)=" "${root}/.env.generated" \' \
     '  > "${STUB_STATE}/run-saw"' \
+    'if pending="$(grep -m1 "^PROJECT_NAME_PENDING=" "${root}/.env.generated")"; then' \
+    '  sed -i "s/^PROJECT_NAME=.*/PROJECT_NAME=${pending#*=}/" "${STUB_STATE}/run-saw"' \
+    'fi' \
+    'cp "${STUB_STATE}/run-saw" "${STUB_STATE}/run-saw.${boot}"' \
     'if [ -z "${STUB_NO_CONTAINER:-}" ]; then : > "${STUB_STATE}/started"; fi' \
     'exit "${STUB_RUN_RC:-0}"' \
     > "${FAKE_ROOT}/script/run.sh"
@@ -100,9 +142,13 @@ _write_docker_stub() {
     'shift || true' \
     'case "${sub}" in' \
     '  ps)' \
+    '    if [ -n "${STUB_NO_CONTAINER:-}" ]; then exit 0; fi' \
     '    if [ -f "${state}/started" ] && [ ! -f "${state}/removed" ]; then' \
     '      echo stubcid' \
     '    fi' \
+    '    for cid in busycid squattercid; do' \
+    '      if [ -f "${state}/${cid}" ]; then echo "${cid}"; fi' \
+    '    done' \
     '    ;;' \
     '  inspect)' \
     '    [ -f "${state}/removed" ] && exit 1' \
@@ -131,11 +177,18 @@ _write_docker_stub() {
     '    shift' \
     '    case "${1:-}" in' \
     '      printenv)' \
-    '        line="$(grep -m1 "^$2=" "${STUB_ENV_FILE}")" || exit 1' \
+    '        boot="$(cat "${state}/boots" 2>/dev/null || echo 0)"' \
+    '        env_file="${STUB_ENV_FILE}"' \
+    '        if [ -f "${env_file}.${boot}" ]; then env_file+=".${boot}"; fi' \
+    '        line="$(grep -m1 "^$2=" "${env_file}")" || exit 1' \
     '        printf "%s\n" "${line#*=}"' \
     '        ;;' \
     '      cat) cat "${STUB_APP_ROOT}$2" ;;' \
-    '      *) exit 2 ;;' \
+    '      *)' \
+    '        args=()' \
+    '        for a in "$@"; do args+=("${a/#\/app/${STUB_APP_ROOT}/app}"); done' \
+    '        exec "${args[@]}"' \
+    '        ;;' \
     '    esac' \
     '    ;;' \
     '  image)' \
@@ -150,7 +203,29 @@ _write_docker_stub() {
     '    fi' \
     '    ;;' \
     '  kill) : > "${state}/killed" ;;' \
-    '  compose | rm) : > "${state}/removed" ;;' \
+    '  compose) : > "${state}/removed" ;;' \
+    '  rm)' \
+    '    for cid in "$@"; do' \
+    '      case "${cid}" in' \
+    '        busycid | squattercid) rm -f "${state}/${cid}" ;;' \
+    '        stubcid) : > "${state}/removed" ;;' \
+    '      esac' \
+    '    done' \
+    '    ;;' \
+    '  run)' \
+    '    case " $* " in' \
+    '      *" -d --entrypoint node "*)' \
+    '        : > "${state}/squattercid"' \
+    '        echo squattercid' \
+    '        ;;' \
+    '      *" -d "*)' \
+    '        : > "${state}/busycid"' \
+    '        echo busycid' \
+    '        ;;' \
+    '    esac' \
+    '    ;;' \
+    '  wait) echo "${STUB_BUSY_EXIT:-1}" ;;' \
+    '  logs) echo "Error: listen EADDRINUSE: address already in use 127.0.0.1:5199"; [ -z "${STUB_BUSY_EXTRA_LOG:-}" ] || echo "${STUB_BUSY_EXTRA_LOG}" ;;' \
     '  *) : ;;' \
     'esac' \
     > "${STUB_BIN}/docker"
@@ -218,6 +293,71 @@ _assert_torn_down() {
   _assert_torn_down
 }
 
+@test "runtime-boot: minified media slot ignores earlier matches in both boots" {
+  local bundle="${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js"
+  local prefix='typeof x.stats.frameLoss=="number";function f(){var s=5}var a=$x.y,p='
+  printf '%s\n' "${prefix}\"__OWV_PORT__\",s=\"__OWV_MEDIA_PORT__\",b=2;" > "${bundle}.tmpl"
+  printf '%s\n' "${prefix}49123,s=null,b=2;" > "${bundle}"
+  printf '%s\n' "${prefix}49123,s=47998,b=2;" > "${bundle}.boot2"
+
+  _smoke
+  assert_success
+  assert_output --partial "[runtime-boot] OK"
+  run cat "${STUB_STATE}/boots"
+  assert_success
+  assert_output "2"
+}
+
+@test "runtime-boot: removes both busy-port containers before the second boot" {
+  _smoke
+  assert_success
+  assert_output --partial "[runtime-boot] OK: both runtime boots passed"
+  run cat "${STUB_STATE}/docker-before-boot.2.argv"
+  assert_success
+  assert_line "rm -f busycid"
+  assert_line "rm -f squattercid"
+}
+
+@test "runtime-boot: both boots keep the smoke project when setup queues a rename" {
+  _smoke STUB_PENDING_PROJECT=1
+  assert_success
+  run cat "${STUB_STATE}/run-saw.1"
+  assert_success
+  assert_line "PROJECT_NAME=${PROJECT}"
+  run cat "${STUB_STATE}/run-saw.2"
+  assert_success
+  assert_line "PROJECT_NAME=${PROJECT}"
+}
+
+@test "runtime-boot: a second boot pins MEDIA_PORT from setup.toml and the container and bundle follow" {
+  printf '%s\n' \
+    SIGNALING_SERVER=203.0.113.7 \
+    SIGNALING_PORT=49123 \
+    SERVE_PORT=5199 \
+    MEDIA_PORT=47998 \
+    > "${STUB_ENV_FILE}.2"
+  printf '%s\n' 'var a=1,mediaPort=47998,b=2;' \
+    > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js.boot2"
+
+  _smoke
+  assert_success
+  assert_output --partial "[runtime-boot] OK"
+  run cat "${STUB_STATE}/boots"
+  assert_success
+  assert_output "2"
+  run grep -Fxc 'run.sh -t runtime -d' "${STUB_STATE}/wrappers.argv"
+  assert_output "2"
+  run grep -Fxc 'setup.sh apply' "${STUB_STATE}/wrappers.argv"
+  assert_output "2"
+  run grep -Fxc 'build.sh -t runtime' "${STUB_STATE}/wrappers.argv"
+  assert_output "1"
+  run grep -Eq '"MEDIA_PORT="' "${STUB_STATE}/setup-at-run.1.toml"
+  assert_success
+  run grep -q '"MEDIA_PORT=47998"' "${STUB_STATE}/setup-at-run.2.toml"
+  assert_success
+  _assert_torn_down
+}
+
 # why: 第二種人類寫法的 setup.toml（literal 字串、等號兩側沒有空白、行尾註
 # 解、`env_` 以外的鍵被忽略，和 setup.sh 一樣）也要讀得出同一組預期值
 @test "runtime-boot: another way of writing the same [environment] passes" {
@@ -226,6 +366,7 @@ _assert_torn_down() {
     "env_1 =  'SIGNALING_SERVER=127.0.0.1'   # the Kit host" \
     'env_2="SIGNALING_PORT=49100"' \
     "env_3 = 'SERVE_PORT=5173'" \
+    "env_4 =  'MEDIA_PORT='" \
     'note = "ignored by setup.sh, so ignored here"' \
     '' \
     '[logging]' \
@@ -241,7 +382,7 @@ _assert_torn_down() {
   sed -i 's|SERVE_PORT=5173|SERVE_PORT=tcp://0.0.0.0:5180|' \
     "${FAKE_ROOT}/setup.toml"
   _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49123 \
-    SERVE_PORT=tcp://0.0.0.0:5199
+    SERVE_PORT=tcp://0.0.0.0:5199 MEDIA_PORT=
   _smoke STUB_LISTEN_PORT=5199
   assert_success
   run grep -q "127.0.0.1:5199" "${STUB_STATE}/curl.argv"
@@ -347,7 +488,7 @@ _assert_torn_down() {
 # why: 容器內的值和 setup.toml 的 [environment] 不一樣要失敗，並說出是哪個鍵
 @test "runtime-boot: a container value differing from setup.toml fails" {
   _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49200 \
-    SERVE_PORT=5199
+    SERVE_PORT=5199 MEDIA_PORT=
   _smoke
   assert_failure 1
   assert_output --partial "SIGNALING_PORT"
@@ -357,11 +498,19 @@ _assert_torn_down() {
 
 # why: setup.toml 有、容器裡沒有的鍵要失敗
 @test "runtime-boot: a key missing from the container fails" {
-  _container_env SIGNALING_PORT=49123 SERVE_PORT=5199 \
-   
+  _container_env SIGNALING_PORT=49123 SERVE_PORT=5199 MEDIA_PORT=
   _smoke
   assert_failure 1
   assert_output --partial "SIGNALING_SERVER"
+  _assert_torn_down
+}
+
+@test "runtime-boot: an empty MEDIA_PORT boot whose rendered bundle slot is not bare null fails" {
+  printf '%s\n' 'var a=1,mediaPort="null",b=2;' \
+    > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js"
+  _smoke
+  assert_failure 1
+  assert_output --partial "media slot"
   _assert_torn_down
 }
 
@@ -372,7 +521,7 @@ _assert_torn_down() {
 # 相同，這一種壞掉的樣子就看不出來。
 @test "runtime-boot: a container left on the image defaults fails against the non-default values" {
   _container_env SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 \
-    SERVE_PORT=5173
+    SERVE_PORT=5173 MEDIA_PORT=
   _smoke STUB_LISTEN_PORT=5199
   assert_failure 1
   assert_output --partial "SIGNALING_PORT: setup.toml has '49123', the container has '49100'"
@@ -451,7 +600,27 @@ _assert_torn_down() {
   assert_failure
 }
 
-# why: `--print-expected-env` 從出貨的 setup.toml 讀出 README 寫的三個鍵
+@test "runtime-boot: a runtime that exits 0 on an occupied SERVE_PORT fails the run (#318)" {
+  _smoke STUB_BUSY_EXIT=0
+  assert_failure
+  run grep -E '^run .*--network container:[^[:space:]]+' "${STUB_STATE}/docker.argv"
+  assert_success
+  run grep -E -- ' --restart=no( |$)' <<< "${output}"
+  assert_success
+  run grep -E ' SERVE_PORT=tcp://127\.0\.0\.1:5199( |$)' <<< "${output}"
+  assert_success
+  run grep -E " ${PROJECT}/omniverse_web_viewer:runtime( |$)" <<< "${output}"
+  assert_success
+  _assert_torn_down
+}
+
+@test "runtime-boot: a busy-port runtime that logs a startup message fails the run (#318)" {
+  _smoke STUB_BUSY_EXTRA_LOG="INFO: Accepting connections at http://localhost:5199"
+  assert_failure
+  assert_output --partial "runtime logs contain a successful startup message"
+  _assert_torn_down
+}
+
 @test "runtime-boot: --print-expected-env reads the shipped setup.toml" {
   run env RUNTIME_BOOT_REPO_ROOT="${FAKE_ROOT}" bash "${SCRIPT}" \
     --print-expected-env
@@ -459,6 +628,7 @@ _assert_torn_down() {
   assert_line --regexp '^SIGNALING_SERVER='
   assert_line --regexp '^SIGNALING_PORT='
   assert_line --regexp '^SERVE_PORT='
+  assert_line 'MEDIA_PORT='
 }
 
 # why: owv#155 移除 usd-viewer dist、owv#153 讓 entrypoint 不再 serve 它，
@@ -469,4 +639,9 @@ _assert_torn_down() {
   assert_success
   [ "$(printf '%s\n' "${output}" | sort)" = "$(printf 'other-app\nstream-only\n')" ]
   [ -f "${STUB_APP_ROOT}/app/stream-only/dist/index.html" ]
+}
+
+@test "runtime-boot: the script header carries no non-directive busy-port comment (#318)" {
+  run grep -F -- '驗證連接埠被占用時會失敗' "${SCRIPT}"
+  assert_failure
 }

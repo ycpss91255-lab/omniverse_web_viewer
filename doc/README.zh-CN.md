@@ -49,7 +49,10 @@ just docker run -t runtime -d
 env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
+env_4 = "MEDIA_PORT="
 ```
+
+`MEDIA_PORT` 留空时会通过 SDP 协商媒体端口，填入 1 到 65535 且不带前导零的整数即可固定媒体端口。
 
 `env_N = KEY=VALUE` 是语法，不是排版风格：`setup.sh` 只收集以 `env_` 开头的
 键，这个 section 里不是这个形状的键会被**静默丢弃，且 exit 0、没有任何警告**。
@@ -76,7 +79,7 @@ just run stream
 OWV_IMAGE=ghcr.io/ycpss91255-lab/omniverse_web_viewer:1.2.3-rc1 just run stream
 ```
 
-在 isaac 中，`network.public_ip` 设置地址，`livestream.ports.signal` 设置信令端口。
+将 `SIGNALING_SERVER` 设为浏览器可连接的地址。搭配 isaac 使用时，请将 `SIGNALING_PORT` 设为其 `livestream.ports.signal` 的值。
 
 [isaac docs](https://github.com/ycpss91255-lab/isaac#stream-viewer)
 
@@ -122,9 +125,11 @@ docker run --rm -d --name owv \
 | `MEDIA_PORT` | null（协商） | WebRTC 媒体端口 — 未设置则通过 SDP 协商，设置则固定（D1，仅 `stream-only` 应用适用） |
 | `SERVE_PORT` | `5173` | 静态文件服务器监听的端口 |
 
+`SERVE_PORT` 指定固定的监听地址。如果端口已被占用，启动会失败，容器会以非零状态码退出。日志会记录 `EADDRINUSE` 和被占用的端口。服务器不会自动切换端口。
+
 `SIGNALING_SERVER`、`SIGNALING_PORT` 与 `MEDIA_PORT` 是被注入的 sentinel：构建会将每个带有 sentinel 的 chunk 保存为 `*.js.tmpl`，entrypoint 在每次启动时重新渲染 `*.js.tmpl -> *.js`（具幂等性 — 重启或值变更会在下次启动被采用）。校验即是转义处理：无效值会让容器失败（`exit 1`），而非烤进损坏的 JS。会被拒绝的有：`SIGNALING_SERVER` 含 `A-Za-z0-9.-` 以外的字符；`SIGNALING_PORT`、`MEDIA_PORT`、`SERVE_PORT` 任一不是「1..65535 且不带前导零」的整数 — 因此 `80x`、`0`、`99999`、`049100` 都会失败。前导零这一条并非吹毛求疵：端口 sentinel 是不带引号代入的，`049100` 会渲染成裸的 `049100` token，在 strict mode 是 `SyntaxError`，容器启动正常但查看器一片黑。`SERVE_PORT` 只在有设置时检查（`example` stage 用的是 `EXAMPLE_PORT`），且可以是单纯的端口号或 `serve -l` 的 endpoint — `SERVE_PORT=tcp://127.0.0.1:5173` 只绑 loopback，这是唯一能让查看器不监听所有网卡的方式。支持的形式正好两种：`<port>` 与 `tcp://<host>:<port>`。`serve -l` 另外还列了两种，两种都是「指名拒绝」而非漏掉：UNIX domain socket（`unix:/path/to/socket.sock`）没有任何本容器的消费方能寻址得到（浏览器打的是 URL，镜像自身的 serve 冒烟与两个 e2e runner 都是 curl `http://127.0.0.1:<port>`），而 Windows 具名管道（`pipe:\\.\pipe\Name`）在发布的 linux/amd64 镜像里根本不可能存在。媒体 sentinel 仅存在于 `stream-only` bundle（其 `streamTarget.json`）。已提供服务的 bundle 只以该次渲染为目标来源：`?server=`/`?port=`/`?media=` query string 仅是 `npm run dev` 的便利功能，build 出来的 bundle 会忽略它，因此无法用一条链接把运行中的 viewer 指向别的主机。
 
-单独使用 Compose 时，端口（`SIGNALING_PORT` / `MEDIA_PORT` / `SERVE_PORT`）通过 `.env` 机制（`[environment]` 表 / `setup.toml`）递送，而非 `host.yaml`，也非硬编的 `-e`。`config/host.yaml` 仅承载 `public_ip`。优先级：`public_ip` -> `host.yaml` > env > 默认；端口 -> `.env`。见 `config/host.yaml.example`。这个 key 只从「自己的 section」读取（`network.public_ip`），因为该文件按设计就是与主机上其他容器共用的 — 别人 section 里的同名 key 一律不碰。写在第 0 栏（不属于任何 section）的 key 同样不会被读取：第 0 栏的 `public_ip:` 会让 entrypoint **拒绝启动**并指出该 key 应该放进哪个 section：缺少 `network:` section 本身就是异常，因为那个 section 正是这个文件被读取的理由，忽略它就等于退回 env / 默认值去连一个没人选过的地址。在 isaac 中，`network.public_ip` 设置地址，`livestream.ports.signal` 设置信令端口。
+单独使用 Compose 时，请在 `setup.toml` 的 `[environment]` 表中设置 `SIGNALING_SERVER`、`SIGNALING_PORT`、`MEDIA_PORT` 和 `SERVE_PORT`。生成的 `.env` 文件会将这些环境变量传给 Compose。
 
 ## 多实例
 
@@ -152,14 +157,16 @@ docker run --rm -d --name owv \
 
 ## 故障排查
 
-- **连接被拒绝 / 画面串流始终不出现** — 检查 `SIGNALING_SERVER` / `SIGNALING_PORT` 是否指向正在运行的 Kit 应用，以及该 Kit 应用是否已启用 NVCF livestream。从远程浏览器连接时，请在 `host.yaml` 中设置 `network.public_ip`。搭配 isaac 使用时，请检查其地址设置 `network.public_ip` 和信令端口设置 `livestream.ports.signal`。在 `stream-only` 模式下，查看器尝试连接期间显示 `connecting to <server>:<port>...` — 它不会声称串流已经成功，因为在第一帧渲染出来之前根本无从得知；若约 20 秒后仍没有画面，消息会变成 `no video from the source -- it never started. Check that it is running, then reload.`。若生产端稍后才启动，只要真正的帧开始送达，该消息就会自行消失：查看器在后台仍持续重试 session 启动，而已渲染的帧优先于查看器自己此前作出的判断 — 这种情况无需刷新页面。而且只要帧持续送达，这些后台重试就会保持安静：正在播放的画面优先于重试所声称的任何内容，读出区不会被重新绘制到一个正常工作的串流之上。
+- **连接被拒绝 / 画面串流始终不出现** — 检查 `SIGNALING_SERVER` / `SIGNALING_PORT` 是否指向正在运行的 Kit 应用，以及该 Kit 应用是否已启用 NVCF livestream。从远程浏览器连接时，请将 `SIGNALING_SERVER` 设为浏览器可连接的 Kit 主机地址。搭配 isaac 使用时，请确认信令端口与其 `livestream.ports.signal` 一致。在 `stream-only` 模式下，查看器尝试连接期间显示 `connecting to <server>:<port>...` — 它不会声称串流已经成功，因为在第一帧渲染出来之前根本无从得知；若约 20 秒后仍没有画面，消息会变成 `no video from the source -- it never started. Check that it is running, then reload.`。若生产端稍后才启动，只要真正的帧开始送达，该消息就会自行消失：查看器在后台仍持续重试 session 启动，而已渲染的帧优先于查看器自己此前作出的判断 — 这种情况无需刷新页面。而且只要帧持续送达，这些后台重试就会保持安静：正在播放的画面优先于重试所声称的任何内容，读出区不会被重新绘制到一个正常工作的串流之上。
 - **画面在会话中途冻结，并显示 `stream stopped -- waiting for frames to resume...` 或 `stream ended -- the source is gone`**（仅 `stream-only`）— 串流开始后 Kit 生产端消失了。查看器会从串流库得知，若串流库没有任何通知，也会直接从画面本身判断：约 5 秒没有新帧就足以判定。前者表示查看器正在等待画面是否恢复；系统不会自动替你重新连接，若约 15 秒内没有新帧，将升级为后者的终止消息。待 Kit 应用恢复后刷新页面，通常才是获得新串流的方式；但只要帧真的重新开始送达，该消息就会自行消失，而不会压在正常播放的画面上。请检查串流主机上的 Kit 进程。
-- **容器启动后立即退出** — entrypoint 在渲染前会校验配置，无效值会被拒绝并打印错误信息，而不是启动一个损坏的查看器。会被拒绝的有：`SIGNALING_PORT`、`MEDIA_PORT` 不是「1..65535 且不带前导零」的整数 — `80x`、`0`、`99999`、`049100` 都会失败；`SERVE_PORT` 既不是这样的整数、也不是端口部分同样合规的 `tcp://<host>:<port>` endpoint（`serve -l` 其余两种形式 `unix:` / `pipe:` 会被指名拒绝）；或含非法字符的 `SIGNALING_SERVER`（包括 `host.yaml` 值末尾误带的行内 `#` 注释）；存在但读不到的 `host.yaml`；以及把 `public_ip` 写在读取范围（`network:` section）之外的 `host.yaml` — 最后这种情况会被拒绝而非忽略，因为忽略就等于退回 env / 默认值启动，去连一个没人选过的地址。请根据错误信息修正对应的环境变量 / `host.yaml` 值。
+- **容器启动后立即退出** — entrypoint 在渲染前会校验配置，无效值会被拒绝并打印错误信息，而不是启动一个损坏的查看器。会被拒绝的有：`SIGNALING_PORT`、`MEDIA_PORT` 不是「1..65535 且不带前导零」的整数 — `80x`、`0`、`99999`、`049100` 都会失败；`SERVE_PORT` 既不是这样的整数、也不是端口部分同样合规的 `tcp://<host>:<port>` endpoint（`serve -l` 其余两种形式 `unix:` / `pipe:` 会被指名拒绝）；或含非法字符的 `SIGNALING_SERVER`。请根据错误信息修正对应的环境变量。
 - **打开浏览器控制台**（F12）— WebRTC 连接错误会记录在那里。
 
 ## 冒烟测试
 
 详情请参阅 [TEST.md](test/TEST.md)。
+
+CI 强制检查测试收集数量的下限。`test/test-floor.json` 设置各套件的最低测试数。如果套件收集到的测试数低于下限，或声明的测试文件缺失，`script/ci/check_test_floor.py` 会使该 stage 的构建失败。`example` stage 汇总 `devel-test`、`stream-only-build` 和 `e2e-test` 的验证记录。托管 CI 会运行 Bats、Node 和两个托管的 Playwright 项目，Tier B 项目仅通过 `--list` 计数。实际运行 Tier B 需要 GPU job。降低下限须单独提交一个 commit 并说明原因（见 [TEST.md](test/TEST.md)）。
 
 除了每个 PR 都会运行的关卡之外，还有一个 `tier-b-visual-e2e` job 运行在自建的 GPU runner 上 — merge queue 里改到文档以外内容的每一笔（`main` 一律经过 merge queue 合并，#109）、每次 push 到 `main`、每个 tag 都会运行，PR 上不运行（属于 org 第 4 层系统集成测试，#142）；没有每晚排程（#106）：它会启动真正的 Kit 流媒体来源，并先在 Xvfb 下以有头模式 Chromium 运行诊断（截取整个窗口），再以无头模式 Chromium 运行验收，验证 `stream-only` 查看器确实有画面 — `RTCPeerConnection` 进入 connected、收到 remote track、`videoWidth > 0`，并且抽样的帧不是全黑 — 让「有画面」这件事由 CI 证明，而不是靠人盯着页面看。 也可以通过 `workflow_dispatch` 设置 `run_tier_b=true`，按需运行 Tier B。这个 job 在成功、失败或取消时都会上传 `tier-b-visual-e2e-evidence`（含 `tier-b-frame.png`、`tier-b-frame-stats.json`、`headed-tier-b-window.png`、`headed-tier-b-window-status.png`、`headed-tier-b-window-status.json`、`headed-tier-b-frame-stats.json`、`headed-tier-b-first-frame.json`、`tier-b-first-frame.json` 和日志），因此即使测试通过，也能在 Actions 运行记录中查看实际帧。对于 merge queue 中的条目，另一个由 GitHub 托管的 `tier-b-pr-evidence` job 会在 PR 中发布繁体中文（zh-TW）评论，附上判定结果、帧尺寸、`meanLuma`、`brightFraction`、`patchFraction`，以及 artifact 和运行记录的链接；这个 job 独立于 `gate` 和发布流程，失败不会阻塞流程。
 
@@ -169,7 +176,7 @@ docker run --rm -d --name owv \
 
 同一个 job 现在**每次推 tag 也会运行**，而且 GitHub Release 与 GHCR image 都以它作为前置关卡：没有为该 commit 验证过画面，就不会发布任何版本。这里刻意没有保留任何强制放行的开关 — GPU runner 不可用时，release 会被拦下来，而不是在未验证的情况下发布。
 
-另外还有一个 `runtime-boot` job（hosted runner，不需要 GPU，运行范围与 build 相同：改到文档以外内容的 PR、merge queue 的每一笔、push 到 `main`、每个 tag），按部署方式启动 `runtime`：用 repo 出货的 `setup.toml` 运行 `setup.sh`，再以本次专属的 compose project 执行 `run.sh -t runtime -d`（#136）。它要求容器保持 `running` 且 `RestartCount` 为 0、`SERVE_PORT` 返回所选 app 的 `index.html`、`[environment]` 的每个值原样出现在容器内、发送 `SIGTERM` 后会结束，最后一律清理。build 阶段的 smoke 从不启动 compose service，所以像 `SERVE_PORT=` 空值这种 `setup.toml` 写错，以前 CI 照样是绿的、部署出去的容器却一直重启。Release 与 image 也以这个 job 为前提。本地运行：`bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` 上已经有服务在响应时会拒绝启动）。`--print-expected-env` 参数打印的是 repo 出货的 `setup.toml` 的值，CI 比对的则是临时覆盖后的值。`script/ci/serve_parentage.sh` 检查 `serve` 是 init 的直接子进程（丢了 `exec` 会多一层 shell，HTTP 却照样返回 200）。
+另外还有一个 `runtime-boot` job（hosted runner，不需要 GPU，运行范围与 build 相同：改到文档以外内容的 PR、merge queue 的每一笔、push 到 `main`、每个 tag），按部署方式启动 `runtime`：用 repo 出货的 `setup.toml` 运行 `setup.sh`，再以本次专属的 compose project 执行 `run.sh -t runtime -d`（#136）。它只构建一次镜像，移除第一个容器后重新应用配置并启动第二次。两次都确认容器收到配置中的 `MEDIA_PORT`，且 bundle 第一次将空值渲染为裸 `null`，第二次渲染为数字 `47998`。每次都要求容器保持 `running` 且 `RestartCount` 为 0、`SERVE_PORT` 返回所选 app 的 `index.html`、`[environment]` 的每个值原样出现在容器内、发送 `SIGTERM` 后会结束，最后一律清理。build 阶段的 smoke 从不启动 compose service，所以像 `SERVE_PORT=` 空值这种 `setup.toml` 写错，以前 CI 照样是绿的、部署出去的容器却一直重启。Release 与 image 也以这个 job 为前提。本地运行：`bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` 上已经有服务在响应时会拒绝启动）。`--print-expected-env` 参数打印的是 repo 出货的 `setup.toml` 的值，CI 比对的则是临时覆盖后的值。`script/ci/serve_parentage.sh` 检查 `serve` 是 init 的直接子进程（丢了 `exec` 会多一层 shell，HTTP 却照样返回 200）。
 
 在具备 GPU 的主机上也可以在本地运行同一套验收：
 

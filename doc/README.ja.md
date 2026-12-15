@@ -49,7 +49,10 @@ just docker run -t runtime -d
 env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
+env_4 = "MEDIA_PORT="
 ```
+
+`MEDIA_PORT` を空欄にすると SDP でメディアポートがネゴシエーションされ、先頭にゼロを付けずに 1〜65535 の整数を指定するとポートが固定されます。
 
 `env_N = KEY=VALUE` は書式の好みではなく文法です。`setup.sh` が収集するのは
 `env_` で始まるキーだけで、このセクション内のそれ以外のキーは**警告なし・
@@ -77,7 +80,7 @@ just run stream
 OWV_IMAGE=ghcr.io/ycpss91255-lab/omniverse_web_viewer:1.2.3-rc1 just run stream
 ```
 
-isaac では、`network.public_ip` でアドレスを、`livestream.ports.signal` でシグナリングポートを設定します。
+ブラウザから到達できるアドレスを `SIGNALING_SERVER` に設定します。isaac と組み合わせる場合は、`SIGNALING_PORT` を isaac の `livestream.ports.signal` に合わせてください。
 
 [isaac docs](https://github.com/ycpss91255-lab/isaac#stream-viewer)
 
@@ -123,9 +126,11 @@ docker run --rm -d --name owv \
 | `MEDIA_PORT` | null（ネゴシエーション） | WebRTC メディアポート — 未設定なら SDP でネゴシエーション、設定すると固定（D1、`stream-only` アプリのみ） |
 | `SERVE_PORT` | `5173` | 静的ファイルサーバーがリッスンするポート |
 
+`SERVE_PORT` は固定のリッスンアドレスを指定します。ポートが使用中の場合は起動に失敗し、コンテナは終了コード 0 以外で終了します。ログには `EADDRINUSE` と使用中のポート番号が記録されます。ポートの自動切り替えは行いません。
+
 `SIGNALING_SERVER`、`SIGNALING_PORT`、`MEDIA_PORT` は注入されるセンチネルです: ビルドはセンチネルを含む各チャンクを `*.js.tmpl` として保存し、entrypoint は起動のたびに `*.js.tmpl -> *.js` を再レンダリングします（冪等 — 再起動や値の変更は次回起動時に反映）。バリデーションがエスケープそのものです: 無効な値はコンテナを失敗させ（`exit 1`）、壊れた JS を焼き込みません。拒否されるのは: `A-Za-z0-9.-` 以外の文字を含む `SIGNALING_SERVER`、および `SIGNALING_PORT` / `MEDIA_PORT` / `SERVE_PORT` のいずれかが「先頭ゼロなしの 1..65535 の整数」でない場合です — したがって `80x`、`0`、`99999`、`049100` はすべて失敗します。先頭ゼロの規則は些末ではありません: ポートのセンチネルは引用符なしで置換されるため、`049100` は裸の `049100` トークンとしてレンダリングされ、strict mode では `SyntaxError` となり、コンテナは正常に起動したのにビューアは真っ黒になります。`SERVE_PORT` は設定されている場合のみ検査されます（`example` ステージは `EXAMPLE_PORT` で配信します）。また、素のポート番号でも `serve -l` のエンドポイントでも構いません — `SERVE_PORT=tcp://127.0.0.1:5173` はループバックのみにバインドし、これがビューアを全インターフェースで待ち受けさせない唯一の方法です。対応する形式はちょうど 2 つ、`<port>` と `tcp://<host>:<port>` です。`serve -l` はさらに 2 形式を挙げていますが、どちらもうっかりではなく明示的に拒否します: UNIX ドメインソケット（`unix:/path/to/socket.sock`）はこのコンテナの利用者から到達できず（ブラウザは URL を叩き、イメージ自身の serve スモークも 2 つの e2e ランナーも `http://127.0.0.1:<port>` を curl します）、Windows の名前付きパイプ（`pipe:\\.\pipe\Name`）は公開される linux/amd64 イメージには存在し得ないためです。メディアセンチネルは `stream-only` バンドル（その `streamTarget.json`）にのみ存在します。配信されるバンドルはそのレンダリング結果のみをターゲットとします: `?server=`/`?port=`/`?media=` のクエリ文字列は `npm run dev` 用の利便機能であり、ビルドされたバンドルでは無視されるため、リンク 1 本で稼働中のビューアを別のホストへ向け直すことはできません。
 
-Compose を単独で使う場合、ポート（`SIGNALING_PORT` / `MEDIA_PORT` / `SERVE_PORT`）は `.env` メカニズム（`[environment]` テーブル / `setup.toml`）で配送され、`host.yaml` でもハードコードの `-e` でもありません。`config/host.yaml` は `public_ip` のみを保持します。優先順位: `public_ip` -> `host.yaml` > env > デフォルト、ポート -> `.env`。`config/host.yaml.example` を参照。このキーは「自分のセクション」からのみ読まれます（`network.public_ip`）。このファイルは設計上ホスト上の他のコンテナと共有されるため、他人のセクションにあるキーには手を出しません。列 0（どのセクションにも属さない位置）に書かれたキーも読まれません。列 0 の `public_ip:` は entrypoint が**起動を拒否**し、そのキーが属すべきセクション名を示します: `network:` セクションが無いこと自体が異常であり（そのセクションこそこのファイルを読む理由です）、無視すれば env / デフォルトのまま誰も選んでいないアドレスへ接続しにいくことになるからです。isaac では、`network.public_ip` でアドレスを、`livestream.ports.signal` でシグナリングポートを設定します。
+Compose を単独で使う場合は、`setup.toml` の `[environment]` テーブルで `SIGNALING_SERVER`、`SIGNALING_PORT`、`MEDIA_PORT`、`SERVE_PORT` を設定します。これらの環境変数は生成された `.env` ファイルを通じて Compose に渡されます。
 
 ## マルチインスタンス
 
@@ -153,14 +158,16 @@ Compose を単独で使う場合、ポート（`SIGNALING_PORT` / `MEDIA_PORT` /
 
 ## トラブルシューティング
 
-- **接続拒否 / ストリームが表示されない** — `SIGNALING_SERVER` / `SIGNALING_PORT` が動作中の Kit アプリを指していること、およびその Kit アプリで NVCF ライブストリームが有効になっていることを確認してください。リモートのブラウザから接続する場合は、`host.yaml` で `network.public_ip` を設定してください。isaac と組み合わせる場合は、isaac のアドレス設定 `network.public_ip` とシグナリングポート設定 `livestream.ports.signal` を確認してください。`stream-only` では、接続を試みている間は `connecting to <server>:<port>...` と表示されます — 最初のフレームが描画されるまで判断材料がないため、ストリームが成立したとは決して主張しません。約 20 秒経っても映像が届かない場合は `no video from the source -- it never started. Check that it is running, then reload.` に変わります。プロデューサが後から起動した場合、実際のフレームが届いた時点でこのメッセージは自動的に消えます。ビューアはバックグラウンドでセッション開始のリトライを続けており、描画されたフレームはビューア自身が先に下した判断より優先されるためで、このケースで再読み込みは不要です。またフレームが届き続けている間、これらのリトライは沈黙します。再生中の映像はリトライの主張より優先されるため、正常に動作しているストリームの上に読み出しが描き直されることはありません。
+- **接続拒否 / ストリームが表示されない** — `SIGNALING_SERVER` / `SIGNALING_PORT` が動作中の Kit アプリを指していること、およびその Kit アプリで NVCF ライブストリームが有効になっていることを確認してください。リモートのブラウザから接続する場合は、ブラウザから到達できる Kit ホストのアドレスを `SIGNALING_SERVER` に設定してください。isaac と組み合わせる場合は、シグナリングポートを isaac の `livestream.ports.signal` に合わせてください。`stream-only` では、接続を試みている間は `connecting to <server>:<port>...` と表示されます — 最初のフレームが描画されるまで判断材料がないため、ストリームが成立したとは決して主張しません。約 20 秒経っても映像が届かない場合は `no video from the source -- it never started. Check that it is running, then reload.` に変わります。プロデューサが後から起動した場合、実際のフレームが届いた時点でこのメッセージは自動的に消えます。ビューアはバックグラウンドでセッション開始のリトライを続けており、描画されたフレームはビューア自身が先に下した判断より優先されるためで、このケースで再読み込みは不要です。またフレームが届き続けている間、これらのリトライは沈黙します。再生中の映像はリトライの主張より優先されるため、正常に動作しているストリームの上に読み出しが描き直されることはありません。
 - **セッション中に映像が固まり、`stream stopped -- waiting for frames to resume...` または `stream ended -- the source is gone` と表示される**（`stream-only` のみ） — ストリーム開始後に Kit のプロデューサが消えました。ビューアはストリーミングライブラリからの通知で気づきますが、ライブラリが何も知らせない場合は映像そのものから判断します（約 5 秒間、新しいフレームが来なければ十分です）。前者は映像が戻るかどうかをビューアが待っている状態です。自動で再接続は行われないため、約 15 秒以内に新しいフレームが描画されなければ後者の終了メッセージに切り替わります。Kit アプリの復旧後にページを再読み込みするのが新しいストリームを得る通常の方法ですが、フレームが実際に再び届き始めた場合は、正常に再生されている映像の上に残り続けることなく、このメッセージも自動的に消えます。ストリーミングホスト上の Kit プロセスを確認してください。
-- **コンテナが起動直後に終了する** — エントリポイントはレンダリング前に設定を検証し、無効な値はエラーメッセージとともに拒否され、壊れたビューアは起動しません。拒否されるのは: `SIGNALING_PORT` / `MEDIA_PORT` が「先頭ゼロなしの 1..65535 の整数」でない場合 — `80x`、`0`、`99999`、`049100` はすべて失敗します。`SERVE_PORT` はその整数か、ポート部分が同じ規則を満たす `tcp://<host>:<port>` エンドポイントのどちらかでなければ拒否されます（`serve -l` の残り 2 形式 `unix:` / `pipe:` は理由付きで明示的に拒否します）。ほかに、不正な文字を含む `SIGNALING_SERVER`（`host.yaml` の値末尾に紛れ込んだインライン `#` コメントを含む）、存在するが読み取れない `host.yaml`、あるいは `public_ip` を読み取り対象のセクション（`network:`）の外に書いた `host.yaml`。最後のケースは黙って無視せず拒否します — 無視すれば env / デフォルトのまま起動し、誰も選んでいないアドレスへ接続することになるからです。表示された環境変数 / `host.yaml` の値を修正してください。
+- **コンテナが起動直後に終了する** — エントリポイントはレンダリング前に設定を検証し、無効な値はエラーメッセージとともに拒否され、壊れたビューアは起動しません。拒否されるのは: `SIGNALING_PORT` / `MEDIA_PORT` が「先頭ゼロなしの 1..65535 の整数」でない場合 — `80x`、`0`、`99999`、`049100` はすべて失敗します。`SERVE_PORT` はその整数か、ポート部分が同じ規則を満たす `tcp://<host>:<port>` エンドポイントのどちらかでなければ拒否されます（`serve -l` の残り 2 形式 `unix:` / `pipe:` は理由付きで明示的に拒否します）。ほかに、不正な文字を含む `SIGNALING_SERVER`も拒否されます。エラーメッセージで示された環境変数を修正してください。
 - **ブラウザコンソールを開く**（F12） — WebRTC の接続エラーはそこに記録されます。
 
 ## スモークテスト
 
 詳細は [TEST.md](test/TEST.md) を参照してください。
+
+CI は収集されたテスト数の下限をチェックします。`test/test-floor.json` がスイートごとの下限を定め、収集されたテスト数が下限を下回るか、宣言済みのテストファイルが欠けている場合は、`script/ci/check_test_floor.py` がそのステージのビルドを失敗させます。`example` ステージは `devel-test`、`stream-only-build`、`e2e-test` の検証記録を集約します。ホスト型 CI では Bats、Node、ホスト型の Playwright プロジェクト 2 件を実行し、Tier B プロジェクトは `--list` で件数のみ確認します。Tier B の実行には GPU ジョブが必要です。下限を引き下げる場合は、理由を記載した個別のコミットが必要です（[TEST.md](test/TEST.md) を参照）。
 
 PR ごとのゲートに加えて、セルフホストの GPU ランナー上で動く `tier-b-visual-e2e` ジョブがあります。ドキュメント以外を変更する merge queue の各エントリ（`main` へのマージは必ず merge queue を通ります、#109）、`main` への push、すべてのタグで実行されます。PR では実行しません（org の第 4 層システム統合テストのため、#142）。夜間スケジュールはありません（#106）。実際の Kit ストリームソースを起動し、まず Xvfb 上の Chromium をウィンドウありで実行して診断用にウィンドウ全体を撮影し、次に合否を判定するヘッドレス Chromium で `stream-only` ビューアに本当に映像が出ていること — `RTCPeerConnection` が connected になり、リモートトラックを受信し、`videoWidth > 0` で、サンプリングしたフレームが真っ黒でないこと — を検証します。つまり「映像が出ている」ことを人がページを見て確かめるのではなく、CI が証明します。 `workflow_dispatch` で `run_tier_b=true` を指定すると、Tier B をオンデマンドで実行できます。このジョブは成功時、失敗時、キャンセル時に `tier-b-visual-e2e-evidence`（`tier-b-frame.png`、`tier-b-frame-stats.json`、`headed-tier-b-window.png`、`headed-tier-b-window-status.png`、`headed-tier-b-window-status.json`、`headed-tier-b-frame-stats.json`、`headed-tier-b-first-frame.json`、`tier-b-first-frame.json`、ログ）をアップロードするため、成功した実行でも Actions の実行ページで実際のフレームを確認できます。merge queue のエントリでは、GitHub ホストの別ジョブ `tier-b-pr-evidence` が、判定結果、フレームサイズ、`meanLuma`、`brightFraction`、`patchFraction`、アーティファクトと実行ページへのリンクを繁体字中国語（zh-TW）のコメントとして PR に投稿します（`gate` とリリースから独立しており、失敗しても処理は続行されます）。
 
@@ -170,7 +177,7 @@ PR ごとのゲートに加えて、セルフホストの GPU ランナー上で
 
 同じジョブは**タグを push するたびにも実行され**、GitHub Release と GHCR image の両方がこのジョブをゲートとしています。そのコミットで映像が検証されていない限り、いかなるバージョンも公開されません。強制的に通すためのスイッチは意図的に用意していません — GPU ランナーが使えない場合、リリースは未検証のまま公開されるのではなく、ブロックされます。
 
-さらに `runtime-boot` ジョブ（hosted runner、GPU 不要、実行範囲はビルドと同じ: ドキュメント以外を変更する PR、merge queue の各エントリ、`main` への push、すべてのタグ）が、デプロイと同じ方法で `runtime` を起動します: リポジトリ同梱の `setup.toml` で `setup.sh` を実行し、この実行専用の compose project で `run.sh -t runtime -d` を実行します（#136）。コンテナが `running` のまま `RestartCount` 0 を保つこと、`SERVE_PORT` が選択された app の `index.html` を返すこと、`[environment]` の各値がそのままコンテナ内に届くこと、`SIGTERM` で停止することを要求し、最後は必ず片付けます。ビルド段階のスモークは compose service を起動しないため、`SERVE_PORT=`（空値）のような `setup.toml` の誤りは CI では緑のまま、デプロイしたコンテナは再起動を繰り返していました。Release と image もこのジョブを前提にしています。ローカル: `bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` で既に何かが応答している場合は起動を拒否します）。`--print-expected-env` フラグが出力するのはリポジトリ同梱の `setup.toml` の値で、CI が比較するのは一時的な上書き値です。`script/ci/serve_parentage.sh` は `serve` が init の直接の子プロセスであることを確認する（`exec` が抜けるとシェルが間に残るが HTTP は 200 を返し続ける）。
+さらに `runtime-boot` ジョブ（hosted runner、GPU 不要、実行範囲はビルドと同じ: ドキュメント以外を変更する PR、merge queue の各エントリ、`main` への push、すべてのタグ）が、デプロイと同じ方法で `runtime` を起動します: リポジトリ同梱の `setup.toml` で `setup.sh` を実行し、この実行専用の compose project で `run.sh -t runtime -d` を実行します（#136）。イメージは一度だけビルドし、最初のコンテナを削除してから設定を適用し直し、2 回目を起動します。どちらの起動でも設定した `MEDIA_PORT` がコンテナに渡ること、およびバンドル内の値が初回は空の設定から引用符なしの `null` に、2 回目は数値の `47998` になることを確認します。各起動では、コンテナが `running` のまま `RestartCount` 0 を保つこと、`SERVE_PORT` が選択された app の `index.html` を返すこと、`[environment]` の各値がそのままコンテナ内に届くこと、`SIGTERM` で停止することを要求し、最後は必ず片付けます。ビルド段階のスモークは compose service を起動しないため、`SERVE_PORT=`（空値）のような `setup.toml` の誤りは CI では緑のまま、デプロイしたコンテナは再起動を繰り返していました。Release と image もこのジョブを前提にしています。ローカル: `bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` で既に何かが応答している場合は起動を拒否します）。`--print-expected-env` フラグが出力するのはリポジトリ同梱の `setup.toml` の値で、CI が比較するのは一時的な上書き値です。`script/ci/serve_parentage.sh` は `serve` が init の直接の子プロセスであることを確認する（`exec` が抜けるとシェルが間に残るが HTTP は 200 を返し続ける）。
 
 GPU を備えたホストであれば、同じ受け入れテストをローカルでも実行できます:
 
