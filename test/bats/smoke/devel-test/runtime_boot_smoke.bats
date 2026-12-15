@@ -86,9 +86,13 @@ _write_wrappers() {
   printf '%s\n' \
     '#!/usr/bin/env bash' \
     'root="$(cd "$(dirname "$0")/.." && pwd)"' \
+    'applies="$(grep -Fxc "setup.sh apply" "${STUB_STATE}/wrappers.argv" 2>/dev/null || true)"' \
     'echo "setup.sh $*" >> "${STUB_STATE}/wrappers.argv"' \
     'printf "%s\n" "DOCKER_HUB_USER=dev" "IMAGE_NAME=omniverse_web_viewer" \' \
     '  "PROJECT_NAME=dev-project" "WS_PATH=/home/dev/ws" > "${root}/.env.generated"' \
+    'if [ "${STUB_PENDING_PROJECT:-0}" = 1 ] && [ "${1:-}" = apply ] && [ "${applies:-0}" -ge 1 ]; then' \
+    '  echo "PROJECT_NAME_PENDING=pending-project" >> "${root}/.env.generated"' \
+    'fi' \
     ': > "${root}/compose.yaml"' \
     'exit "${STUB_SETUP_RC:-0}"' \
     > "${FAKE_ROOT}/script/setup.sh"
@@ -115,6 +119,10 @@ _write_wrappers() {
     'fi' \
     'grep -E "^(PROJECT_NAME|DOCKER_HUB_USER)=" "${root}/.env.generated" \' \
     '  > "${STUB_STATE}/run-saw"' \
+    'if pending="$(grep -m1 "^PROJECT_NAME_PENDING=" "${root}/.env.generated")"; then' \
+    '  sed -i "s/^PROJECT_NAME=.*/PROJECT_NAME=${pending#*=}/" "${STUB_STATE}/run-saw"' \
+    'fi' \
+    'cp "${STUB_STATE}/run-saw" "${STUB_STATE}/run-saw.${boot}"' \
     'if [ -z "${STUB_NO_CONTAINER:-}" ]; then : > "${STUB_STATE}/started"; fi' \
     'exit "${STUB_RUN_RC:-0}"' \
     > "${FAKE_ROOT}/script/run.sh"
@@ -308,6 +316,17 @@ _assert_torn_down() {
   assert_success
   assert_line "rm -f busycid"
   assert_line "rm -f squattercid"
+}
+
+@test "runtime-boot: both boots keep the smoke project when setup queues a rename" {
+  _smoke STUB_PENDING_PROJECT=1
+  assert_success
+  run cat "${STUB_STATE}/run-saw.1"
+  assert_success
+  assert_line "PROJECT_NAME=${PROJECT}"
+  run cat "${STUB_STATE}/run-saw.2"
+  assert_success
+  assert_line "PROJECT_NAME=${PROJECT}"
 }
 
 @test "runtime-boot: a second boot pins MEDIA_PORT from setup.toml and the container and bundle follow" {

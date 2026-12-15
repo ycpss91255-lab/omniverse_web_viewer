@@ -366,6 +366,7 @@ apply_setup() {
   fi
 
   set_generated PROJECT_NAME "${project}"
+  sed -i '/^PROJECT_NAME_PENDING=/d' "${env_generated}"
   set_generated DOCKER_HUB_USER "${project}"
   if [[ -n "${GITHUB_WORKSPACE:-}" ]]; then
     set_generated WS_PATH "${GITHUB_WORKSPACE}"
