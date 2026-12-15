@@ -310,6 +310,10 @@ _ss_gate_ok() {
       echo "ss-gate: static server coverage threshold below 90 (or missing)" >&2
       return 1
     fi
+    if ! grep -qE ' --test-coverage-include[= ]script/static-server\.mjs( |$)' <<<"${run}"; then
+      echo "ss-gate: static server coverage RUN does not include script/static-server.mjs" >&2
+      return 1
+    fi
   done <<<"${runs}"
 }
 
@@ -340,4 +344,11 @@ _ss_gate_ok() {
     assert_failure
     assert_output --partial "below 90"
   done
+}
+
+@test "wiring: static server coverage requires module include" {
+  _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" 's# --test-coverage-include=script/static-server\.mjs##'
+  run _ss_gate_ok "${TMP}/Dockerfile"
+  assert_failure
+  assert_output --partial "script/static-server.mjs"
 }
