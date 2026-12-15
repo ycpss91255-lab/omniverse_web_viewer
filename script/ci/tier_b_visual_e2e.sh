@@ -8,9 +8,10 @@
 # (test/e2e/producer/tier_b_producer.py, #103) bind-mounted read-only, waits
 # for the scene to report ready, then runs the `e2e-test` image against
 # it. That container serves the REAL stream-only dist through the production
-# entrypoint and drives headless Chromium at it (test/e2e/run-tier-b.sh ->
-# tier-b-visual.spec.ts), asserting a connected RTCPeerConnection, a remote
-# track, videoWidth > 0 and a sampled NON-BLACK frame.
+# entrypoint and drives headed Chromium under Xvfb first, then headless
+# Chromium (test/e2e/run-tier-b.sh -> tier-b-visual.spec.ts), asserting a
+# connected RTCPeerConnection, a remote track, videoWidth > 0 and a sampled
+# NON-BLACK frame.
 #
 # GPU host only (NVENC + RTX). Nightly / manual, never per-PR: the producer
 # boots Kit, which is minutes, and contends for the GPU.
