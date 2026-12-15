@@ -43,6 +43,8 @@ setup() {
     > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js.tmpl"
   printf '%s\n' 'var a=1,mediaPort=null,b=2;' \
     > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js"
+  printf '%s\n' 'var a=1,mediaPort=47998,b=2;' \
+    > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js.boot2"
 
   cp "${SHIPPED_SETUP_TOML}" "${FAKE_ROOT}/setup.toml"
   _container_env \
@@ -59,6 +61,22 @@ setup() {
 # _container_env KEY=VALUE... -- 容器裡 printenv 看得到的值。
 _container_env() {
   printf '%s\n' "$@" > "${STUB_ENV_FILE}"
+  local entry has_empty_media_port=0
+  local -a boot2_env=()
+  for entry in "$@"; do
+    case "${entry}" in
+      MEDIA_PORT=)
+        has_empty_media_port=1
+        boot2_env+=(MEDIA_PORT=47998)
+        ;;
+      *) boot2_env+=("${entry}") ;;
+    esac
+  done
+  if [ "${has_empty_media_port}" -eq 1 ]; then
+    printf '%s\n' "${boot2_env[@]}" > "${STUB_ENV_FILE}.2"
+  else
+    rm -f "${STUB_ENV_FILE}.2"
+  fi
 }
 
 # 假的 base wrapper。setup.sh 寫出開發者自己的 .env.generated（project 名稱
@@ -83,7 +101,17 @@ _write_wrappers() {
     '#!/usr/bin/env bash' \
     'root="$(cd "$(dirname "$0")/.." && pwd)"' \
     'echo "run.sh $*" >> "${STUB_STATE}/wrappers.argv"' \
+    'boot=$(( $(cat "${STUB_STATE}/boots" 2>/dev/null || echo 0) + 1 ))' \
+    'echo "${boot}" > "${STUB_STATE}/boots"' \
     'cp "${root}/setup.toml" "${STUB_STATE}/setup-at-run.toml"' \
+    'cp "${root}/setup.toml" "${STUB_STATE}/setup-at-run.${boot}.toml"' \
+    'if [ "${boot}" -ge 2 ]; then' \
+    '  rm -f "${STUB_STATE}/removed" "${STUB_STATE}/killed"' \
+    '  bundle="${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js"' \
+    '  if [ -f "${bundle}.boot${boot}" ]; then' \
+    '    cp "${bundle}.boot${boot}" "${bundle}"' \
+    '  fi' \
+    'fi' \
     'grep -E "^(PROJECT_NAME|DOCKER_HUB_USER)=" "${root}/.env.generated" \' \
     '  > "${STUB_STATE}/run-saw"' \
     'if [ -z "${STUB_NO_CONTAINER:-}" ]; then : > "${STUB_STATE}/started"; fi' \
@@ -136,7 +164,10 @@ _write_docker_stub() {
     '    shift' \
     '    case "${1:-}" in' \
     '      printenv)' \
-    '        line="$(grep -m1 "^$2=" "${STUB_ENV_FILE}")" || exit 1' \
+    '        boot="$(cat "${state}/boots" 2>/dev/null || echo 0)"' \
+    '        env_file="${STUB_ENV_FILE}"' \
+    '        if [ -f "${env_file}.${boot}" ]; then env_file+=".${boot}"; fi' \
+    '        line="$(grep -m1 "^$2=" "${env_file}")" || exit 1' \
     '        printf "%s\n" "${line#*=}"' \
     '        ;;' \
     '      cat) cat "${STUB_APP_ROOT}$2" ;;' \
@@ -224,6 +255,36 @@ _assert_torn_down() {
   assert_line "setup.sh apply"
   assert_line "build.sh -t runtime"
   assert_line "run.sh -t runtime -d"
+  _assert_torn_down
+}
+
+# why: 第二次啟動要將 setup.toml 指定的 MEDIA_PORT 帶進容器環境與 bundle。
+@test "runtime-boot: a second boot pins MEDIA_PORT from setup.toml and the container and bundle follow" {
+  printf '%s\n' \
+    SIGNALING_SERVER=203.0.113.7 \
+    SIGNALING_PORT=49123 \
+    SERVE_PORT=5199 \
+    MEDIA_PORT=47998 \
+    > "${STUB_ENV_FILE}.2"
+  printf '%s\n' 'var a=1,mediaPort=47998,b=2;' \
+    > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js.boot2"
+
+  _smoke
+  assert_success
+  assert_output --partial "[runtime-boot] OK"
+  run cat "${STUB_STATE}/boots"
+  assert_success
+  assert_output "2"
+  run grep -Fxc 'run.sh -t runtime -d' "${STUB_STATE}/wrappers.argv"
+  assert_output "2"
+  run grep -Fxc 'setup.sh apply' "${STUB_STATE}/wrappers.argv"
+  assert_output "2"
+  run grep -Fxc 'build.sh -t runtime' "${STUB_STATE}/wrappers.argv"
+  assert_output "1"
+  run grep -Eq '"MEDIA_PORT="' "${STUB_STATE}/setup-at-run.1.toml"
+  assert_success
+  run grep -q '"MEDIA_PORT=47998"' "${STUB_STATE}/setup-at-run.2.toml"
+  assert_success
   _assert_torn_down
 }
 

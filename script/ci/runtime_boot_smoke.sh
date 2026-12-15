@@ -8,13 +8,6 @@
 # image 的 ENV）、init、network_mode、ipc、volume 與 restart: unless-stopped。
 # 那些東西寫錯時，容器不是「起不來」，而是一直重啟，其他檢查全部是綠的。
 #
-# 流程：讀 setup.toml 的 [environment] 並暫時換成非預設值 -> ./script/setup.sh apply ->
-# ./script/build.sh -t runtime -> ./script/run.sh -t runtime -d（這次專屬的
-# compose project 與 image 名稱）-> 等待期間每次都要 State.Status == running
-# 且 RestartCount == 0 -> SERVE_PORT 回 200，內容是 stream-only app
-# 的 index.html -> 容器內每個鍵的值都等於 setup.toml 寫的 -> 送 SIGTERM，
-# 容器要在時限內結束 -> 收掉（不論成功或失敗）。
-#
 # RestartCount 是刻意檢查的：一直重啟的容器在兩次重啟之間也會是 running，只看
 # 狀態會偶爾放過。
 #
@@ -84,7 +77,7 @@ fail() {
 # 值必須是 TOML 的單行字串（"..." 或 '...'），內容是 KEY=VALUE。讀不懂就拒絕，
 # 不猜：一個猜錯的預期值會讓錯的部署通過。
 parse_environment() {
-  local file="$1" override="${2:-}"
+  local file="$1" override="${2:-}" media_port="${3:-}"
   local line newline section="" key raw value rest pair name
   local -i lineno=0 found=0
   local re_section='^[[:space:]]*\[\[?([^]]*)\]\]?[[:space:]]*(#.*)?$'
@@ -158,7 +151,7 @@ parse_environment() {
       case "${name}" in
         SIGNALING_SERVER) value="203.0.113.7" ;;
         SIGNALING_PORT) value="49123" ;;
-        MEDIA_PORT) ;;
+        MEDIA_PORT) value="${media_port}" ;;
         SERVE_PORT)
           case "${value}" in
             tcp://*) value="${value%:*}:5199" ;;
@@ -285,6 +278,164 @@ serve_address() {
   printf '%s:%s\n' "${host}" "${port}"
 }
 
+apply_setup() {
+  parse_environment "${backup_dir}/setup.toml" override "$1" > "${backup_dir}/setup.override.toml"
+  cat "${backup_dir}/setup.override.toml" > "${setup_toml}"
+
+  log "expected environment (from setup.toml [environment]):"
+  print_expected | sed "s/^/${TAG}   /"
+
+  log "setup: ./script/setup.sh apply"
+  ( cd "${repo_root}" && ./script/setup.sh apply ) \
+    || fail "./script/setup.sh apply exited $?"
+  [[ -f "${env_generated}" ]] || fail "setup.sh did not write ${env_generated}"
+  if [[ ! -f "${backup_dir}/env.generated" ]]; then
+    cp "${env_generated}" "${backup_dir}/env.generated"
+  fi
+
+  set_generated PROJECT_NAME "${project}"
+  set_generated DOCKER_HUB_USER "${project}"
+  # base 對 CI 的 _work/<repo>/<repo> 版面會猜錯 WS_PATH（base#586），和
+  # tier-b-visual-e2e 一樣釘在 checkout 根目錄。
+  if [[ -n "${GITHUB_WORKSPACE:-}" ]]; then
+    set_generated WS_PATH "${GITHUB_WORKSPACE}"
+  fi
+}
+
+boot_and_check() {
+  local serve_port="${expected[SERVE_PORT]-}"
+  local image_env kv name address rc elapsed index want body waited actual
+  local assets slot identifier identifier_regex probe_out status
+  local -a mismatch
+  # 覆寫值若等於 image 的預設值，env_file 有沒有生效就分不出來（owv#136），
+  # 所以拒絕執行並指出是哪個鍵。
+  image_env="$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${image_ref}" 2>/dev/null)" \
+    || fail "cannot read Config.Env of image ${image_ref}"
+  while IFS= read -r kv; do
+    [[ "${kv}" == *=* ]] || continue
+    name="${kv%%=*}"
+    [[ -n "${expected[${name}]+x}" ]] || continue
+    if [[ "${kv#*=}" == "${expected[${name}]}" ]]; then
+      fail "${name}: the override '${expected[${name}]}' equals the image default; the comparison could not tell setup.toml from the image"
+    fi
+  done <<< "${image_env}"
+
+  if [[ -n "${serve_port}" ]]; then
+    address="$(serve_address "${serve_port}")" \
+      || fail "SERVE_PORT='${serve_port}' in setup.toml is not a port or tcp://<host>:<port>"
+    if curl -s -o /dev/null --max-time 2 "http://${address}/" >/dev/null 2>&1; then
+      fail "something is already answering on ${address} before the runtime started; refusing to measure another service"
+    fi
+  fi
+
+  log "run: ./script/run.sh -t ${SERVICE} -d (project ${project})"
+  rc=0
+  ( cd "${repo_root}" && QUIET=1 ./script/run.sh -t "${SERVICE}" -d ) || rc=$?
+  (( rc == 0 )) || fail "run.sh -t ${SERVICE} -d exited ${rc}"
+
+  cid="$(project_containers | head -n 1)"
+  [[ -n "${cid}" ]] || fail "no runtime container found in project ${project}"
+
+  # --------------------------------------------------- 撐住、沒有重啟 --
+  log "settle window ${settle_s}s (poll ${poll_s}s)"
+  elapsed=0
+  check_up
+  while (( elapsed < settle_s )); do
+    sleep "${poll_s}"
+    elapsed=$(( elapsed + poll_s ))
+    check_up
+  done
+
+  # ------------------------------------------------------ 回對的頁面 --
+  [[ -n "${serve_port}" ]] \
+    || serve_port="$(docker exec "${cid}" printenv SERVE_PORT 2>/dev/null)" \
+    || fail "SERVE_PORT is set neither in setup.toml nor in the container"
+  [[ -n "${serve_port}" ]] \
+    || fail "SERVE_PORT is empty; the runtime has no port to serve on"
+  address="$(serve_address "${serve_port}")" \
+    || fail "SERVE_PORT='${serve_port}' is not a port or tcp://<host>:<port>"
+  index="/app/stream-only/dist/index.html"
+  want="$(docker exec "${cid}" cat "${index}" 2>/dev/null)" \
+    || fail "cannot read ${index} inside the container"
+  [[ -n "${want}" ]] || fail "${index} is empty"
+
+  log "http: GET http://${address}/ (up to ${http_wait_s}s)"
+  body=""
+  waited=0
+  until body="$(curl -fsS --max-time 5 "http://${address}/" 2>/dev/null)"; do
+    if (( waited >= http_wait_s )); then
+      fail "nothing answered HTTP 200 on ${address} within ${http_wait_s}s"
+    fi
+    sleep 1
+    waited=$(( waited + 1 ))
+  done
+  if [[ "${body}" != "${want}" ]]; then
+    fail "${address} answered 200 but the body is not ${index}"
+  fi
+  check_up
+
+  # ---------------------------------------- 容器內的值 == setup.toml --
+  log "environment: compare the container with setup.toml [environment]"
+  mismatch=()
+  for name in $(printf '%s\n' "${!expected[@]}" | sort); do
+    if ! actual="$(docker exec "${cid}" printenv "${name}" 2>/dev/null)"; then
+      mismatch+=("${name}: setup.toml has '${expected[${name}]}', the container does not have it at all")
+      continue
+    fi
+    if [[ "${actual}" != "${expected[${name}]}" ]]; then
+      mismatch+=("${name}: setup.toml has '${expected[${name}]}', the container has '${actual}'")
+    fi
+  done
+  if (( ${#mismatch[@]} > 0 )); then
+    printf '%s   %s\n' "${TAG}" "${mismatch[@]}" >&2
+    fail "the container's environment differs from setup.toml [environment] (a .env.local override on this machine also shows up here)"
+  fi
+
+  assets="/app/stream-only/dist/assets"
+  want="${expected[MEDIA_PORT]:-null}"
+  log "bundle: media slot must render as ${want}"
+  slot="$(docker exec "${cid}" grep -rhoE '[A-Za-z_$][A-Za-z0-9_$]*="__OWV_MEDIA_PORT__"' \
+    "${assets}" --include='*.js.tmpl' | head -n 1 || true)"
+  identifier="${slot%%=*}"
+  [[ -n "${identifier}" ]] \
+    || fail "media slot: cannot locate the __OWV_MEDIA_PORT__ slot in the *.js.tmpl templates"
+  identifier_regex="${identifier//\$/'\$'}"
+  slot="$(docker exec "${cid}" grep -rhoE "${identifier_regex}=[^,;)}]*" \
+    "${assets}" --include='*.js' | head -n 1 || true)"
+  actual="${slot#*=}"
+  [[ -n "${slot}" && "${actual}" == "${want}" ]] \
+    || fail "media slot: the rendered bundle has '${actual}', expected '${want}'"
+  if docker exec "${cid}" grep -rqF "__OWV_MEDIA_PORT__" "${assets}" --include='*.js'; then
+    fail "media slot: __OWV_MEDIA_PORT__ is still in the rendered *.js"
+  fi
+
+  # ------------------------------------------- serve 是 init 的直接子行程 --
+  # 掉了 exec 時中間會多一層 shell，HTTP 照樣回 200，只有行程樹看得出來（owv#136）。
+  log "parentage: serve must be a direct child of the init on port ${address##*:}"
+  probe_out="$(docker exec -i "${cid}" bash -s -- "${address##*:}" \
+    < "$(dirname "${BASH_SOURCE[0]}")/serve_parentage.sh" 2>&1)" \
+    || fail "serve is not a direct child of the init: ${probe_out}"
+
+  # ------------------------------------------------------------ SIGTERM --
+  log "SIGTERM: container must exit within ${stop_timeout_s}s"
+  docker kill --signal TERM "${cid}" >/dev/null \
+    || fail "docker kill --signal TERM ${cid} failed"
+  waited=0
+  while :; do
+    status="$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "${cid}" 2>/dev/null)" \
+      || fail "cannot inspect container ${cid} after SIGTERM"
+    status="${status%% *}"
+    [[ "${status}" == "exited" ]] && break
+    if (( waited >= stop_timeout_s )); then
+      fail "runtime container is still ${status} ${stop_timeout_s}s after SIGTERM"
+    fi
+    sleep 1
+    waited=$(( waited + 1 ))
+  done
+
+  log "runtime stayed running with RestartCount=0 for ${settle_s}s, served ${index} on ${address}, matched setup.toml [environment], and exited on SIGTERM"
+}
+
 # ---------------------------------------------------------------- 輸入 --
 parse_environment "${setup_toml}"
 if [[ "${1:-}" == "--print-expected-env" ]]; then
@@ -292,6 +443,8 @@ if [[ "${1:-}" == "--print-expected-env" ]]; then
   exit 0
 fi
 [[ $# -eq 0 ]] || fail "unknown argument: $1"
+[[ -n "${expected[MEDIA_PORT]+x}" ]] \
+  || fail "${setup_toml} has no MEDIA_PORT entry under [environment]"
 
 require_seconds RUNTIME_BOOT_SETTLE "${settle_s}"
 require_seconds RUNTIME_BOOT_POLL "${poll_s}"
@@ -308,28 +461,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 backup_dir="$(mktemp -d)"
 cp "${setup_toml}" "${backup_dir}/setup.toml"
-parse_environment "${backup_dir}/setup.toml" override > "${backup_dir}/setup.override.toml"
-cat "${backup_dir}/setup.override.toml" > "${setup_toml}"
-
-serve_port="${expected[SERVE_PORT]-}"
-
-log "expected environment (from setup.toml [environment]):"
-print_expected | sed "s/^/${TAG}   /"
-
-# ---------------------------------------------------------- 部署的步驟 --
-log "setup: ./script/setup.sh apply"
-( cd "${repo_root}" && ./script/setup.sh apply ) \
-  || fail "./script/setup.sh apply exited $?"
-[[ -f "${env_generated}" ]] || fail "setup.sh did not write ${env_generated}"
-cp "${env_generated}" "${backup_dir}/env.generated"
-
-set_generated PROJECT_NAME "${project}"
-set_generated DOCKER_HUB_USER "${project}"
-# base 對 CI 的 _work/<repo>/<repo> 版面會猜錯 WS_PATH（base#586），和
-# tier-b-visual-e2e 一樣釘在 checkout 根目錄。
-if [[ -n "${GITHUB_WORKSPACE:-}" ]]; then
-  set_generated WS_PATH "${GITHUB_WORKSPACE}"
-fi
+apply_setup ""
 image_ref="${project}/$(generated_value IMAGE_NAME):${SERVICE}"
 
 log "build: ./script/build.sh -t ${SERVICE} (image ${image_ref})"
@@ -337,130 +469,16 @@ started=true
 ( cd "${repo_root}" && ./script/build.sh -t "${SERVICE}" ) \
   || fail "./script/build.sh -t ${SERVICE} exited $?"
 
-# 覆寫值若等於 image 的預設值，env_file 有沒有生效就分不出來（owv#136），
-# 所以拒絕執行並指出是哪個鍵。
-image_env="$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${image_ref}" 2>/dev/null)" \
-  || fail "cannot read Config.Env of image ${image_ref}"
-while IFS= read -r kv; do
-  [[ "${kv}" == *=* ]] || continue
-  name="${kv%%=*}"
-  [[ -n "${expected[${name}]+x}" ]] || continue
-  if [[ "${kv#*=}" == "${expected[${name}]}" ]]; then
-    fail "${name}: the override '${expected[${name}]}' equals the image default; the comparison could not tell setup.toml from the image"
-  fi
-done <<< "${image_env}"
+boot_and_check
 
-if [[ -n "${serve_port}" ]]; then
-  address="$(serve_address "${serve_port}")" \
-    || fail "SERVE_PORT='${serve_port}' in setup.toml is not a port or tcp://<host>:<port>"
-  if curl -s -o /dev/null --max-time 2 "http://${address}/" >/dev/null 2>&1; then
-    fail "something is already answering on ${address} before the runtime started; refusing to measure another service"
-  fi
-fi
+log "teardown: down project ${project} before the second boot"
+compose_smoke down -t 0 --remove-orphans \
+  || fail "compose down failed for project ${project} before the second boot"
+leftover="$(project_containers)"
+[[ -z "${leftover}" ]] \
+  || fail "containers of project ${project} are still there after teardown: ${leftover}"
 
-log "run: ./script/run.sh -t ${SERVICE} -d (project ${project})"
-rc=0
-( cd "${repo_root}" && QUIET=1 ./script/run.sh -t "${SERVICE}" -d ) || rc=$?
-(( rc == 0 )) || fail "run.sh -t ${SERVICE} -d exited ${rc}"
+apply_setup 47998
+boot_and_check
 
-cid="$(project_containers | head -n 1)"
-[[ -n "${cid}" ]] || fail "no runtime container found in project ${project}"
-
-# --------------------------------------------------- 撐住、沒有重啟 --
-log "settle window ${settle_s}s (poll ${poll_s}s)"
-elapsed=0
-check_up
-while (( elapsed < settle_s )); do
-  sleep "${poll_s}"
-  elapsed=$(( elapsed + poll_s ))
-  check_up
-done
-
-# ------------------------------------------------------ 回對的頁面 --
-[[ -n "${serve_port}" ]] \
-  || serve_port="$(docker exec "${cid}" printenv SERVE_PORT 2>/dev/null)" \
-  || fail "SERVE_PORT is set neither in setup.toml nor in the container"
-[[ -n "${serve_port}" ]] \
-  || fail "SERVE_PORT is empty; the runtime has no port to serve on"
-address="$(serve_address "${serve_port}")" \
-  || fail "SERVE_PORT='${serve_port}' is not a port or tcp://<host>:<port>"
-index="/app/stream-only/dist/index.html"
-want="$(docker exec "${cid}" cat "${index}" 2>/dev/null)" \
-  || fail "cannot read ${index} inside the container"
-[[ -n "${want}" ]] || fail "${index} is empty"
-
-log "http: GET http://${address}/ (up to ${http_wait_s}s)"
-body=""
-waited=0
-until body="$(curl -fsS --max-time 5 "http://${address}/" 2>/dev/null)"; do
-  if (( waited >= http_wait_s )); then
-    fail "nothing answered HTTP 200 on ${address} within ${http_wait_s}s"
-  fi
-  sleep 1
-  waited=$(( waited + 1 ))
-done
-if [[ "${body}" != "${want}" ]]; then
-  fail "${address} answered 200 but the body is not ${index}"
-fi
-check_up
-
-# ---------------------------------------- 容器內的值 == setup.toml --
-log "environment: compare the container with setup.toml [environment]"
-mismatch=()
-for name in $(printf '%s\n' "${!expected[@]}" | sort); do
-  if ! actual="$(docker exec "${cid}" printenv "${name}" 2>/dev/null)"; then
-    mismatch+=("${name}: setup.toml has '${expected[${name}]}', the container does not have it at all")
-    continue
-  fi
-  if [[ "${actual}" != "${expected[${name}]}" ]]; then
-    mismatch+=("${name}: setup.toml has '${expected[${name}]}', the container has '${actual}'")
-  fi
-done
-if (( ${#mismatch[@]} > 0 )); then
-  printf '%s   %s\n' "${TAG}" "${mismatch[@]}" >&2
-  fail "the container's environment differs from setup.toml [environment] (a .env.local override on this machine also shows up here)"
-fi
-
-assets="/app/stream-only/dist/assets"
-want="${expected[MEDIA_PORT]:-null}"
-log "bundle: media slot must render as ${want}"
-slot="$(docker exec "${cid}" grep -rhoE '[A-Za-z_$][A-Za-z0-9_$]*="__OWV_MEDIA_PORT__"' \
-  "${assets}" --include='*.js.tmpl' | head -n 1 || true)"
-identifier="${slot%%=*}"
-[[ -n "${identifier}" ]] \
-  || fail "media slot: cannot locate the __OWV_MEDIA_PORT__ slot in the *.js.tmpl templates"
-identifier_regex="${identifier//\$/'\$'}"
-slot="$(docker exec "${cid}" grep -rhoE "${identifier_regex}=[^,;)}]*" \
-  "${assets}" --include='*.js' | head -n 1 || true)"
-actual="${slot#*=}"
-[[ -n "${slot}" && "${actual}" == "${want}" ]] \
-  || fail "media slot: the rendered bundle has '${actual}', expected '${want}'"
-if docker exec "${cid}" grep -rqF "__OWV_MEDIA_PORT__" "${assets}" --include='*.js'; then
-  fail "media slot: __OWV_MEDIA_PORT__ is still in the rendered *.js"
-fi
-
-# ------------------------------------------- serve 是 init 的直接子行程 --
-# 掉了 exec 時中間會多一層 shell，HTTP 照樣回 200，只有行程樹看得出來（owv#136）。
-log "parentage: serve must be a direct child of the init on port ${address##*:}"
-probe_out="$(docker exec -i "${cid}" bash -s -- "${address##*:}" \
-  < "$(dirname "${BASH_SOURCE[0]}")/serve_parentage.sh" 2>&1)" \
-  || fail "serve is not a direct child of the init: ${probe_out}"
-
-# ------------------------------------------------------------ SIGTERM --
-log "SIGTERM: container must exit within ${stop_timeout_s}s"
-docker kill --signal TERM "${cid}" >/dev/null \
-  || fail "docker kill --signal TERM ${cid} failed"
-waited=0
-while :; do
-  status="$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "${cid}" 2>/dev/null)" \
-    || fail "cannot inspect container ${cid} after SIGTERM"
-  status="${status%% *}"
-  [[ "${status}" == "exited" ]] && break
-  if (( waited >= stop_timeout_s )); then
-    fail "runtime container is still ${status} ${stop_timeout_s}s after SIGTERM"
-  fi
-  sleep 1
-  waited=$(( waited + 1 ))
-done
-
-log "OK: runtime booted as deployed (project ${project}), stayed running with RestartCount=0 for ${settle_s}s, served ${index} on ${address}, matched setup.toml [environment], and exited on SIGTERM"
+log "OK: both runtime boots passed (project ${project})"
