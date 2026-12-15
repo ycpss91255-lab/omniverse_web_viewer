@@ -52,7 +52,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `stale_naming.bats` | 15 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
-| `readme_operator_claims.bats` | 8 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現。另比對四語 README 的 isaac 操作說明，檢查指令、環境變數與設定鍵是否齊全。另比對四語 README 的 Isaac Sim 相容性表版本與 Tier B 釘選的版本一致（owv#285）。檢查四語 README 的「已知限制」標題已移除版本號，且每條限制都標註 `owv CI unverified`（owv#285）。 |
+| `readme_operator_claims.bats` | 7 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現。另比對四語 README 的 isaac 操作說明，檢查指令、環境變數與設定鍵是否齊全。另比對四語 README 的 Isaac Sim 相容性表版本與 Tier B 釘選的版本一致（owv#285）。檢查四語 README 的「已知限制」標題已移除版本號，且每條限制都標註 `owv CI unverified`（owv#285）。 |
 | `app_dir_permissions.bats` | 2 `integration` | `COPY --chown` 只設定 `dist` 的所有權，並隱式建立父目錄 `/app` 與 `/app/stream-only`。目錄權限與入口頁可讀性是出貨的 devel-test 映像建置產物的屬性，在實際建好的映像內用 `stat -c` 與 `test -r` 驗證 |
 | `no_usd_viewer_dist.bats` | 2 `integration` | Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 workflow `build_args` 的副本是兩個自家產物；兩邊各自解碼後必須是同一條只 serve entrypoint 實際 serve 的 dist 的命令。解碼用真的 shell 與 YAML parser，dist 路徑讀 `entrypoint.sh`，不在測試裡手寫 |
 | `no_upstream_submodule.bats` | 2 `integration` | Dockerfile 不得有來源在 `src/` 或 `overlay/` 的 `COPY` / `ADD`（含 `./src/` 前綴、JSON array 寫法、大小寫變體，以及整個 context 的 `COPY . /app`，僅 `ctx-listing` stage 豁免），也不得有未鎖版的 `npm install`（含 `npm i`、`npm add`、多空白寫法；只允許 `npm ci` 與 `npm install -g|--global <pkg>@<x.y.z>`）；先用正反兩組 fixture 證明 matcher 咬得到，再對真的 Dockerfile 斷言 |
@@ -110,7 +110,7 @@ org 統一介面 `test --changed` / `test --all` / `test --level <unit|integrati
 
 <!-- generated: catalogue sections -->
 
-## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (36)
+## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (27)
 
 Two-app config-injection model (S5): the build preserves sentinel-bearing chunks as `*.js.tmpl` per app dir (`/app/stream-only/dist`); the entrypoint validates every value and re-renders the stream-only app's templates on every boot with 3 seds (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
 
@@ -128,15 +128,6 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `stream-only unset MEDIA_PORT renders literal null (negotiate, D1)` | Media default = null = SDP negotiation |
 | `stream-only MEDIA_PORT=47998 pins the media port` | Media knob pinned when set (D1) |
 | `re-render is idempotent with changed values (de-one-shot, #17)` | Second render wins, first value gone |
-| `host.yaml public_ip takes precedence over env` | `host.yaml` > env > default |
-| `host.yaml inline comment is stripped from the value` | `yaml_value` comment handling (#104-class) |
-| `host.yaml public_ip in a FOREIGN section does not win` | `/etc/host.yaml` is shared with other containers by design (isaac#65); an unscoped lookup let a foreign section's `public_ip` silently repoint the viewer, exit 0 and HTTP 200 |
-| `a FLAT host.yaml key is refused, not silently ignored` | Scoping the lookup to `network:` / `viewer:` stopped matching column 0, so a flat `public_ip:` went from working to being ignored -- exit 0, HTTP 200, dialling the env default instead of the address in the file. Refused with the section named, not guessed at (exit 1) |
-| `a top-level key does not refuse when the section supplies the value` | The refusal must not fire on a properly configured file: `/etc/host.yaml` is SHARED (isaac#65), so a stray top-level key someone else's container reads is ordinary, and our own section still wins |
-| `the refusal describes a present-but-incomplete section correctly` | `refuse_flat_key` shares the phrasing and predates the warning, so it is corrected in the same change rather than left as the odd one out |
-| `a genuinely absent section is still described as absent` | The fix must not have swapped one wrong sentence for another |
-| `the refusal names an empty key rather than a missing one` | The same shape on the `public_ip` side reaches the `exit 1` REFUSAL, where the stated reason is the only thing the operator has. It stays a refusal -- an empty `public_ip:` plus a column-0 one is still a file that would otherwise dial an address nobody chose -- but with the true reason, and nothing is rendered from the column-0 key |
-| `an unreadable host.yaml fails the container, not falls back` | awk's failure was swallowed, so a mode-000 / wrong-owner file booted silently on env/defaults and dialled an address nobody chose (exit 1) |
 | `non-numeric SIGNALING_PORT is rejected` | Validation (exit 1) |
 | `SIGNALING_PORT with a leading zero is rejected` | `049100` renders as the bare token `049100`, a strict-mode SyntaxError -> black page from a container that started fine (exit 1) |
 | `out-of-range SIGNALING_PORT is rejected` | 1..65535, same rule MEDIA_PORT always had (exit 1) |
@@ -154,11 +145,15 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `env: the entry point replaces itself with the CMD (same PID)` | The entry point exec's the CMD (same PID), so `docker stop`'s SIGTERM reaches the workload instead of stopping at a forking parent |
 ## test/bats/smoke/devel-test/legacy_ui_mode_ignored.bats (1)
 
-owv#154 移除 serve 層 app 選擇器後，殘留的 `VIEWER_UI_MODE` 與 host.yaml `viewer.ui_mode` 被靜默忽略。
+| Test | Description |
+|------|-------------|
+| `legacy VIEWER_UI_MODE environment variable is ignored (owv#154)` | 以 `stream-only`、`usd-viewer`、任意無效值及空值設定 `VIEWER_UI_MODE`。entrypoint 均成功結束，且 stream-only bundle 均以當次的 `SIGNALING_SERVER` 渲染。 |
+
+## test/bats/smoke/devel-test/legacy_host_yaml_rejected.bats (1)
 
 | Test | Description |
 |------|-------------|
-| `legacy VIEWER_UI_MODE and host.yaml viewer.ui_mode are ignored (owv#154)` | 真的 entrypoint 在 env 帶 `stream-only` / `usd-viewer` / 亂值 / 空值，以及 host.yaml 的 `viewer.ui_mode` 寫成引號值、裸值加行尾註解、亂值時，都以 exit 0 結束，且 stream-only dist 的 `*.js` 仍被 render 成測試給的 `SIGNALING_SERVER`；以前 `usd-viewer` 與亂值會 exit 1 |
+| `a mounted /etc/host.yaml fails startup and points to SIGNALING_SERVER (owv#321)` | 分別以檔案及目錄建立 `/etc/host.yaml`，確認 entrypoint 啟動失敗，且輸出同時指出該路徑及 `SIGNALING_SERVER`。 |
 
 ## test/bats/smoke/devel-test/app_dir_permissions.bats (3)
 
@@ -205,7 +200,7 @@ owv#156：移除 `src` submodule、`overlay/` 與 devel 階段的 upstream 安�
 | `example: a failed connect is not rendered with String()` | The library rejects with plain objects (`throw{action,status,info:"..."}`), so `String(e)` is `[object Object]` and the only actionable sentence is discarded. Asserts `describeStreamError` is used instead |
 | `example: stage block names no usd-viewer path (owv#152)` | The example stage borrows the default mode dir as a path alias; its block (incl. comments) must not name `usd-viewer`, an app it does not build |
 
-## test/bats/smoke/devel-test/readme_operator_claims.bats (8)
+## test/bats/smoke/devel-test/readme_operator_claims.bats (7)
 
 The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. Not a doc-sync tool and not a spell check: the four READMEs each told the user to write `SIGNALING_SERVER = <host-ip>` under `[environment]` in `setup.toml`, and the grammar is `env_N = KEY=VALUE` -- base's `setup.sh` collects only keys beginning `env_`, and one that does not is dropped with no warning and exit 0. Reproduced on a scratch copy before this spec was written: with the README's form `./script/setup.sh apply` exits 0 with zero warnings and the generated `compose.yaml` contains no `SIGNALING_SERVER` at all; with the `env_N` form it carries it. An operator following the primary override instruction got a viewer dialling `127.0.0.1`, HTTP 200, and no picture -- indistinguishable from a broken producer. It shipped for four versions because nothing in this repo reads a README. The `devel-test` stage `COPY`s the four READMEs and `setup.toml` to `/doc/`, below the lint RUNs for the same layer-invalidation reason the workflow COPY gives. The suite also checks that all four READMEs document the isaac viewer workflow (owv#284).
 
@@ -215,8 +210,7 @@ The operator-facing claims that MISCONFIGURE THE PRODUCT when they are wrong. No
 | `readme: the [environment] example uses the grammar setup.sh collects` | Every key in the fenced `[environment]` example must be `env_N`; asserts the block was non-empty, so an example that disappears is not a silent pass |
 | `readme: every variable the example names exists in setup.toml` | The README cannot name a variable the shipped `setup.toml` does not set |
 | `readme: setup.toml's own [environment] keys are all env_N` | The other direction: the file the README points at must itself hold the grammar |
-| `shipped host.yaml.example offers no ui_mode selector (owv#154)` | 確認映像內的 `/doc/host.yaml.example` 存在，以 YAML 解析檢查頂層 `viewer` mapping 沒有 `ui_mode`，並確認原文（含註解）沒有 `VIEWER_UI_MODE` |
-| `readme: all four editions document the isaac viewer workflow` | Checks that all four READMEs document the stream commands, the `Viewer:` URL, the `OWV_IMAGE` override, and the isaac address and signaling port keys (owv#284) |
+| `readme: all four editions document the isaac viewer workflow` | Checks that all four READMEs document the stream commands, the `Viewer:` URL, the `OWV_IMAGE` override, and the `SIGNALING_SERVER` address and `livestream.ports.signal` guidance in the isaac workflow and connection troubleshooting (owv#284) |
 | `readme: the Isaac Sim compatibility row states the version Tier B pins (owv#285)` | Reads the Isaac Sim tag from the comment above PRODUCER_IMAGE_DEFAULT in /ci/tier_b_visual_e2e.sh (fails loudly on zero or multiple matches), checks it against a hand-written version/digest baseline, and requires each README's single Isaac Sim row to carry exactly that version plus a Tier B and digest basis |
 | `readme: Known limitations heading carries no version and each limitation states its basis (owv#285)` | Requires exactly one known-limitations heading per README matching the per-language heading text in full, with no version suffix, and checks that the bullet count is exactly two in all four READMEs. Requires one bullet to name Kit, a separate bullet to name both Firefox and Chrome/Chromium, and every bullet to contain the literal `owv CI unverified`. |
 
