@@ -70,3 +70,26 @@ test('an explicit false is the same as omitting the opt-in', () => {
   assert.equal(r.port, 49100);
   assert.equal(r.mediaPort, 47998);
 });
+
+test('passes through the target signaling protocol and defaults to ws', () => {
+  assert.equal(resolveTarget('', { ...TARGET, signalingProtocol: 'ws' }).signalingProtocol, 'ws');
+  assert.equal(resolveTarget('', { ...TARGET, signalingProtocol: 'wss' }).signalingProtocol, 'wss');
+  assert.equal(resolveTarget('', TARGET).signalingProtocol, 'ws');
+  assert.equal(resolveTarget('', { ...TARGET, signalingProtocol: null }).signalingProtocol, 'ws');
+
+  const target = { ...TARGET, signalingProtocol: 'ws' };
+  for (const search of ['?server=h&port=1&signalingProtocol=wss', '?protocol=wss']) {
+    assert.equal(resolveTarget(search, target, true).signalingProtocol, 'ws');
+  }
+});
+
+test('rejects invalid target signaling protocols', () => {
+  for (const signalingProtocol of ['', 'WS', 'https', 1]) {
+    assert.throws(() => resolveTarget('', { ...TARGET, signalingProtocol }), /signalingProtocol/);
+  }
+});
+
+test('treats the unrendered protocol sentinel as ws', () => {
+  const r = resolveTarget('', { ...TARGET, signalingProtocol: '__OWV_SIGNALING_PROTOCOL__' });
+  assert.equal(r.signalingProtocol, 'ws');
+});

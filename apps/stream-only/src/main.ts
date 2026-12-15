@@ -34,9 +34,7 @@ function start(): void {
   // stream destination and the viewer user's input.
   const { server, port, mediaPort, signalingProtocol } = resolveTarget(
     window.location.search,
-    import.meta.env.DEV && target.signalingProtocol === '__OWV_SIGNALING_PROTOCOL__'
-      ? { ...target, signalingProtocol: 'ws' }
-      : target,
+    target,
     import.meta.env.DEV,
   );
 

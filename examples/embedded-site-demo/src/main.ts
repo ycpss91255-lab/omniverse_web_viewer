@@ -24,9 +24,7 @@ function start(): void {
   // the only target. See the note in resolveTarget.js for why that matters.
   const { server, port, mediaPort, signalingProtocol } = resolveTarget(
     window.location.search,
-    import.meta.env.DEV && target.signalingProtocol === '__OWV_SIGNALING_PROTOCOL__'
-      ? { ...target, signalingProtocol: 'ws' }
-      : target,
+    target,
     import.meta.env.DEV,
   );
 

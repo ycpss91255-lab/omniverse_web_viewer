@@ -39,7 +39,8 @@ function sanitizeMedia(value) {
  */
 export function resolveTarget(search, target, allowQueryOverride = false) {
   const params = new URLSearchParams(allowQueryOverride ? search || '' : '');
-  const signalingProtocol = target.signalingProtocol ?? 'ws';
+  const protocol = target.signalingProtocol;
+  const signalingProtocol = protocol === '__OWV_SIGNALING_PROTOCOL__' ? 'ws' : (protocol ?? 'ws');
   if (signalingProtocol !== 'ws' && signalingProtocol !== 'wss') {
     throw new Error(`resolveTarget: invalid signalingProtocol ${JSON.stringify(signalingProtocol)} (expected ws or wss)`);
   }
