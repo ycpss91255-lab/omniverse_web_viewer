@@ -41,7 +41,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `packages/stream-core/test/`（`node --test`） | 1 `unit` | NVIDIA streaming library 經 `_lib` seam 換成替身，registry-free；`manifest.test.js` 只讀 `package.json` |
 | `apps/stream-only/test/`（`node --test`） | 1 `unit` | `resolveTarget`、`streamStatus` 的輸入（target、frame 事件、library 回呼）由測試注入，不載入 NVIDIA streaming library、不需要 Vite；`manifest.test.js` 只讀兩個 manifest 比對 major |
 | `examples/embedded-site-demo/test/`（`node --test`，經 `example_demo.bats` 在映像內執行） | 1 `unit` | 只測 example 自己的 `resolveTarget` |
-| `test/static-server.test.mjs`（`node --test`，在 `devel-test` 執行） | 15 `integration` | 透過 HTTP 驗證靜態伺服器回傳實際建置的 stream-only 入口頁及 dist 檔案的內容與 MIME 類型，並在 SPA 路徑找不到檔案時回傳入口頁；路徑經一次解碼後若含有 `..` 區段或空字元，或百分比編碼無效，會拒絕請求並回傳 HTTP 400。原始請求目標未以 `/` 開頭，或解碼後的路徑含有 `//`，也會回傳 HTTP 400。指向 dist 根目錄外的符號連結會回傳 HTTP 403，且回應本文為空。非 GET、HEAD 的請求在解析目標前即回傳 HTTP 405。解碼後的路徑若含有反斜線，也會回傳 HTTP 400。非一般檔案（例如 FIFO）也會回傳 `index.html`。dist 內指向 dist 內檔案的符號連結，其 `Content-Type` 依目標檔案的副檔名決定。 |
+| `test/static-server.test.mjs`（`node --test`，在 `devel-test` 執行） | 16 `integration` | 透過 HTTP 驗證靜態伺服器回傳實際建置的 stream-only 入口頁及 dist 檔案的內容與 MIME 類型，並在 SPA 路徑找不到檔案時回傳入口頁；路徑經一次解碼後若含有 `..` 區段或空字元，或百分比編碼無效，會拒絕請求並回傳 HTTP 400。原始請求目標未以 `/` 開頭，或解碼後的路徑含有 `//`，也會回傳 HTTP 400。指向 dist 根目錄外的符號連結會回傳 HTTP 403，且回應本文為空。非 GET、HEAD 的請求在解析目標前即回傳 HTTP 405。解碼後的路徑若含有反斜線，也會回傳 HTTP 400。非一般檔案（例如 FIFO）也會回傳 `index.html`。dist 內指向 dist 內檔案的符號連結，其 `Content-Type` 依目標檔案的副檔名決定。 |
 | `derive_image_tag.bats` | 1 `unit` | 單一腳本 `derive_image_tag.sh`，輸入是 ref 表 |
 | `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
 | `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
@@ -982,7 +982,7 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 - `detectionToleranceMs: poll x samples + stop grace, from the given limits (owv#237)` -- `{1000, 5, 2000}` gives 7000 and `{500, 4, 1000}` gives 3000 (hand-written worked literals), so the helper is not a hard-coded 7000.
 - `producer-loss-limits.json: poll and samples equal the app's FRAME_STALL_* exports, grace is 2000 ms (owv#237)` -- `script/ci/producer-loss-limits.json`, the one file the spec and the driver read the detection tolerance from, must carry `frameStallPollMs` / `frameStallSamples` equal to the app's `FRAME_STALL_POLL_MS` / `FRAME_STALL_SAMPLES` exports and `stopGraceMs` 2000 (the driver's `docker stop --time 2`), so a changed app constant fails a test instead of silently skewing Tier B. The `devel-test` stage copies the file to `/tierb/script/ci/`.
 
-## test/static-server.test.mjs (15, node --test)
+## test/static-server.test.mjs (16, node --test)
 
 Runs in `devel-test` from `/static-server` with `node --test --experimental-test-coverage --test-coverage-include=script/static-server.mjs --test-coverage-lines=90 test/static-server.test.mjs` (owv#320).
 
@@ -1003,6 +1003,7 @@ Runs in `devel-test` from `/static-server` with `node --test --experimental-test
 | `non-regular file falls back to index` | A request for a FIFO returns HTTP 200 with the exact bytes of `index.html` and `Content-Type: text/html; charset=utf-8`. |
 | `rejects repeated slashes` | 請求 `/assets//app.js`、`/a//b`、`/session//42`、`//assets/app.js` 與 `/assets///app.js` 均回傳 HTTP 400，回應本文不含 dist 根目錄外檔案的標記，也不等於 `index.html` 的內容。請求 `/assets/app.js` 與 `/assets/app.js?v=1` 均回傳 HTTP 200，本文與 `app.js` 的內容完全相同。 |
 | `serves in-dist symlink with target content type` | dist 內的符號連結（`/alias.js`、`/alias.html` 指向 `real.txt`，`/page.js` 指向 `index.html`）回傳 HTTP 200，`Content-Type` 依目標檔案的副檔名決定（`text/plain; charset=utf-8`、`text/html; charset=utf-8`），本文與目標檔案的內容完全相同。 |
+| `missing index answers 404 consistently` | When `index.html` is absent or is a directory, GET requests to the root and missing paths return HTTP 404 without exposing the dist path. With the index absent, `HEAD /` returns HTTP 404 with an empty body and `GET /app.js` still returns HTTP 200 with the exact file bytes. |
 
 ## test/e2e/ (11, Playwright + headless Chromium)
 

@@ -58,7 +58,7 @@ export function createStaticServer(distRoot) {
         if (file !== index) {
           return serveResolvedFile(index);
         }
-        response.writeHead(path === '/' ? 500 : 404).end();
+        response.writeHead(404).end();
         return;
       }
 

@@ -499,3 +499,43 @@ test('serves in-dist symlink with target content type', async (context) => {
     assert.deepEqual(body, expectedBody, `${path}: expected target file bytes`);
   }
 });
+
+test('missing index answers 404 consistently', async (context) => {
+  const app = Buffer.from('console.log(1);');
+  const requestLines = [
+    'GET / HTTP/1.1',
+    'GET /missing HTTP/1.1',
+    'GET /missing.js HTTP/1.1',
+    'GET /a/b/c HTTP/1.1',
+  ];
+
+  for (const scenario of ['index.html absent', 'index.html is a directory']) {
+    const distRoot = mkdtempSync(join(tmpdir(), 'static-server-'));
+    context.after(() => rmSync(distRoot, { recursive: true, force: true }));
+    writeFileSync(join(distRoot, 'app.js'), app);
+    if (scenario === 'index.html is a directory') {
+      mkdirSync(join(distRoot, 'index.html'));
+    }
+
+    const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+    for (const requestLine of requestLines) {
+      const { status, body } = await rawRequest(server, requestLine);
+      const label = `${scenario}, ${requestLine}`;
+
+      assert.equal(status, 404, `${label}: expected status 404, got ${status}`);
+      assert.ok(!body.toString().includes(distRoot), `${label}: response contains the dist path`);
+    }
+
+    if (scenario === 'index.html absent') {
+      const appRequestLine = 'GET /app.js HTTP/1.1';
+      const appResponse = await rawRequest(server, appRequestLine);
+      assert.equal(appResponse.status, 200, `${scenario}, ${appRequestLine}: expected status 200`);
+      assert.deepEqual(appResponse.body, app, `${scenario}, ${appRequestLine}: expected the app.js bytes`);
+
+      const headRequestLine = 'HEAD / HTTP/1.1';
+      const headResponse = await rawRequest(server, headRequestLine);
+      assert.equal(headResponse.status, 404, `${scenario}, ${headRequestLine}: expected status 404`);
+      assert.equal(headResponse.body.length, 0, `${scenario}, ${headRequestLine}: expected an empty body`);
+    }
+  }
+});
