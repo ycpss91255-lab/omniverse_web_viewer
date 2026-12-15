@@ -2,6 +2,8 @@ import {readFile, realpath} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {extname, join, sep} from 'node:path';
 
+const methodNotAllowed = 'HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nContent-Length: 0\r\nConnection: close\r\n\r\n';
+
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -68,10 +70,20 @@ export function createStaticServer(distRoot) {
   });
 
   function rejectSocketRequest(request, socket) {
-    socket.end('HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+    socket.end(methodNotAllowed);
   }
 
   server.on('connect', rejectSocketRequest);
   server.on('upgrade', rejectSocketRequest);
+  server.on('clientError', (error, socket) => {
+    if (!socket.writable) {
+      socket.destroy();
+      return;
+    }
+
+    socket.end(error.code === 'HPE_INVALID_METHOD'
+      ? methodNotAllowed
+      : 'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+  });
   return server;
 }

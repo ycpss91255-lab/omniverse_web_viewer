@@ -381,3 +381,26 @@ test('rejects escaping index symlink', async (context) => {
     assert.ok(!body.includes(marker), `${path}: response contains outside marker bytes`);
   }
 });
+
+test('rejects unknown and lowercase methods', async (context) => {
+  const distRoot = mkdtempSync(join(tmpdir(), 'static-server-'));
+  context.after(() => rmSync(distRoot, { recursive: true, force: true }));
+  writeFileSync(join(distRoot, 'index.html'), '<!doctype html><title>index</title>');
+
+  const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+  const requestLines = [
+    'get / HTTP/1.1',
+    'head / HTTP/1.1',
+    'post / HTTP/1.1',
+    'FOO / HTTP/1.1',
+    'BREW /index.html HTTP/1.1',
+  ];
+  for (const requestLine of requestLines) {
+    const { status, headers, body } = await rawRequest(server, requestLine);
+
+    assert.equal(status, 405, `${requestLine}: expected status 405, got ${status}`);
+    assert.equal(headers.allow, 'GET, HEAD', `${requestLine}: expected Allow: GET, HEAD`);
+    assert.equal(headers['content-length'], '0', `${requestLine}: expected Content-Length: 0`);
+    assert.equal(body.length, 0, `${requestLine}: expected an empty body`);
+  }
+});
