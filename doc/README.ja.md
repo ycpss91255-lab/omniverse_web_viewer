@@ -49,7 +49,10 @@ just docker run -t runtime -d
 env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
+env_4 = "MEDIA_PORT="
 ```
+
+`MEDIA_PORT` を空欄にすると SDP でメディアポートがネゴシエーションされ、先頭にゼロを付けずに 1〜65535 の整数を指定するとポートが固定されます。
 
 `env_N = KEY=VALUE` は書式の好みではなく文法です。`setup.sh` が収集するのは
 `env_` で始まるキーだけで、このセクション内のそれ以外のキーは**警告なし・
@@ -164,6 +167,8 @@ Compose を単独で使う場合は、`setup.toml` の `[environment]` テーブ
 
 詳細は [TEST.md](test/TEST.md) を参照してください。
 
+CI は収集されたテスト数の下限をチェックします。`test/test-floor.json` がスイートごとの下限を定め、収集されたテスト数が下限を下回るか、宣言済みのテストファイルが欠けている場合は、`script/ci/check_test_floor.py` がそのステージのビルドを失敗させます。`example` ステージは `devel-test`、`stream-only-build`、`e2e-test` の検証記録を集約します。ホスト型 CI では Bats、Node、ホスト型の Playwright プロジェクト 2 件を実行し、Tier B プロジェクトは `--list` で件数のみ確認します。Tier B の実行には GPU ジョブが必要です。下限を引き下げる場合は、理由を記載した個別のコミットが必要です（[TEST.md](test/TEST.md) を参照）。
+
 PR ごとのゲートに加えて、セルフホストの GPU ランナー上で動く `tier-b-visual-e2e` ジョブがあります。ドキュメント以外を変更する merge queue の各エントリ（`main` へのマージは必ず merge queue を通ります、#109）、`main` への push、すべてのタグで実行されます。PR では実行しません（org の第 4 層システム統合テストのため、#142）。夜間スケジュールはありません（#106）。実際の Kit ストリームソースを起動し、ヘッドレスブラウザで `stream-only` ビューアに本当に映像が出ていること — `RTCPeerConnection` が connected になり、リモートトラックを受信し、`videoWidth > 0` で、サンプリングしたフレームが真っ黒でないこと — を検証します。つまり「映像が出ている」ことを人がページを見て確かめるのではなく、CI が証明します。 `workflow_dispatch` で `run_tier_b=true` を指定すると、Tier B をオンデマンドで実行できます。このジョブは成功時、失敗時、キャンセル時に `tier-b-visual-e2e-evidence`（`tier-b-frame.png`、`tier-b-frame-stats.json`、ログ）をアップロードするため、成功した実行でも Actions の実行ページで実際のフレームを確認できます。merge queue のエントリでは、GitHub ホストの別ジョブ `tier-b-pr-evidence` が、判定結果、フレームサイズ、`meanLuma`、`brightFraction`、`patchFraction`、アーティファクトと実行ページへのリンクを繁体字中国語（zh-TW）のコメントとして PR に投稿します（`gate` とリリースから独立しており、失敗しても処理は続行されます）。
 
 このジョブはリリースゲートでもあります: リリース対象のコミットでこれが通らない限り、いかなるバージョンも公開されません。override も `continue-on-error` もないため、GPU ランナーが利用できなければリリースはブロックされます。この配線自体もテスト対象です — `release_gate_workflow.bats` は `.github/workflows/main.yaml` を読み、ゲートの `if:` / `needs:` 構造が取り除かれると失敗します。さらに、その性質だけを削除したワークフローのコピーに対してチェッカーを再実行し、各アサーションが実際に失敗しうることを証明します。 このチェックは job レベル、step レベル、およびファイルから導出した「公開しうる job」の集合を対象とします — 名前のリストではありません。作業が単一の driver である 2 つの job（`tier-b-visual-e2e`、`verify-tag-shape`）については、そのコマンドが綴りそのままで無条件に実行され、同じスクリプトを別の綴りで呼ぶ step が他に無いことを検証します — 走っただけで何もしない gate job も `success` を返し、`needs:` から見えるのはそれだけだからです。この固定は「文字列が現れること」ではなく「そのコマンドが実際に実行されること」を対象にしています: driver を呼ぶ step には `shell:` / `working-directory:` / `env:` を許さず、その 2 つの job とワークフロー階層では `defaults.run` も許しません — `shell: cat {0}` は固定されたコマンドを実行せずに出力するだけであり、`TIER_B_*` 変数は何を見るかを決めてしまうのに、どちらもレビュアーが読む行を書き換えないからです。さらに `devel-test` ステージはファイル名を指定するのではなく `.github/workflows/` ディレクトリごとコピーし、そこに何が入っているかをケースで検証します。したがって公開しうる 2 つ目のワークフローの追加は、沈黙ではなく赤いテストになります。チェッカー自体は与えられた 1 つのワークフローしか読みません。しかもワークフローをテキストとしてパターンマッチするのではなく、YAML として解析します: `script/ci/check_release_gates.py` が本物のパーサで `.github/workflows/main.yaml` を読みます — テキスト比較だった以前の 2 版がレビューで素通りされたためです。さらに式の比較は大文字小文字を区別しません — `if: ALWAYS()` が小文字だけを見る版を丸ごと素通りしたためです。これは意図的に狭いゲートであり、何が見えないかの正式な一覧は `script/ci/check_release_gates.py` のヘッダにあります。ここでは繰り返さず、その 1 か所に置いています。
@@ -172,7 +177,7 @@ PR ごとのゲートに加えて、セルフホストの GPU ランナー上で
 
 同じジョブは**タグを push するたびにも実行され**、GitHub Release と GHCR image の両方がこのジョブをゲートとしています。そのコミットで映像が検証されていない限り、いかなるバージョンも公開されません。強制的に通すためのスイッチは意図的に用意していません — GPU ランナーが使えない場合、リリースは未検証のまま公開されるのではなく、ブロックされます。
 
-さらに `runtime-boot` ジョブ（hosted runner、GPU 不要、実行範囲はビルドと同じ: ドキュメント以外を変更する PR、merge queue の各エントリ、`main` への push、すべてのタグ）が、デプロイと同じ方法で `runtime` を起動します: リポジトリ同梱の `setup.toml` で `setup.sh` を実行し、この実行専用の compose project で `run.sh -t runtime -d` を実行します（#136）。コンテナが `running` のまま `RestartCount` 0 を保つこと、`SERVE_PORT` が選択された app の `index.html` を返すこと、`[environment]` の各値がそのままコンテナ内に届くこと、`SIGTERM` で停止することを要求し、最後は必ず片付けます。ビルド段階のスモークは compose service を起動しないため、`SERVE_PORT=`（空値）のような `setup.toml` の誤りは CI では緑のまま、デプロイしたコンテナは再起動を繰り返していました。Release と image もこのジョブを前提にしています。ローカル: `bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` で既に何かが応答している場合は起動を拒否します）。`--print-expected-env` フラグが出力するのはリポジトリ同梱の `setup.toml` の値で、CI が比較するのは一時的な上書き値です。`script/ci/serve_parentage.sh` は `serve` が init の直接の子プロセスであることを確認する（`exec` が抜けるとシェルが間に残るが HTTP は 200 を返し続ける）。
+さらに `runtime-boot` ジョブ（hosted runner、GPU 不要、実行範囲はビルドと同じ: ドキュメント以外を変更する PR、merge queue の各エントリ、`main` への push、すべてのタグ）が、デプロイと同じ方法で `runtime` を起動します: リポジトリ同梱の `setup.toml` で `setup.sh` を実行し、この実行専用の compose project で `run.sh -t runtime -d` を実行します（#136）。イメージは一度だけビルドし、最初のコンテナを削除してから設定を適用し直し、2 回目を起動します。どちらの起動でも設定した `MEDIA_PORT` がコンテナに渡ること、およびバンドル内の値が初回は空の設定から引用符なしの `null` に、2 回目は数値の `47998` になることを確認します。各起動では、コンテナが `running` のまま `RestartCount` 0 を保つこと、`SERVE_PORT` が選択された app の `index.html` を返すこと、`[environment]` の各値がそのままコンテナ内に届くこと、`SIGTERM` で停止することを要求し、最後は必ず片付けます。ビルド段階のスモークは compose service を起動しないため、`SERVE_PORT=`（空値）のような `setup.toml` の誤りは CI では緑のまま、デプロイしたコンテナは再起動を繰り返していました。Release と image もこのジョブを前提にしています。ローカル: `bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` で既に何かが応答している場合は起動を拒否します）。`--print-expected-env` フラグが出力するのはリポジトリ同梱の `setup.toml` の値で、CI が比較するのは一時的な上書き値です。`script/ci/serve_parentage.sh` は `serve` が init の直接の子プロセスであることを確認する（`exec` が抜けるとシェルが間に残るが HTTP は 200 を返し続ける）。
 
 GPU を備えたホストであれば、同じ受け入れテストをローカルでも実行できます:
 

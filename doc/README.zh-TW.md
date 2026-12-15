@@ -49,7 +49,10 @@ just docker run -t runtime -d
 env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
+env_4 = "MEDIA_PORT="
 ```
+
+`MEDIA_PORT` 留空時會透過 SDP 協商媒體埠，填入 1 到 65535 且不帶前導零的整數即可固定媒體埠。
 
 `env_N = KEY=VALUE` 是文法，不是排版風格：`setup.sh` 只收集開頭為 `env_` 的
 鍵，這個 section 裡不是這個形狀的鍵會被**靜默丟棄，且 exit 0、無任何警告**。
@@ -163,6 +166,8 @@ docker run --rm -d --name owv \
 
 詳見 [TEST.md](test/TEST.md)。
 
+CI 強制檢查測試收集數量的下限。`test/test-floor.json` 設定各套件的最低測試數。若套件收集到的測試數低於下限，或宣告的測試檔案遺失，`script/ci/check_test_floor.py` 會使該 stage 的建置失敗。`example` stage 彙整 `devel-test`、`stream-only-build` 與 `e2e-test` 的驗證紀錄。託管 CI 會執行 Bats、Node 與兩個託管的 Playwright 專案，Tier B 專案僅透過 `--list` 計數。實際執行 Tier B 需要 GPU job。降低下限須另立 commit 並說明原因（見 [TEST.md](test/TEST.md)）。
+
 除了每個 PR 都會跑的關卡之外，還有一個 `tier-b-visual-e2e` job 跑在自架的 GPU runner 上 — merge queue 裡改到文件以外內容的每一筆（`main` 一律經過 merge queue 合併，#109）、每次 push 到 `main`、每個 tag 都會跑，PR 上不跑（屬於 org 第 4 層系統整合測試，#142）；沒有每晚排程（#106）：它會啟動真正的 Kit 串流來源，並在無頭瀏覽器中驗證 `stream-only` 檢視器真的有畫面 — `RTCPeerConnection` 進入 connected、收到 remote track、`videoWidth > 0`，而且抽樣的畫格不是全黑 — 讓「有畫面」這件事由 CI 證明，而不是靠人盯著頁面看。 也可以透過 `workflow_dispatch` 設定 `run_tier_b=true`，按需執行 Tier B。這個 job 在成功、失敗或取消時都會上傳 `tier-b-visual-e2e-evidence`（含 `tier-b-frame.png`、`tier-b-frame-stats.json` 和日誌），因此即使測試通過，也能在 Actions 執行紀錄中查看實際畫格。對於 merge queue 裡的項目，另一個由 GitHub 託管的 `tier-b-pr-evidence` job 會在 PR 留下繁體中文（zh-TW）留言，附上判定結果、畫格尺寸、`meanLuma`、`brightFraction`、`patchFraction`，以及 artifact 和執行紀錄的連結；這個 job 獨立於 `gate` 與發布流程，失敗不會阻擋流程。
 
 這個 job 同時也是發布關卡：任何版本都必須在該 commit 上通過它才能發布，沒有 override、沒有 `continue-on-error`，因此 GPU runner 不可用時發布會被擋下而不是放行。這套接線本身也在測試涵蓋範圍內 — `release_gate_workflow.bats` 會讀取 `.github/workflows/main.yaml`，只要關卡的 `if:` / `needs:` 結構被拿掉就會失敗；而且它會對「只刪掉該項性質」的工作流程副本再跑一次檢查器，證明每條斷言真的會紅。 這個檢查涵蓋 job 層級、step 層級，以及從檔案本身推導出來的「會發布東西的 job」集合，而不是一份寫死的名單；對兩個「工作內容就是單一 driver」的 job（`tier-b-visual-e2e`、`verify-tag-shape`），它會斷言那道指令原封不動、無條件執行，且該 job 內不得有第二個以其他寫法呼叫同一支腳本的 step — 因為 gate job 就算跑起來什麼都沒做，仍然回報 `success`，而那正是 `needs:` 唯一看得到的東西。這道 pin 綁的是「這道指令真的被執行」而不是「這串字出現過」：呼叫 driver 的 step 不得帶 `shell:`、`working-directory:`、`env:`，那兩個 job 與 workflow 層級也不得有 `defaults.run` — 因為 `shell: cat {0}` 會把被 pin 的指令印出來而不是執行它，`TIER_B_*` 變數則決定它去看哪個 image，兩者都不會動到 reviewer 讀的那一行。另外 `devel-test` stage 現在複製整個 `.github/workflows/` 目錄而不是指名單一檔案，並有一個 case 斷言目錄裡到底有哪些檔案，所以「新增第二個會發布的 workflow」是一個紅掉的測試而不是一片安靜；檢查器本身仍然只讀它被指定的那一份 workflow。而且它是把 workflow 當成 YAML 解析，不是拿文字去比對 pattern：`script/ci/check_release_gates.py` 用真正的 parser 讀 `.github/workflows/main.yaml`，因為先前兩版文字比對的實作都被 review 繞過去了；運算式比對也改成不分大小寫，因為 `if: ALWAYS()` 曾經把只比對小寫的版本整個繞過去。它刻意只當一道窄關卡：它看不到什麼的完整權威清單放在 `script/ci/check_release_gates.py` 的檔頭，只留那一份，不在這裡重述。
@@ -171,7 +176,7 @@ docker run --rm -d --name owv \
 
 同一個 job 現在**每次推 tag 也會跑**，而且 GitHub Release 與 GHCR image 都以它為前置關卡：沒有替該 commit 驗證過畫面，就不會發佈任何版本。這裡刻意沒有留任何強制放行的開關 — GPU runner 不可用時，release 會被擋下來，而不是在未驗證的情況下發佈。
 
-另外還有一個 `runtime-boot` job（hosted runner，不需要 GPU，執行範圍與 build 相同：改到文件以外內容的 PR、merge queue 的每一筆、push 到 `main`、每個 tag），照部署方式啟動 `runtime`：用 repo 出貨的 `setup.toml` 跑 `setup.sh`，再以這次專屬的 compose project 執行 `run.sh -t runtime -d`（#136）。它要求容器維持 `running` 且 `RestartCount` 為 0、`SERVE_PORT` 回所選 app 的 `index.html`、`[environment]` 的每個值原樣出現在容器內、送 `SIGTERM` 後會結束，最後一律收掉。build 階段的 smoke 從不啟動 compose service，所以像 `SERVE_PORT=` 空值這種 `setup.toml` 寫錯，以前 CI 照樣綠、部署出去的容器卻一直重啟。Release 與 image 也以這個 job 為前提。本機執行：`bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` 上已經有服務在回應時會拒絕啟動）。`--print-expected-env` 旗標印出的是 repo 出貨的 `setup.toml` 的值，CI 比對的則是暫時覆寫後的值。`script/ci/serve_parentage.sh` 檢查 `serve` 是 init 的直接子行程（掉了 `exec` 會多一層 shell，HTTP 卻照樣回 200）。
+另外還有一個 `runtime-boot` job（hosted runner，不需要 GPU，執行範圍與 build 相同：改到文件以外內容的 PR、merge queue 的每一筆、push 到 `main`、每個 tag），照部署方式啟動 `runtime`：用 repo 出貨的 `setup.toml` 跑 `setup.sh`，再以這次專屬的 compose project 執行 `run.sh -t runtime -d`（#136）。它只建置一次映像，移除第一個容器後重新套用設定並啟動第二次。兩次都確認容器收到設定的 `MEDIA_PORT`，且 bundle 第一次將空值渲染為裸 `null`，第二次渲染為數字 `47998`。每次都要求容器維持 `running` 且 `RestartCount` 為 0、`SERVE_PORT` 回所選 app 的 `index.html`、`[environment]` 的每個值原樣出現在容器內、送 `SIGTERM` 後會結束，最後一律收掉。build 階段的 smoke 從不啟動 compose service，所以像 `SERVE_PORT=` 空值這種 `setup.toml` 寫錯，以前 CI 照樣綠、部署出去的容器卻一直重啟。Release 與 image 也以這個 job 為前提。本機執行：`bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` 上已經有服務在回應時會拒絕啟動）。`--print-expected-env` 旗標印出的是 repo 出貨的 `setup.toml` 的值，CI 比對的則是暫時覆寫後的值。`script/ci/serve_parentage.sh` 檢查 `serve` 是 init 的直接子行程（掉了 `exec` 會多一層 shell，HTTP 卻照樣回 200）。
 
 在有 GPU 的主機上也可以在本機跑同一套驗收：
 
