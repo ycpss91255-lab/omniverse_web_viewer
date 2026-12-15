@@ -186,3 +186,31 @@ test('rejects encoded parent traversal', async (context) => {
   assert.deepEqual(body, index, `${path}: expected index.html bytes`);
   assert.ok(!body.includes(marker), `${path}: response contains outside marker bytes`);
 });
+
+test('rejects absolute paths', async (context) => {
+  const base = mkdtempSync(join(tmpdir(), 'static-server-'));
+  context.after(() => rmSync(base, { recursive: true, force: true }));
+  const distRoot = join(base, 'dist');
+  const index = Buffer.from('<!doctype html><title>index</title>');
+  const marker = 'OUTSIDE-MARKER-7f3a';
+  mkdirSync(distRoot);
+  writeFileSync(join(distRoot, 'index.html'), index);
+  writeFileSync(join(base, 'secret.txt'), marker);
+
+  const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+  const rejectedPaths = [
+    '//etc/passwd',
+    '/%2fetc%2fpasswd',
+    '/%2Fetc%2Fpasswd',
+    '/' + join(base, 'secret.txt'),
+    'http://127.0.0.1/index.html',
+    'http://127.0.0.1/../secret.txt',
+  ];
+  for (const path of rejectedPaths) {
+    const { response, body } = await fetchFile(server, path, { raw: true });
+
+    assert.equal(response.statusCode, 400, `${path}: expected status 400`);
+    assert.ok(!body.includes(marker), `${path}: response contains outside marker bytes`);
+    assert.notDeepEqual(body, index, `${path}: response contains the index.html bytes`);
+  }
+});
