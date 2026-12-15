@@ -12,6 +12,7 @@ export function judgeInboundVideo(before, after, thresholds) {
       framesDecodedDelta: null,
       freezeCountDelta: null,
       failures: ['Missing inbound video report'],
+      skips: [],
     };
   }
 
@@ -22,6 +23,7 @@ export function judgeInboundVideo(before, after, thresholds) {
       framesDecodedDelta: null,
       freezeCountDelta: null,
       failures: [commonIds.length ? 'Ambiguous inbound video reports' : 'Inbound video report IDs differ'],
+      skips: [],
     };
   }
 
@@ -44,7 +46,8 @@ export function judgeInboundVideo(before, after, thresholds) {
   } else if (freezeCountDelta !== null && freezeCountDelta < 0) {
     failures.push('freezeCount went backwards');
   }
-  return { ok: failures.length === 0, framesDecodedDelta, freezeCountDelta, failures };
+  const skips = freezeCountDelta === null ? ['freezeCount unavailable, check skipped'] : [];
+  return { ok: failures.length === 0, framesDecodedDelta, freezeCountDelta, failures, skips };
 }
 
 export async function runStatsWindow({ sample, wait, writeEvidence, thresholds }) {

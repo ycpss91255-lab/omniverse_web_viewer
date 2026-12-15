@@ -115,3 +115,36 @@ test('judgeInboundVideo fails when freezeCount goes backwards from 8 to 7 even t
   assert.equal(verdict.failures.length, 1);
   assert.notEqual(verdict.failures[0], 'freezeCount increased');
 });
+
+test('judgeInboundVideo skips the freezeCount check with a skip message when it is missing or present on one side only, and reports no skip when both sides have it', () => {
+  const before = { id: 'IT01V3333', type: 'inbound-rtp', kind: 'video', framesDecoded: 41 };
+  const after = { ...before, framesDecoded: 42 };
+  const beforeWithFreezeCount = { ...before, freezeCount: 7 };
+  const afterWithFreezeCount = { ...after, freezeCount: 7 };
+
+  for (const [beforeVideo, afterVideo] of [
+    [before, after],
+    [beforeWithFreezeCount, after],
+    [before, afterWithFreezeCount],
+  ]) {
+    const verdict = judgeInboundVideo(
+      [['IT01V3333', beforeVideo]],
+      [['IT01V3333', afterVideo]],
+      THRESHOLDS,
+    );
+    assert.equal(verdict.ok, true);
+    assert.equal(verdict.framesDecodedDelta, 1);
+    assert.equal(verdict.freezeCountDelta, null);
+    assert.equal(Array.isArray(verdict.skips), true);
+    assert.equal(verdict.skips.length, 1);
+    assert.equal(typeof verdict.skips[0], 'string');
+    assert.equal(verdict.skips[0].includes('freezeCount'), true);
+  }
+
+  const verdict = judgeInboundVideo(
+    [['IT01V3333', beforeWithFreezeCount]],
+    [['IT01V3333', afterWithFreezeCount]],
+    THRESHOLDS,
+  );
+  assert.deepEqual(verdict.skips, []);
+});
