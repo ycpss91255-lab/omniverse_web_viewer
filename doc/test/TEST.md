@@ -1019,11 +1019,12 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 
 - `parseXvfbScreen parses dimensions, supplies defaults, and rejects malformed values`：驗證合法尺寸轉為數值寬高，未設定或空字串採用 1280×720，格式無效時拋出錯誤。
 
-## test/e2e/tier-b-status-evidence.test.mjs (1, node --test)
+## test/e2e/tier-b-status-evidence.test.mjs (2, node --test)
 
 由 `tier_b_status_evidence.bats` 在 `devel-test` 映像內執行，以暫存目錄及替身驗證 `captureStatusEvidence`（owv#283）。
 
-- 確認視窗狀態截圖與 JSON 的檔名，並驗證 JSON 記錄可見的 `#stream-status` DOM 文字、PNG 寬高、尺寸是否與 Xvfb 畫面相符，以及 `statusCaptured`。
+- `visible status is captured with its DOM text and PNG size matching the screen`：確認視窗狀態截圖與 JSON 的檔名，並驗證 JSON 記錄可見的 `#stream-status` DOM 文字、PNG 寬高、尺寸是否與 Xvfb 畫面相符，以及 `statusCaptured`。
+- `a failed window capture is recorded as statusCaptured false instead of aborting the headed run`：以會拋出錯誤的擷取替身模擬失敗，確認函式正常回傳，且只寫出 `headed-tier-b-window-status.json`。回傳值與 JSON 皆記錄 `statusCaptured: false`、空白狀態文字、`null` 寬高、`screenMatches: false` 與 `captureError`。
 
 ## test/e2e/tier-b-picture-evidence.test.mjs (3, node --test)
 
@@ -1033,9 +1034,9 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 - 傳入未知的專案名稱時拒絕執行。
 - 有頭視窗擷取失敗時，已寫出的證據 JSON 保留，回傳 `windowCaptured: false` 與 `captureError`，不中止整個執行。
 
-## test/e2e/ (14, Playwright and Node checks)
+## test/e2e/ (15, Playwright and Node checks)
 
-Three browser suites across four Playwright projects, plus three Node checks. The browser suites drive the real dist served by the `runtime` image. The test package is standalone and `@nvidia`-free (outside the npm workspaces).
+三套瀏覽器測試分布於四個 Playwright 專案，共執行 11 個 Playwright 案例，另有兩個 `.check.mjs` 檔案提供 4 個 Node 檢查。瀏覽器測試使用由 `runtime` 映像提供的實際 dist。測試套件獨立於 npm workspaces，且無 `@nvidia` 相依性。
 
 - **Tier 1 (9, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (`203.0.113.7:49177`, media `47998`), serves each mode, then runs Playwright against it. It selects the two Tier 1 projects explicitly.
 - **Playwright project checks (3, per-PR, no GPU)** -- `run-in-image.sh` separately lists `chromium-tier-b` and `chromium-tier-b-headed` with `playwright test --list`, then runs `node --test playwright-projects.check.mjs`. These checks load the spec without launching a browser and fail the build on configuration or spec-loading errors.
