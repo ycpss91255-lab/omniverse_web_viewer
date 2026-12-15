@@ -96,6 +96,10 @@ function validateThreshold(thresholds, key) {
   }
 }
 
+export function statsWindowBudgetMs(thresholds) {
+  return thresholds.webrtcStatsWindowMs + 30000;
+}
+
 export async function runStatsWindow({ sample, wait, writeEvidence, thresholds, log }) {
   validateThreshold(thresholds, 'webrtcStatsWindowMs');
   validateThreshold(thresholds, 'minFramesDecodedDelta');

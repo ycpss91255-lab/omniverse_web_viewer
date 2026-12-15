@@ -51,6 +51,18 @@ setup() {
   assert_output "1"
 }
 
+@test "tier_b_warmup: the spec takes its getStats window from the module (owv#290)" {
+  run grep -cE "^import \{[^}]*\brunStatsWindow\b[^}]*\} from './tier-b-webrtc-stats\.mjs';$" \
+    "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run grep -cF "await runStatsWindow({" "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run grep -cF "thresholds: visualThresholds" "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run grep -c "webrtcStatsWindowMs" "${E2E}/tier-b-visual.spec.ts"
+  assert_output "0"
+}
+
 # why: The warm-up and the picture assertion must agree on what a picture is,
 # or the warm-up could accept a session the assertion then rejects
 @test "tier_b_warmup: the picture poll uses the same predicate as the warm-up" {
