@@ -41,6 +41,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `packages/stream-core/test/`（`node --test`） | 1 `unit` | NVIDIA streaming library 經 `_lib` seam 換成替身，registry-free；`manifest.test.js` 只讀 `package.json` |
 | `apps/stream-only/test/`（`node --test`） | 1 `unit` | `resolveTarget`、`streamStatus` 的輸入（target、frame 事件、library 回呼）由測試注入，不載入 NVIDIA streaming library、不需要 Vite；`manifest.test.js` 只讀兩個 manifest 比對 major |
 | `examples/embedded-site-demo/test/`（`node --test`，經 `example_demo.bats` 在映像內執行） | 1 `unit` | 只測 example 自己的 `resolveTarget` |
+| `test/static-server.test.mjs`（`node --test`，在 `devel-test` 執行） | 17 `integration` | 透過 HTTP 驗證靜態伺服器回傳實際建置的 stream-only 入口頁及 dist 檔案的內容與 MIME 類型，並在 SPA 路徑找不到檔案時回傳入口頁；路徑經一次解碼後若含有 `..` 區段或空字元，或百分比編碼無效，會拒絕請求並回傳 HTTP 400。原始請求目標未以 `/` 開頭，或解碼後的路徑含有 `//`，也會回傳 HTTP 400。指向 dist 根目錄外的符號連結會回傳 HTTP 403，且回應本文為空。非 GET、HEAD 的請求在解析目標前即回傳 HTTP 405。解碼後的路徑若含有反斜線，也會回傳 HTTP 400。非一般檔案（例如 FIFO）也會回傳 `index.html`。dist 內指向 dist 內檔案的符號連結，其 `Content-Type` 依目標檔案的副檔名決定。 |
 | `derive_image_tag.bats` | 1 `unit` | 單一腳本 `derive_image_tag.sh`，輸入是 ref 表 |
 | `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
 | `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
@@ -566,7 +567,8 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 ## 測試收集數量下限（test/test-floor.json）
 
 - `test/test-floor.json` 獨立於 `TEST.md`，每個套件都有 `id`、`runner`（`bats`、`node` 或 `playwright`）、`stage`、`min` 和 `files`。Tier B 設定 `"count": "collected"`，因為執行需要 GPU，hosted CI 透過 `--list` 收集案例。
-- Dockerfile 的 `devel-test` 檢查 `bats-repo`、`bats-base`、`node-warmup`、`node-producer-loss`，`stream-only-build` 檢查 `node-stream-core`、`node-stream-only`，`example` 檢查 `node-example`，`e2e-test` 檢查 `chromium`、`chromium-loopback`、`chromium-tier-b`。`changes` job 無條件執行 `check_test_floor.py inventory`，略過 `node_modules`、`.git` 及上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍清查 `.base/dist/test` 及其餘路徑，並檢查 `unassigned`、`duplicate`、`stale` 和 `basename collision`。
+- Dockerfile 的 `devel-test` 檢查 `bats-repo`、`bats-base`、`node-warmup`、`node-producer-loss`、`node-static-server`，`stream-only-build` 檢查 `node-stream-core`、`node-stream-only`，`example` 檢查 `node-example`，`e2e-test` 檢查 `chromium`、`chromium-loopback`、`chromium-tier-b`。`changes` job 無條件執行 `check_test_floor.py inventory`，略過 `node_modules`、`.git` 及上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍清查 `.base/dist/test` 及其餘路徑，並檢查 `unassigned`、`duplicate`、`stale` 和 `basename collision`。
+- `devel-test` 執行靜態伺服器測試的 RUN 會寫入 `/tmp/owv-floor-reports/static-server.json`。下限檢查前，該報告會以相對於 `/static-server` 的檔案路徑為鍵，與 warmup 及 producer-loss 的報告合併至 `node.json`。
 - 各階段以 `check --record PATH` 在下限檢查通過後原子寫入 JSON 記錄，內容包含下限檔的 SHA-256 摘要、階段名稱與各套件的計數。`example` 在建置範例前掛載其餘階段的記錄，以 `verify-records --floor F --records DIR`（可重複指定 `--records`）驗證四個階段的記錄。缺少記錄、摘要或階段不符、套件 ID 集合不符，或計數不是達到下限的整數時，會在 stderr 回報階段並以狀態碼 1 結束。
 - Bats 以 `bats --count` 計算收集的案例，使用 `skip` 的案例仍會計入。Node 計算通過的案例。Playwright hosted 專案計算已完成且未跳過的案例，重試在 JSON 報告中仍是同一筆案例，因此只計一次。Tier B 計算收集的案例。
 - 清查略過上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍掃描 `.base/dist/test` 中匯出的測試及其餘路徑。`bats-base` 包含 `.base/dist/test/bats/smoke/` 下的 4 個檔案。若 `just base upgrade` 變更這些檔案或案例數，須在該升級 PR 更新下限設定。
@@ -687,7 +689,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `pycov: the report fails below the threshold` | 門檻是真的：資料不足時 report 以 exit 2 失敗 |
 | `pycov: every script under /ci is in the denominator, run or not` | 沒跑到的檔案以 0% 算進分母，不會因為沒人測就消失 |
 
-## test/bats/smoke/devel-test/coverage_gate_wiring.bats (18)
+## test/bats/smoke/devel-test/coverage_gate_wiring.bats (25)
 
 兩個 line coverage 關卡（#85）的**接線**結構鎖。`python_coverage_gate.bats` 證明 rcfile 與 hook 有用，但沒證明 build 有用到它們；這裡讀 `/lint/Dockerfile` 與 `/coverage/stream-core.package.json`（devel-test 安裝的那兩份），比照 `release_gate_workflow.bats` 的做法：每個性質證兩次，出貨的檔案必須成立，拿掉那一項的副本必須被擋並點名；`_mutate` 的 sed 沒改到任何東西就直接失敗。接受案例把出貨檔案改成另一種等價寫法，檢查不是逐字比對。
 
@@ -711,6 +713,13 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `wiring: js gate refuses stream-only-build without the stream-core tests` | 出貨的 bundle 不受關卡管 |
 | `wiring: js gate refuses an example stage without the stream-core tests` | example stage 拿掉一樣要擋 |
 | `wiring: js gate refuses a masked stream-core test call` | `npm -w stream-core test \|\| true` |
+| `wiring: static server module is copied by literal path` | devel-test 複製到 `/static-server/script/` 的唯一來源必須是字面路徑 `script/static-server.mjs`，接受 JSON 陣列與 COPY 旗標，拒絕 glob |
+| `wiring: static server coverage RUN exists` | devel-test 有一個 RUN 在 `--experimental-test-coverage` 下執行 `test/static-server.test.mjs`，否則靜態伺服器不在 coverage 分母內 |
+| `wiring: static server coverage refuses masking` | 靜態伺服器的 coverage RUN 末尾接 `\|\| true`、`; true`、`\|\| :` 或 `\| cat` 時必須被擋並點名 `mask`，否則測試失敗不會讓 build 失敗 |
+| `wiring: static server coverage refuses threshold below 90` | 靜態伺服器的 coverage RUN 若將 `--test-coverage-lines` 設為低於 90（`=89` 與 `89` 兩種寫法），或缺少該參數，都必須被擋並點名 `below 90`，否則調低門檻後 build 仍可能通過 |
+| `wiring: static server coverage requires module include` | 靜態伺服器的 coverage RUN 必須以 `--test-coverage-include` 將 `script/static-server.mjs` 納入 coverage 範圍，接受等號或空格分隔 |
+| `wiring: static server coverage refuses exclude` | 靜態伺服器的 coverage RUN 若加入 `--test-coverage-exclude`（等號或空格兩種寫法，含 glob）必須被擋並點名 `denominator`，否則該模組可被移出 coverage 分母 |
+| `wiring: static server gate accepts equivalent spellings of the RUN` | 接受以空格分隔 coverage 旗標與值的 shell 形式、使用 JSON 陣列的 exec 形式，以及對調兩組 reporter 旗標的寫法 |
 
 ## test/bats/smoke/devel-test/release_gate_workflow.bats (242)
 
@@ -1030,6 +1039,30 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 - `judgeProducerLoss: a detection tolerance extends the deadline by exactly that much (owv#237)` -- with `{toleranceMs: 7000}` a terminal at 127000 ms (120000 + 5 x 1000 ms stall samples + 2000 ms stop grace, hand-written literal) is ok and carries `toleranceMs`, 127001 ms is not ok and the reason names both 120000 and 7000. Existing tests without the option keep the 120000 ms hard limit.
 - `detectionToleranceMs: poll x samples + stop grace, from the given limits (owv#237)` -- `{1000, 5, 2000}` gives 7000 and `{500, 4, 1000}` gives 3000 (hand-written worked literals), so the helper is not a hard-coded 7000.
 - `producer-loss-limits.json: poll and samples equal the app's FRAME_STALL_* exports, grace is 2000 ms (owv#237)` -- `script/ci/producer-loss-limits.json`, the one file the spec and the driver read the detection tolerance from, must carry `frameStallPollMs` / `frameStallSamples` equal to the app's `FRAME_STALL_POLL_MS` / `FRAME_STALL_SAMPLES` exports and `stopGraceMs` 2000 (the driver's `docker stop --time 2`), so a changed app constant fails a test instead of silently skewing Tier B. The `devel-test` stage copies the file to `/tierb/script/ci/`.
+
+## test/static-server.test.mjs (17, node --test)
+
+`devel-test` 在 `/static-server` 執行 `node --test`，使用 `--experimental-test-coverage`、`--test-coverage-include=script/static-server.mjs` 及 `--test-coverage-lines=90` 檢查靜態伺服器的行覆蓋率（owv#320）。
+
+| Case | What it verifies |
+|---|---|
+| `root serves index` | `GET /` returns HTTP 200 and the exact bytes of `/app/stream-only/dist/index.html`. The body is nonempty and starts with an HTML doctype after leading whitespace is removed. |
+| `dist MIME types` | Every regular file under `/app/stream-only/dist` returns HTTP 200, its exact bytes, and the `Content-Type` specified by a literal extension table. Responses for `.tmpl` omit `Content-Type`. The test cross-checks the table against the installed `serve-handler`'s `mime-types` dependency and fails on any extension missing from the table. |
+| `SPA route serves index` | Missing nested routes and a missing path with a query string return HTTP 200, the exact bytes of `index.html`, and `Content-Type: text/html; charset=utf-8`. |
+| `missing file-like path serves index` | GET requests to `/missing.js`, `/assets/missing.css`, and `/missing.png` return HTTP 200, the exact bytes of `index.html`, and `Content-Type: text/html; charset=utf-8`. HEAD returns the same status and content type, a `Content-Length` equal to the byte length of `index.html`, and an empty body. |
+| `rejects literal parent traversal` | Requests to `/../secret.txt`, `/assets/../../secret.txt`, and `/a/b/../../../secret.txt` return HTTP 400. The response body contains neither the marker from the file outside the dist root nor the bytes of `index.html`. |
+| `rejects encoded parent traversal` | Requests to `/%2e%2e/secret.txt`, `/%2E%2E/secret.txt`, `/..%2fsecret.txt`, `/assets/%2e%2e/%2e%2e/secret.txt`, `/%`, `/%zz`, and `/a%00b` return HTTP 400. The response body contains neither the marker from the file outside the dist root nor the bytes of `index.html`. The double-encoded `/%252e%252e/secret.txt` is decoded once, remains a literal path, and returns HTTP 200 with the exact bytes of `index.html`. |
+| `rejects absolute paths` | Absolute-form request targets and paths that start with `//` after one decode return HTTP 400. The response body contains neither the marker from the file outside the dist root nor the bytes of `index.html`. |
+| `rejects backslash paths` | Paths containing a backslash after one decode return HTTP 400. The response body contains neither the marker from the file outside the dist root nor the bytes of `index.html`. |
+| `rejects escaping symlink` | Requests to `/link.txt`, `/linkdir/inner.txt`, and `/linkdir` return HTTP 403 with an empty body when the symlink resolves outside the dist root. |
+| `rejects other methods` | 驗證 POST、PUT、DELETE、OPTIONS、PATCH 及 CONNECT 請求回傳 HTTP 405，包含目標路徑含有 `..` 或無效百分比編碼的 POST 請求。回應包含 `Allow: GET, HEAD` 與 `Content-Length: 0`，且本文為空。 |
+| `HEAD matches GET headers` | For a static file, the root, and an SPA fallback route, GET and HEAD return HTTP 200 with matching headers except Date. Both report the file size in bytes as `Content-Length` and omit `Transfer-Encoding`. GET returns the file bytes and HEAD returns an empty body. |
+| `rejects escaping index symlink` | Requests to `/`, `/missing`, `/missing.js`, and `/a/b/c` return HTTP 403 without exposing bytes from outside the dist root when `index.html` resolves outside it. |
+| `rejects unknown and lowercase methods` | Unknown and lowercase methods return HTTP 405 with `Allow: GET, HEAD`, `Content-Length: 0`, and an empty body. |
+| `non-regular file falls back to index` | A request for a FIFO returns HTTP 200 with the exact bytes of `index.html` and `Content-Type: text/html; charset=utf-8`. |
+| `rejects repeated slashes` | 請求 `/assets//app.js`、`/a//b`、`/session//42`、`//assets/app.js` 與 `/assets///app.js` 均回傳 HTTP 400，回應本文不含 dist 根目錄外檔案的標記，也不等於 `index.html` 的內容。請求 `/assets/app.js` 與 `/assets/app.js?v=1` 均回傳 HTTP 200，本文與 `app.js` 的內容完全相同。 |
+| `serves in-dist symlink with target content type` | dist 內的符號連結（`/alias.js`、`/alias.html` 指向 `real.txt`，`/page.js` 指向 `index.html`）回傳 HTTP 200，`Content-Type` 依目標檔案的副檔名決定（`text/plain; charset=utf-8`、`text/html; charset=utf-8`），本文與目標檔案的內容完全相同。 |
+| `missing index answers 404 consistently` | When `index.html` is absent or is a directory, GET requests to the root and missing paths return HTTP 404 without exposing the dist path. With the index absent, `HEAD /` returns HTTP 404 with an empty body and `GET /app.js` still returns HTTP 200 with the exact file bytes. |
 
 ## test/e2e/ (11, Playwright + headless Chromium)
 
