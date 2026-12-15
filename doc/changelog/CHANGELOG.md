@@ -10,6 +10,19 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
+- 新增 `test/test-floor.json`，設定 Bats、Node 和 Playwright 各套件的測試數量下限，並隨 `devel-test` 映像提供於 `/floor/test-floor.json`。降低下限須另立 commit 並說明原因，詳見 `doc/test/TEST.md` 的測試收集數量下限章節。 (owv#302)
+- `check_test_floor.py check` 依階段加總各套件的案例數，低於下限時回報套件 ID 與 `actual < required` 並以狀態碼 1 結束。 (owv#302)
+- `check_test_floor.py check` 對 Bats 檢查報告是否缺少宣告檔案或有檔案收集數為零，對 Node 檢查每個宣告檔案的通過數，對 Playwright 讀取各專案的 JSON 報告並檢查宣告檔案。缺少報告或檔案、Bats 收集數為零或 Node 通過數為零時，回報套件 ID 並以狀態碼 1 結束。 (owv#302)
+- `check_test_floor.py check` 在指定階段沒有套件時回報 `no suites for stage` 與階段名稱。遇到無效的 `min`（0、負數、布林或非整數）時回報套件 ID 與該值。兩種情況皆以狀態碼 1 結束。 (owv#302)
+- `check_test_floor.py inventory` 辨識 `*.bats`、`*.test.js`、`*.test.mjs` 和 `*.spec.ts`，略過 `node_modules`、`.git` 及上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍清查 `.base/dist/test` 及其餘路徑。發現 `unassigned`、`duplicate`（列出所屬套件 ID）、`stale` 或 Bats `basename collision` 時回報問題並以狀態碼 1 結束。新增清查回歸測試，涵蓋模擬的儲存庫目錄、匯出測試目錄與實際建置上下文。 (owv#302)
+- `check_test_floor.py collect-bats` 將攤平於 `/smoke_test` 的 Bats 測試檔對回宣告路徑，並記錄各檔案的 `bats --count` 結果。 (owv#302)
+- `script/ci/node_test_floor.mjs` 報告器照常輸出 TAP，設定 `NODE_TEST_FLOOR_REPORT` 時寫出 `{"files": {path: passing count}}`，記錄每個測試檔案的通過數。 (owv#302)
+- `devel-test` 在執行 Bats 並驗證 Python 覆蓋率後檢查下限。 (owv#302)
+- `stream-only-build` 在搬移 `dist` 前檢查下限。 (owv#302)
+- `example` 在建置範例前檢查下限。 (owv#302)
+- `example` 在建置範例前驗證四個階段的下限檢查記錄。`e2e-test` 在 `run-in-image.sh` 完成後檢查下限並寫入記錄，刪除該檢查或改成 `echo` 都會使 `example` 建置失敗。 (owv#302)
+- `e2e-test` 在 `run-in-image.sh` 結束後以各 Playwright 專案的 JSON 報告檢查下限，Tier B 透過 `--list` 取得收集數。 (owv#302)
+- `changes` job 無條件執行 `inventory`，清查失敗會使 `gate` 失敗。 (owv#302)
 - CI 新增 `script/ci/check_release_tree.sh`（owv#299）。正式 tag 的 Git tree 必須與同版本最新 rc tag 的 Git tree 相同，且該 rc 所指 commit 的 push CI run 必須成功完成。正式 tag 的 Git tree 也必須與本次 CI run checkout 的 Git tree（`HEAD^{tree}`）相同，以防正式 tag 移動後以其他內容取代本次 checkout 的內容。若同版本有多個 rc tag 的數字編號並列最大，檢查會列出衝突的 tag 並在呼叫 `gh` 前失敗。rc tag 會略過此檢查。`gate` 依賴 `verify-release-tree`，回歸測試驗證移除此依賴時 checker 會報錯。checker 也要求 `verify-release-tree` 在 job 層級將 `GH_TOKEN` 綁定為 `${{ secrets.GITHUB_TOKEN }}`。
 - test/ci：新增 `script/ci/commands_table.py` 的 `validate`，驗證指令表（`doc/test/commands.toml`）的每一列皆指定現有的 workflow job，或同時提供非空白的理由與手動步驟。新增 `generate` 產生 Markdown 指令涵蓋表，並可用 `--check` 確認文件是否與生成結果一致。新增 `recipes` 子指令，比對 `just --list --list-submodules` 與指令表，公開 recipe 新增或移除皆會使比對失敗。新增 `readme` 子指令，檢查 README 中的 `just` 指令是否收錄於指令表，支援不同的旗標順序、環境變數前綴及反斜線續行。找不到任何 `just` 指令時會回報失敗。提供手動驗證依據的列可用 `interim_job` 連結暫代的 workflow job，驗證時會檢查該 job 是否存在。devel-test 映像現在附帶 `just`。 映像也包含指令表與生成的 `doc/test/COMMANDS.md`，供測試驗證實際文件。`commands_table.bats` 比對 `TEST.md` 章節標題與索引表的測試數是否符合 `bats --count`，並固定此契約。`gate` 在 PR 與合併佇列上直接建置 `devel-test`，涵蓋只改文件與來自 fork 的 PR（owv#298，Refs #298；相關議題 #288；第 4 項拆至 #306）。僅新增測試與 CI 工具，無使用者可見的行為變更。
 - CI 新增 `script/ci/check_stale_naming.py`，讀取 `script/ci/stale_naming.json` 並掃描 Git 追蹤檔案的相對路徑與內容（Refs owv#303）。符號連結以連結文字作為內容，懸空連結也會掃描，工作樹中已刪除的路徑則略過。未指定 `--file-list` 時用 `git ls-files -z` 列舉檔案，並略過含有完全等於 `.git`、`.base` 或 `node_modules` 的路徑片段的檔案。命中時以 exit 1 結束，路徑命中印出 `path`，內容命中印出 `path:line`。
@@ -101,12 +114,13 @@
 - CI: the `devel-test` stage copies `.github/workflows/` rather than `main.yaml` by name, and a bats case asserts what the directory holds. Nothing anywhere enumerated that directory, which made the cheapest bypass in the repo a NEW FILE: a second workflow carrying `on: push: tags: ['v*']` and a `docker push` publishes with no picture gate while every check here stays green, the release-gate checker included -- it is pointed at one file by name and cannot report on one it was never given. This does NOT make the checker read a second workflow; limitation 1 in its header still stands, and now says which half of it is closed. What changes is that adding a workflow is a red test and a decision rather than a silence.
 
 ### Fixed
-
 - CI：`runtime-boot` 每次套用設定後清除 `PROJECT_NAME_PENDING`，確保兩次啟動都使用 smoke 指定的 Compose project（owv#322）。
 - standalone `setup.toml` 新增 `env_4 = "MEDIA_PORT="`（空值 = 經 SDP 協商），可用設定檔調整 media port；runtime-boot 的 `--print-expected-env` 會印出 `MEDIA_PORT=`（owv#322）。 runtime-boot 也會檢查 bundle 的 media slot：`MEDIA_PORT` 為空時須為裸 `null`，且渲染後的 bundle 不得殘留 `__OWV_MEDIA_PORT__`。
 - CI：runtime-boot 建置一次映像，先以空的 `MEDIA_PORT` 啟動並驗證 bundle 為裸 `null`，移除容器後再套用 `MEDIA_PORT=47998`，確認第二次啟動的容器環境與 bundle 都使用該值（owv#322）。
 - CI：runtime-boot 依 template 的上下文定位壓縮 bundle 的 media slot，避免將前面的比較式或其他作用域的同名變數誤判為 slot（owv#322）。
-- CI：runtime-boot 在兩次啟動之間執行 `compose down` 前會先移除連接埠占用測試的兩個容器，避免殘留容器阻擋第二次啟動（owv#322）。
+
+- 測試下限清查略過 CI 建置上下文中的 `.worker-base`，避免將該目錄內的 Bats 檔誤報為 `unassigned`（owv#302）。
+- CI 的舊名稱掃描放行 `test/test-floor.json` 中含 `no_usd_viewer_dist.bats` 的測試路徑（owv#302）。
 - Runtime / devel：`SERVE_PORT` 被占用時，容器以非零狀態碼結束，日誌會記錄 `EADDRINUSE` 及被占用的連接埠。serve 不再自動切換連接埠（owv#318）。`runtime_boot_smoke.sh` 現在會在連接埠已被占用時啟動 runtime image，並要求容器以非零狀態碼結束，日誌須有一行同時記錄 `EADDRINUSE` 和該連接埠，且不得出現 `Accepting connections` 成功啟動訊息。
 - 文件：修正 `TEST.md` 的 coverage 門檻說明，補列已啟用的 JS 與 Python 90% 行覆蓋率門檻及執行階段（owv#301）。
 - CI：Tier B 的 producer 與 viewer 容器不再使用 `--network=host`（closes #167）。以前 Kit 的 signaling / media port 綁在 runner 主機的網路空間，同主機上別的 job 的 Kit 串流會撞車（NVST_R_BUSY）。現在 producer 走自己的網路空間（預設 bridge、不發佈任何 port），viewer 以 `--network container:<producer>` 加入同一個網路空間、仍連 127.0.0.1；原本探測主機 port 是否空閒的 `_pick_port` 因前提消失而移除，serve / signaling 改用固定預設 5399 / 49399（仍可由 `TIER_B_SERVE_PORT` / `TIER_B_SIGNAL_PORT` 覆寫）。新增 bats 測試對實際 `docker run` 參數斷言：沒有 host network、沒有發佈 port；producer 不指定網路、viewer 為 `--network container:<producer>` 且仍連 127.0.0.1；主機上真的有 listener 佔住 5399 / 49399 時 driver 照常通過；driver 不建立任何 docker network。Kit 在非 host 網路下的 ICE / media 是否正常，只有 GPU 上的 Tier B 實跑能證明，見 PR 連結的 run。
