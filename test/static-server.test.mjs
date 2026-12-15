@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { createStaticServer } from '../script/static-server.mjs';
 
 const DIST_ROOT = '/app/stream-only/dist';
 
-async function startServer(cleanup) {
-  const server = createStaticServer(DIST_ROOT);
+async function startServer(cleanup, distRoot = DIST_ROOT) {
+  const server = createStaticServer(distRoot);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   cleanup(() => new Promise((resolve, reject) => {
@@ -22,9 +23,12 @@ async function startServer(cleanup) {
   return server;
 }
 
-async function fetchFile(server, urlPath) {
+async function fetchFile(server, path, { raw = false } = {}) {
+  const host = '127.0.0.1';
+  const { port } = server.address();
+  const target = raw ? { host, port, path } : `http://${host}:${port}${path}`;
   const response = await new Promise((resolve, reject) => {
-    get(`http://127.0.0.1:${server.address().port}${urlPath}`, resolve).on('error', reject);
+    get(target, resolve).on('error', reject);
   });
   const chunks = [];
   for await (const chunk of response) {
@@ -123,5 +127,26 @@ test('SPA route serves index', async () => {
     assert.equal(response.statusCode, 200, `${path}: expected status 200`);
     assert.deepEqual(body, expectedBody, `${path}: expected index.html bytes`);
     assert.equal(response.headers['content-type'], 'text/html; charset=utf-8', `${path}: expected HTML content type`);
+  }
+});
+
+test('rejects literal parent traversal', async (context) => {
+  const base = mkdtempSync(join(tmpdir(), 'static-server-'));
+  context.after(() => rmSync(base, { recursive: true, force: true }));
+  const distRoot = join(base, 'dist');
+  const index = Buffer.from('<!doctype html><title>index</title>');
+  const marker = 'OUTSIDE-MARKER-7f3a';
+  mkdirSync(distRoot);
+  writeFileSync(join(distRoot, 'index.html'), index);
+  writeFileSync(join(base, 'secret.txt'), marker);
+
+  const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+  for (const path of ['/../secret.txt', '/assets/../../secret.txt', '/a/b/../../../secret.txt']) {
+    const { response, body } = await fetchFile(server, path, { raw: true });
+
+    assert.equal(response.statusCode, 400, `${path}: expected status 400`);
+    assert.ok(!body.includes(marker), `${path}: response contains outside marker bytes`);
+    assert.notDeepEqual(body, index, `${path}: response contains the index.html bytes`);
+    assert.ok(!body.toString().includes('OUTSIDE-MARKER-7f3a'), `${path}: response contains the outside marker`);
   }
 });

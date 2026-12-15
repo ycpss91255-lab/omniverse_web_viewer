@@ -30,6 +30,11 @@ export function createStaticServer(distRoot) {
       return;
     }
 
+    if (path.split('/').includes('..')) {
+      response.writeHead(400).end();
+      return;
+    }
+
     const index = join(distRoot, 'index.html');
 
     function serveFile(file) {
