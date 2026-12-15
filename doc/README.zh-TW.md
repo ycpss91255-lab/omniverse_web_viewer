@@ -122,6 +122,7 @@ docker run --rm -d --name owv \
 |------|--------|------|
 | `SIGNALING_SERVER` | `127.0.0.1` | WebRTC 信令的主機 IP |
 | `SIGNALING_PORT` | `49100` | WebRTC 信令埠（必須與 Kit 應用程式的 `--/app/livestream/port` 一致）。搭配 isaac 使用時，請採用其 `livestream.ports.signal` 設定。 |
+| `SIGNALING_PROTOCOL` | `ws` | WebRTC 信令協定。主機名稱透過反向代理提供服務時，請設為 `wss`。 |
 | `MEDIA_PORT` | null（協商） | WebRTC 媒體埠 — 未設定則透過 SDP 協商，設定則固定（D1，僅 `stream-only` 應用程式適用） |
 | `SERVE_PORT` | `5173` | 靜態檔案伺服器監聽的連接埠 |
 

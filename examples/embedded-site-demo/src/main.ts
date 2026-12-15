@@ -22,15 +22,17 @@ function start(): void {
   // only under the Vite dev server -- `vite build` replaces it with `false` --
   // so the BUILT demo ignores the query and the operator-configured target is
   // the only target. See the note in resolveTarget.js for why that matters.
-  const { server, port, mediaPort } = resolveTarget(
+  const { server, port, mediaPort, signalingProtocol } = resolveTarget(
     window.location.search,
-    target,
+    import.meta.env.DEV && target.signalingProtocol === '__OWV_SIGNALING_PROTOCOL__'
+      ? { ...target, signalingProtocol: 'ws' }
+      : target,
     import.meta.env.DEV,
   );
 
   let streamConfig;
   try {
-    streamConfig = buildStreamConfig(server, port, mediaPort);
+    streamConfig = buildStreamConfig(server, port, mediaPort, signalingProtocol);
   } catch (err) {
     showStatus(
       `${(err as Error).message}\n` +

@@ -33,13 +33,19 @@ function sanitizeMedia(value) {
 
 /**
  * @param {string} search  location.search (e.g. "?server=1.2.3.4&port=49100")
- * @param {{server: any, signalingPort: any, mediaPort?: any}} target  streamTarget.json
+ * @param {{server: any, signalingPort: any, mediaPort?: any, signalingProtocol?: string|null}} target
  * @param {boolean} [allowQueryOverride]  honour `search`; dev builds only
- * @returns {{server: any, port: any, mediaPort: (string|number|null)}}
+ * @returns {{server: any, port: any, mediaPort: (string|number|null), signalingProtocol: ('ws'|'wss')}}
  */
 export function resolveTarget(search, target, allowQueryOverride = false) {
   const params = new URLSearchParams(allowQueryOverride ? search || '' : '');
+  const signalingProtocol = target.signalingProtocol ?? 'ws';
+  if (signalingProtocol !== 'ws' && signalingProtocol !== 'wss') {
+    throw new Error(`resolveTarget: invalid signalingProtocol ${JSON.stringify(signalingProtocol)} (expected ws or wss)`);
+  }
+
   return {
+    signalingProtocol,
     server: params.get('server') ?? target.server,
     port: params.get('port') ?? target.signalingPort,
     mediaPort: sanitizeMedia(params.get('media') ?? target.mediaPort),

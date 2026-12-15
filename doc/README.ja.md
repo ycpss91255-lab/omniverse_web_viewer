@@ -123,6 +123,7 @@ docker run --rm -d --name owv \
 |------|-------------|------|
 | `SIGNALING_SERVER` | `127.0.0.1` | WebRTC シグナリング用ホスト IP |
 | `SIGNALING_PORT` | `49100` | WebRTC シグナリングポート（Kit アプリの `--/app/livestream/port` と一致させる必要があります）。isaac と組み合わせる場合は、isaac の `livestream.ports.signal` を使います。 |
+| `SIGNALING_PROTOCOL` | `ws` | WebRTC シグナリングのプロトコル。リバースプロキシ経由のホスト名には `wss` を設定してください。 |
 | `MEDIA_PORT` | null（ネゴシエーション） | WebRTC メディアポート — 未設定なら SDP でネゴシエーション、設定すると固定（D1、`stream-only` アプリのみ） |
 | `SERVE_PORT` | `5173` | 静的ファイルサーバーがリッスンするポート |
 

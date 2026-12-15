@@ -43,7 +43,7 @@ FLOOR_REPORT_DIR="/tmp/owv-floor-reports"
 # per-PR test rendered a non-default port either, so a regression that dropped
 # SIGNALING_PORT would have shipped on a green PR and been caught only by the
 # nightly GPU job. 49177 cannot be a default of anything here.
-TEST_SERVER="10.20.30.40"
+TEST_SERVER="203.0.113.7"
 TEST_SIGNALING_PORT="49177"
 TEST_MEDIA_PORT="47998"
 
@@ -126,12 +126,44 @@ run_mode() {
       OWV_EXPECT_PORT="${TEST_SIGNALING_PORT}" \
       OWV_EXPECT_MEDIA="${media_port}" \
       PLAYWRIGHT_JSON_OUTPUT_FILE="${FLOOR_REPORT_DIR}/playwright-${project}.json" \
-        npx playwright test --project="${project}" --reporter=list,json
+        npx playwright test --project="${project}" --grep-invert "signaling constructor" --reporter=list,json
     ) || rc=$?
     if [ "${rc}" -ne 0 ]; then
       break
     fi
   done
+
+  stop_server
+  return "${rc}"
+}
+
+run_signaling_case() {
+  local host="$1"
+  local protocol="$2"
+  local serve_port="$3"
+  local base_url="http://127.0.0.1:${serve_port}"
+  local log_file="/tmp/serve-signaling-${serve_port}.log"
+
+  env SIGNALING_SERVER="${host}" SIGNALING_PROTOCOL="${protocol}" \
+    SIGNALING_PORT=49177 MEDIA_PORT="${TEST_MEDIA_PORT}" SERVE_PORT="${serve_port}" "${ENTRYPOINT}" \
+    serve -s /app/stream-only/dist -l "${serve_port}" >"${log_file}" 2>&1 &
+  server_pid="$!"
+
+  if ! wait_for_port "${base_url}"; then
+    cat "${log_file}" >&2 || true
+    stop_server
+    return 1
+  fi
+
+  local rc=0
+  (
+    cd "${E2E_DIR}"
+    OWV_SIGNALING_URL="${base_url}" \
+    OWV_EXPECT_SERVER="${host}" \
+    OWV_EXPECT_PORT=49177 \
+    PLAYWRIGHT_JSON_OUTPUT_FILE="${FLOOR_REPORT_DIR}/playwright-signaling-${serve_port}.json" \
+      npx playwright test --project=chromium --grep "signaling constructor" --reporter=list,json
+  ) || rc=$?
 
   stop_server
   return "${rc}"
@@ -155,5 +187,6 @@ echo "=== e2e: load check for the GPU-only Tier B spec (no run) ==="
 
 # stream-only, with MEDIA_PORT pinned (D1: asserts the media knob round-trips).
 run_mode "stream-only" 5174 "${TEST_MEDIA_PORT}"
+run_signaling_case "kit.example.test" "wss" 5175
 
 echo "=== e2e: all modes passed ==="

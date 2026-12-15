@@ -123,6 +123,7 @@ Then open Chrome at `http://<host-ip>:5173`. The knobs are the environment varia
 |----------|---------|---------|
 | `SIGNALING_SERVER` | `127.0.0.1` | Host IP for WebRTC signaling |
 | `SIGNALING_PORT` | `49100` | WebRTC signaling port (must match Kit app's `--/app/livestream/port`). With isaac, use its `livestream.ports.signal`. |
+| `SIGNALING_PROTOCOL` | `ws` | WebRTC signaling protocol. Set `wss` for a hostname behind a reverse proxy. |
 | `MEDIA_PORT` | null (negotiate) | WebRTC media port — unset negotiates via SDP, set pins it (D1, `stream-only` app only) |
 | `SERVE_PORT` | `5173` | Port the static file server listens on |
 

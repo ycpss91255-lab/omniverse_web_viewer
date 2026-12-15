@@ -32,15 +32,17 @@ function start(): void {
   // target is the only target. See the note in resolveTarget.js for why that
   // matters: with nativeTouchEvents the override handed a URL sender both the
   // stream destination and the viewer user's input.
-  const { server, port, mediaPort } = resolveTarget(
+  const { server, port, mediaPort, signalingProtocol } = resolveTarget(
     window.location.search,
-    target,
+    import.meta.env.DEV && target.signalingProtocol === '__OWV_SIGNALING_PROTOCOL__'
+      ? { ...target, signalingProtocol: 'ws' }
+      : target,
     import.meta.env.DEV,
   );
 
   let streamConfig;
   try {
-    streamConfig = buildStreamConfig(server, port, mediaPort);
+    streamConfig = buildStreamConfig(server, port, mediaPort, signalingProtocol);
   } catch (err) {
     status.show(
       `${(err as Error).message}\n` +
