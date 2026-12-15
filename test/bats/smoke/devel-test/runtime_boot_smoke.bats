@@ -491,3 +491,8 @@ _assert_torn_down() {
   [ "$(printf '%s\n' "${output}" | sort)" = "$(printf 'other-app\nstream-only\n')" ]
   [ -f "${STUB_APP_ROOT}/app/stream-only/dist/index.html" ]
 }
+
+@test "runtime-boot: the script header carries no non-directive busy-port comment (#318)" {
+  run grep -F -- '驗證連接埠被占用時會失敗' "${SCRIPT}"
+  assert_failure
+}

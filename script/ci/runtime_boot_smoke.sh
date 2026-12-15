@@ -9,7 +9,7 @@
 # 那些東西寫錯時，容器不是「起不來」，而是一直重啟，其他檢查全部是綠的。
 #
 # 流程：讀 setup.toml 的 [environment] 並暫時換成非預設值 -> ./script/setup.sh apply ->
-# ./script/build.sh -t runtime -> 驗證連接埠被占用時會失敗 -> ./script/run.sh -t runtime -d（這次專屬的
+# ./script/build.sh -t runtime -> ./script/run.sh -t runtime -d（這次專屬的
 # compose project 與 image 名稱）-> 等待期間每次都要 State.Status == running
 # 且 RestartCount == 0 -> SERVE_PORT 回 200，內容是 stream-only app
 # 的 index.html -> 容器內每個鍵的值都等於 setup.toml 寫的 -> 送 SIGTERM，
