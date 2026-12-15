@@ -288,7 +288,7 @@ _mutate() {
 # ------------------------------------------------------------ Static server ---
 
 _ss_gate_ok() {
-  local instrs runs path_re=' ([^ ]*/)?test/static-server\.test\.mjs'
+  local instrs runs run lines path_re=' ([^ ]*/)?test/static-server\.test\.mjs'
   instrs="$(_instructions "$1" devel-test)"
   if [ -z "${instrs}" ]; then
     echo "ss-gate: no devel-test stage in $1" >&2
@@ -304,6 +304,13 @@ _ss_gate_ok() {
     echo "ss-gate: static server coverage RUN masks its exit status" >&2
     return 1
   fi
+  while IFS= read -r run; do
+    lines="$(grep -oE ' --test-coverage-lines[= ][^ ]*' <<<"${run}")"
+    if [[ ! "${lines}" =~ ^\ --test-coverage-lines[=\ ]0*(9[0-9]|[1-9][0-9]{2,})$ ]]; then
+      echo "ss-gate: static server coverage threshold below 90 (or missing)" >&2
+      return 1
+    fi
+  done <<<"${runs}"
 }
 
 @test "wiring: static server coverage RUN exists" {
@@ -320,5 +327,17 @@ _ss_gate_ok() {
     run _ss_gate_ok "${TMP}/Dockerfile"
     assert_failure
     assert_output --partial "mask"
+  done
+}
+
+@test "wiring: static server coverage refuses threshold below 90" {
+  local spelling
+  local -a spellings=('--test-coverage-lines=89' '--test-coverage-lines 89')
+  for spelling in "${spellings[@]}"; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" \
+      's#--test-coverage-lines=90#'"${spelling}"'#'
+    run _ss_gate_ok "${TMP}/Dockerfile"
+    assert_failure
+    assert_output --partial "below 90"
   done
 }
