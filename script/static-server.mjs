@@ -26,11 +26,11 @@ export function createStaticServer(distRoot) {
     try {
       path = decodeURIComponent(request.url.split('?', 1)[0]);
     } catch {
-      response.writeHead(404).end();
+      response.writeHead(400).end();
       return;
     }
 
-    if (path.split('/').includes('..')) {
+    if (path.includes('\0') || path.split('/').includes('..')) {
       response.writeHead(400).end();
       return;
     }
