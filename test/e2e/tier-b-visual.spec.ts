@@ -273,7 +273,6 @@ function framesRendered(page: Page): Promise<number> {
  * the SOURCE video so the stats say what actually arrived.
  */
 function sampleFrame(page: Page): Promise<FrameStats> {
-  const thresholds = visualThresholds;
   return page.evaluate(
     ({ brightPixelLuma, sampleWidth, thresholds, reduceSource }) => {
       const video = document.getElementById('remote-video') as HTMLVideoElement;
@@ -313,7 +312,7 @@ function sampleFrame(page: Page): Promise<FrameStats> {
     {
       brightPixelLuma: BRIGHT_PIXEL_LUMA,
       sampleWidth: SAMPLE_WIDTH,
-      thresholds,
+      thresholds: visualThresholds,
       reduceSource: `${isPatchPixel.toString()}\n${reduceFrame.toString()}`,
     },
   );

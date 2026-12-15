@@ -57,17 +57,24 @@ setup() {
   assert_output "1"
   run grep -cF "await runStatsWindow({" "${E2E}/tier-b-visual.spec.ts"
   assert_output "1"
-  run grep -cF "thresholds: visualThresholds" "${E2E}/tier-b-visual.spec.ts"
+  run grep -cF "statsWindowBudgetMs(visualThresholds)" "${E2E}/tier-b-visual.spec.ts"
   assert_output "1"
-  run grep -c "webrtcStatsWindowMs" "${E2E}/tier-b-visual.spec.ts"
-  assert_output "0"
+  run awk '/await runStatsWindow\(\{/,/^    \}\);$/' "${E2E}/tier-b-visual.spec.ts"
+  assert_success
+  assert_output --partial "      sample,"
+  assert_output --partial "      wait:"
+  assert_output --partial "      writeEvidence:"
+  assert_output --partial "      log:"
+  refute_output --partial "5000"
+  refute_output --partial "webrtcStatsWindowMs"
 }
 
-@test "tier_b_warmup: the spec hands visualThresholds straight to runStatsWindow without an alias (owv#290)" {
-  run grep -c "const thresholds = visualThresholds" "${E2E}/tier-b-visual.spec.ts"
-  assert_output "1"
-  run grep -cE "^      thresholds,$" "${E2E}/tier-b-visual.spec.ts"
-  assert_output "1"
+@test "tier_b_warmup: the spec hands a copy of visualThresholds to runStatsWindow (owv#290)" {
+  run awk '/await runStatsWindow\(\{/,/^    \}\);$/' "${E2E}/tier-b-visual.spec.ts"
+  assert_success
+  assert_output --partial "      thresholds: { ...visualThresholds },"
+  run grep -cF "const thresholds = visualThresholds" "${E2E}/tier-b-visual.spec.ts"
+  assert_output "0"
 }
 
 # why: The warm-up and the picture assertion must agree on what a picture is,

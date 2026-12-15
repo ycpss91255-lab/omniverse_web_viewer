@@ -4,7 +4,7 @@
       "id": "bats-repo",
       "runner": "bats",
       "stage": "devel-test",
-      "min": 686,
+      "min": 688,
       "files": [
         "test/bats/smoke/devel-test/app_dir_permissions.bats",
         "test/bats/smoke/devel-test/check_release_tree.bats",
@@ -100,7 +100,7 @@
       "id": "node-webrtc-stats",
       "runner": "node",
       "stage": "devel-test",
-      "min": 12,
+      "min": 13,
       "files": [
         "test/e2e/tier-b-webrtc-stats.test.mjs"
       ]

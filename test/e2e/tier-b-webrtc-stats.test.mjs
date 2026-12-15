@@ -335,3 +335,50 @@ test('runStatsWindow rejects a zero minFramesDecodedDelta or webrtcStatsWindowMs
     assert.deepEqual(calls, []);
   }
 });
+
+test('visual_thresholds.json carries the getStats fields as integers within bounds and with the agreed values (owv#290)', async () => {
+  for (const [key, minimum, expected] of [
+    ['webrtcStatsWindowMs', 1, 5000],
+    ['minFramesDecodedDelta', 1, 1],
+    ['maxFreezeCountDelta', 0, 0],
+  ]) {
+    assert.ok(Object.hasOwn(THRESHOLDS, key), key);
+    assert.ok(Number.isInteger(THRESHOLDS[key]), key);
+    assert.ok(THRESHOLDS[key] >= minimum, key);
+    assert.equal(THRESHOLDS[key], expected, key);
+
+    const missing = { ...THRESHOLDS };
+    delete missing[key];
+    for (const thresholds of [
+      missing,
+      { ...THRESHOLDS, [key]: String(expected) },
+      { ...THRESHOLDS, [key]: 1.5 },
+      { ...THRESHOLDS, [key]: -1 },
+    ]) {
+      const calls = [];
+      await assert.rejects(
+        stats.runStatsWindow({
+          sample: async () => {
+            calls.push('sample');
+            return [];
+          },
+          wait: async () => {},
+          writeEvidence: () => {},
+          thresholds,
+        }),
+        new RegExp(key),
+      );
+      assert.deepEqual(calls, []);
+    }
+  }
+
+  const video = { id: 'IT01V3333', type: 'inbound-rtp', kind: 'video', framesDecoded: 41, freezeCount: 0 };
+  const before = [[video.id, video]];
+  for (const minFramesDecodedDelta of [1, 3]) {
+    const thresholds = { ...THRESHOLDS, minFramesDecodedDelta };
+    const after = [[video.id, { ...video, framesDecoded: 41 + minFramesDecodedDelta }]];
+    const verdict = judgeInboundVideo(before, after, thresholds);
+    assert.equal(verdict.ok, true);
+    assert.equal(verdict.framesDecodedDelta, minFramesDecodedDelta);
+  }
+});
