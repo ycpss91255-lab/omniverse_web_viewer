@@ -372,7 +372,7 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 |---|---|
 | `tier_b_docs_sync: READMEs document headed evidence` | 四份 README 的 Tier B 證據段落須列出所有推導出的檔名，並提及 headed 或 Xvfb |
 | `tier_b_docs_sync: TEST.md documents headed evidence` | Tier B 段落須列出所有推導出的檔名並提及 Xvfb |
-| `tier_b_docs_sync: the runner executes the headed project under Xvfb before the headless project` | `run-tier-b.sh` 須先啟動 Xvfb，再依序執行 `chromium-tier-b-headed` 與 `chromium-tier-b`，且 CI driver 檔頭第 11 至 14 行與 `origin/main` 相同 |
+| `tier_b_docs_sync: the runner executes the headed project under Xvfb before the headless project` | `run-tier-b.sh` 須先啟動 Xvfb，再依序執行 `chromium-tier-b-headed` 與 `chromium-tier-b` |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 

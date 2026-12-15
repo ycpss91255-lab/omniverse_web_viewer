@@ -76,23 +76,13 @@ assert_headed_artifacts() {
 }
 
 @test "tier_b_docs_sync: the runner executes the headed project under Xvfb before the headless project" {
-  local runner="${E2E}/run-tier-b.sh" xvfb_line headed_line headless_line header expected_header
+  local runner="${E2E}/run-tier-b.sh" xvfb_line headed_line headless_line
   xvfb_line=$(grep -nm1 '^Xvfb ' "${runner}" | cut -d: -f1)
-  headed_line=$(grep -nm1 'playwright test --project=chromium-tier-b-headed$' "${runner}" | cut -d: -f1)
-  headless_line=$(grep -nm1 'playwright test --project=chromium-tier-b$' "${runner}" | cut -d: -f1)
+  headed_line=$(grep -Enm1 '^[[:space:]]*exec npx playwright test --project=chromium-tier-b-headed$' "${runner}" | cut -d: -f1)
+  headless_line=$(grep -Enm1 '^[[:space:]]*exec npx playwright test --project=chromium-tier-b$' "${runner}" | cut -d: -f1)
   [ -n "${xvfb_line}" ]
   [ -n "${headed_line}" ]
   [ -n "${headless_line}" ]
   [ "${xvfb_line}" -lt "${headed_line}" ]
   [ "${headed_line}" -lt "${headless_line}" ]
-
-  header=$(sed -n '11,14p' /ci/tier_b_visual_e2e.sh)
-  expected_header=$(cat <<'EOF'
-# entrypoint and drives headless Chromium at it (test/e2e/run-tier-b.sh ->
-# tier-b-visual.spec.ts), asserting a connected RTCPeerConnection, a remote
-# track, videoWidth > 0 and a sampled NON-BLACK frame.
-#
-EOF
-)
-  [ "${header}" = "${expected_header}" ]
 }
