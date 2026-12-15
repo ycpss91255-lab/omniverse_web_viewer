@@ -50,7 +50,8 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
 | `check_release_tree.bats` | 18 `integration` | 在暫存 Git 儲存庫執行 `check_release_tree.sh`，以實際的 tag 與 Git tree 驗證比對，並用 `gh` 替身提供 CI 結果。 |
 | `commands_table.bats` | 11 `integration` | 驗證指令表的 CI job 與手動依據，檢查已提交的指令表和生成文件，並比對公開 recipe 與 README 指令 |
-| `stale_naming.bats` | 15 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
+| `stale_naming.bats` | 16 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
+| `test_collection_floor.bats` | 35 `integration` | 用暫存測試資料與實際的清單檔驗證 `check_test_floor.py`、`collect-bats` 與 `inventory`，並解析 `Dockerfile` 與 `main.yaml` 的結構。 |
 | `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
 | `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
 | `readme_operator_claims.bats` | 7 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現。另比對四語 README 的 isaac 操作說明，檢查指令、環境變數與設定鍵是否齊全。另比對四語 README 的 Isaac Sim 相容性表版本與 Tier B 釘選的版本一致（owv#285）。檢查四語 README 的「已知限制」標題已移除版本號，且每條限制都標註 `owv CI unverified`（owv#285）。 |
@@ -562,6 +563,55 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `main.yaml: check_no_gitlink_overlay.sh 是 hosted job 內無條件的 step，且該 job 在 gate.needs (#221)` | 解析 main.yaml：恰有一個 step 的 run 為 `bash ./script/ci/check_no_gitlink_overlay.sh`（在 `changes` job，step 與 job 皆無 `if:` / `continue-on-error`、跑在 `ubuntu-latest`），且該 job 列入 `gate.needs` |
 | `註解指標: Dockerfile ctx-listing 與 no_upstream_submodule.bats 點名 check_no_gitlink_overlay.sh (#221)` | 兩處註解（Dockerfile ctx-listing、`no_upstream_submodule.bats` 檔頭）都要含腳本檔名，避免註解指向不存在的步驟 |
 
+## 測試收集數量下限（test/test-floor.json）
+
+- `test/test-floor.json` 獨立於 `TEST.md`，每個套件都有 `id`、`runner`（`bats`、`node` 或 `playwright`）、`stage`、`min` 和 `files`。Tier B 設定 `"count": "collected"`，因為執行需要 GPU，hosted CI 透過 `--list` 收集案例。
+- Dockerfile 的 `devel-test` 檢查 `bats-repo`、`bats-base`、`node-warmup`、`node-producer-loss`，`stream-only-build` 檢查 `node-stream-core`、`node-stream-only`，`example` 檢查 `node-example`，`e2e-test` 檢查 `chromium`、`chromium-loopback`、`chromium-tier-b`。`changes` job 無條件執行 `check_test_floor.py inventory`，略過 `node_modules`、`.git` 及上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍清查 `.base/dist/test` 及其餘路徑，並檢查 `unassigned`、`duplicate`、`stale` 和 `basename collision`。
+- 各階段以 `check --record PATH` 在下限檢查通過後原子寫入 JSON 記錄，內容包含下限檔的 SHA-256 摘要、階段名稱與各套件的計數。`example` 在建置範例前掛載其餘階段的記錄，以 `verify-records --floor F --records DIR`（可重複指定 `--records`）驗證四個階段的記錄。缺少記錄、摘要或階段不符、套件 ID 集合不符，或計數不是達到下限的整數時，會在 stderr 回報階段並以狀態碼 1 結束。
+- Bats 以 `bats --count` 計算收集的案例，使用 `skip` 的案例仍會計入。Node 計算通過的案例。Playwright hosted 專案計算已完成且未跳過的案例，重試在 JSON 報告中仍是同一筆案例，因此只計一次。Tier B 計算收集的案例。
+- 清查略過上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍掃描 `.base/dist/test` 中匯出的測試及其餘路徑。`bats-base` 包含 `.base/dist/test/bats/smoke/` 下的 4 個檔案。若 `just base upgrade` 變更這些檔案或案例數，須在該升級 PR 更新下限設定。
+- 降低 `min` 或移除任何套件或檔案條目，必須另立 commit，並在 commit 訊息中說明原因。提高 `min` 可併入新增測試的同一個 commit 或 PR。稽核時先執行 `git log -p origin/main..HEAD -- test/test-floor.json`，再對每筆下修執行 `git show --format=full --name-only <sha>`。
+
+## test/bats/smoke/devel-test/test_collection_floor.bats (35)
+
+| Test | Description |
+|------|-------------|
+| `check_test_floor.py: Bats 套件缺少一個檔案，收集數低於下限時以狀態碼 1 結束並回報 3 < 5 與缺少的檔案 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證缺少的檔案以零計算，並回報套件 ID、`3 < 5` 和缺少的檔案路徑。 |
+| `check_test_floor.py: 清查發現未列入任何套件的 Bats 測試檔時以狀態碼 1 結束並回報該檔案 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證清查發現未列入任何套件的 Bats 測試檔時，會回報該檔案的相對路徑並以狀態碼 1 結束。 |
+| `check_test_floor.py: 清查發現 Bats 測試檔重複列入兩個套件時以狀態碼 1 結束並回報兩個套件 ID 與檔案路徑 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證同一檔案列入兩個套件時，會回報 `duplicate`、檔案路徑與兩個套件 ID，並以狀態碼 1 結束。 |
+| `check_test_floor.py: Node 套件的測試數已達下限但缺少一個檔案時以狀態碼 1 結束並回報缺少的檔案 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證 Node 套件即使達到下限，仍會在報告缺少宣告的檔案時回報套件 ID 與檔案路徑，並以狀態碼 1 結束。 |
+| `check_test_floor.py: Node 套件的總數已達下限但報告中某個檔案通過數為 0 時以狀態碼 1 結束並回報該檔案 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證 Node 套件即使達到下限，仍會在報告中宣告的檔案通過數為 0 時回報套件 ID 與檔案路徑，並以狀態碼 1 結束。 |
+| `check_test_floor.py: e2e-test 階段缺少 chromium-loopback 專案的 Playwright 報告時以狀態碼 1 結束並回報該專案 ID (#302)` | 執行 `/ci/check_test_floor.py check`，驗證缺少 `playwright-chromium-loopback.json` 時會回報 `chromium-loopback` 並以狀態碼 1 結束。 |
+| `check_test_floor.py: 清查會辨識 *.bats、*.test.js、*.test.mjs、*.spec.ts 四種測試檔命名，未列入任何套件時各自回報其路徑 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證四種測試檔命名（`*.bats`、`*.test.js`、`*.test.mjs`、`*.spec.ts`）未列入任何套件時，各自的相對路徑都會被回報並以狀態碼 1 結束。 |
+| `check_test_floor.py: 清查發現套件列出的檔案已不在磁碟上時以狀態碼 1 結束並回報 stale 與該檔案路徑 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證套件列出的檔案已不在磁碟上時，會回報 `stale`、套件 ID 與檔案的相對路徑，並以狀態碼 1 結束。 |
+| `check_test_floor.py: Playwright 報告存在但完成的非跳過測試數低於下限時以狀態碼 1 結束並回報 1 < 2 (#302)` | 執行 `/ci/check_test_floor.py check`，Playwright 報告含一個通過與一個跳過的測試、下限為 2 時，驗證只計入完成的非跳過測試，會回報套件 ID 與 `1 < 2` 並以狀態碼 1 結束。 |
+| `check_test_floor.py: 清查發現兩個來源目錄有同名 Bats 檔會在 /smoke_test 攤平時互相覆蓋，以狀態碼 1 結束並回報 basename collision 與兩個路徑 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證不同目錄中的同名 Bats 測試檔會觸發 `basename collision`，依序列出排序後的相對路徑，並以狀態碼 1 結束。 |
+| `check_test_floor.py: 清查略過 .base/test 內的同名 Bats 檔並以狀態碼 0 結束 (#302)` | 在 `.base/test/bats` 下建立同名 Bats 檔，並建立一個已列入套件的檔案，驗證清查成功且輸出不含 `.base/test` 與 `basename collision`。 |
+| `check_test_floor.py: 清查只回報 .base/dist/test 內未列入套件的 Bats 檔並以狀態碼 1 結束 (#302)` | 在相同目錄結構中加入未列入套件的 `.base/dist/test/bats/y_spec.bats`，驗證清查失敗且只回報該檔案為 `unassigned`。 |
+| `check_test_floor.py: 清查略過 CI 的 .worker-base 內的 Bats 檔，以狀態碼 0 結束且輸出為空 (#302)` | 建立一個已列入套件的 Bats 檔，以及 `.worker-base/dist/test/bats/smoke` 下 `shared` 和 `devel-test` 各一個 Bats 檔，驗證清查以狀態碼 0 結束且無輸出。 |
+| `check_test_floor.py: 清查使用實際建置上下文與下限檔時以狀態碼 0 結束 (#302)` | 使用 devel-test 執行 Bats 時掛載的 `/ctx-snapshot` 及其中的 `test/test-floor.json`，驗證包含 `.base/test/bats` 上游測試的實際建置上下文可通過清查且無輸出。 |
+| `node_test_floor.mjs: 報告以測試檔路徑為鍵並記錄該檔案通過的兩個測試 (#302)` | 以 `node --test --test-reporter=/ci/node_test_floor.mjs` 執行含兩個通過測試的 fixture 並設定 `NODE_TEST_FLOOR_REPORT`，驗證報告的 `files` 以該測試檔的絕對路徑為鍵、值為 2。 |
+| `check_test_floor.py: devel-test 階段缺少 Node 報告時以狀態碼 1 結束並回報套件 ID 與 node.json (#302)` | 執行 `/ci/check_test_floor.py check --stage devel-test`，驗證報告目錄為空時會回報 `node-example` 與 `missing report: node.json`，並以狀態碼 1 結束。 |
+| `check_test_floor.py: Playwright 套件的案例數已達下限但報告缺少一個宣告的檔案時以狀態碼 1 結束並回報該檔案 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證 Playwright 套件即使達到下限，仍會在報告缺少宣告的檔案時回報套件 ID 與檔案路徑，並以狀態碼 1 結束。 |
+| `check_test_floor.py: Bats 套件總數已達下限但報告缺少一個宣告的檔案時以狀態碼 1 結束並回報該檔案 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證 Bats 套件即使達到下限，仍會在報告缺少宣告的檔案時回報套件 ID 與 `missing:` 檔案路徑，並以狀態碼 1 結束。 |
+| `check_test_floor.py: 階段名稱在下限檔中沒有任何套件時以狀態碼 1 結束並回報該階段名稱 (#302)` | 執行 `/ci/check_test_floor.py check --stage devel-tset`，驗證下限檔中沒有任何套件屬於該階段時，會在 stderr 回報 `no suites for stage` 與該階段名稱，並以狀態碼 1 結束。 |
+| `check_test_floor.py: 套件的下限 min 不是正整數（0）時以狀態碼 1 結束並回報該套件 ID 與 min (#302)` | 執行 `/ci/check_test_floor.py check`，驗證下限檔中套件的 `min` 為 0（不是正整數）時，會在 stderr 回報套件 ID 與 `min`，並以狀態碼 1 結束。 |
+| `check_test_floor.py: 清查略過 node_modules 與 .git 目錄內的測試檔，只有目錄外已列入的檔案時以狀態碼 0 結束 (#302)` | 執行 `/ci/check_test_floor.py inventory`，驗證 `node_modules` 與 `.git` 目錄內的 `*.test.js`、`*.spec.ts`、`*.bats` 不會被視為未列入的測試檔，只有目錄外已列入的檔案時以狀態碼 0 結束且輸出不含這些路徑。 |
+| `check_test_floor.py: Bats 套件總數已達下限但報告中某個檔案收集數為 0時以狀態碼 1 結束並回報該檔案 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證 Bats 套件即使達到下限，報告中宣告檔案的收集數為 0 時，仍會在 stderr 回報套件 ID 與 `no collected tests:` 檔案路徑，並以狀態碼 1 結束。 |
+| `check_test_floor.py: Playwright 報告的測試全屬其他專案時不計入該套件，以狀態碼 1 結束並回報 chromium 的 0 < 1 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證 chromium 的報告只含 chromium-loopback 的測試時，會回報 `chromium: 0 < 1` 並以狀態碼 1 結束。 |
+| `check_test_floor.py: count 為 collected 的 Playwright 套件以 --list 報告的收集案例數計算，results 為空仍以狀態碼 0 結束 (#302)` | 執行 `/ci/check_test_floor.py check`，驗證下限檔中套件的 `count` 為 `collected` 時，Playwright 報告中同名專案的測試即使狀態為 skipped 且 results 為空也計入收集數，達到下限時以狀態碼 0 結束。 |
+| `test-floor.json: 隨映像放入的下限檔涵蓋 bats、node、playwright 三種執行器，套件 ID 不重複且 min 皆為正整數 (#302)` | 讀取映像內的 `/floor/test-floor.json`，驗證執行器集合恰為這三種、套件 ID 不重複，且每個套件的 `min` 都是正整數、`files` 清單皆非空。 |
+| `check_test_floor.py: collect-bats 將攤平的 /smoke_test 檔案依檔名對回下限檔宣告的路徑，並以 bats --count 記錄各檔收集數 (#302)` | 執行 `/ci/check_test_floor.py collect-bats`，驗證報告以宣告的路徑為鍵，記錄兩個攤平的 Bats 測試檔各自收集到的 2 與 1 個案例。 |
+| `Dockerfile: devel-test 在 bats /smoke_test/ 之後依序以 collect-bats 記錄收集數並以 check --stage devel-test 驗證下限 (#302)` | 檢查 Dockerfile 中三個命令的行號，驗證先執行 Bats，再收集案例數，最後驗證此階段的下限。 |
+| `main.yaml: changes job 以無條件 step 執行 check_test_floor.py inventory 且在 gate.needs (#302)` | 解析 main.yaml，驗證 `changes` job 恰有一個無條件執行 `python3 script/ci/check_test_floor.py inventory --root . --floor test/test-floor.json` 的步驟，且 `changes` 列入 `gate.needs`。 |
+| `Dockerfile: stream-only-build 以 NODE_TEST_FLOOR_REPORT 記錄 stream-core 與 stream-only 的 Node 測試，並在搬出 dist 前以 check --stage stream-only-build 驗證下限 (#302)` | 檢查 Dockerfile 是否將檢查所需的檔案複製至 `stream-only-build`，設定 Node 報告路徑，並在 `stream-only` 測試之後、搬出 `dist` 之前驗證下限，同時確認 `runtime` 階段未引用檢查程式或報告器。 |
+| `Dockerfile: 下限檔宣告的每個階段皆執行對應的下限檢查，且 e2e-test 複製 Playwright 套件所需檔案 (#302)` | 檢查下限檔宣告的每個 Dockerfile 階段是否執行對應的 `check --stage`，並確認 `e2e-test` 複製檢查程式與下限檔。 |
+| `下限檢查通過時寫入清單摘要、階段與套件計數，低於下限時以狀態碼 1 結束且不寫入記錄 (#302)` | 執行 `check --record`，核對 JSON 中的 SHA-256 摘要、階段名稱與各套件的整數計數，並驗證提高下限使檢查失敗時不產生記錄。 |
+| `驗證記錄齊全時列出四個階段，缺少記錄或清單摘要不符時以狀態碼 1 結束並回報階段 (#302)` | 以多個 `--records` 目錄執行 `verify-records`，驗證成功時依序列出排序後的階段名稱，並確認缺少記錄或摘要不符時會在 stderr 回報階段及原因。 |
+| `映像建置的各階段執行下限檢查並寫入記錄，範例階段掛載其餘階段的記錄後一併驗證 (#302)` | 解析 Dockerfile，確認每個宣告階段都指定對應的 `--record` 路徑，且 `example` 在自身下限檢查後掛載其他階段的記錄目錄並執行 `verify-records`。 |
+| `映像建置的端對端下限檢查改成輸出命令或刪除時，結構檢查以狀態碼 1 結束並回報該階段 (#302)` | 將 `e2e-test` 的檢查指令改為 `echo` 或刪除該指令，確認兩種情況皆會回報 `e2e-test: missing checker RUN`。 |
+| `映像建置先執行端對端測試再檢查下限，對調順序時檢查失敗，測試腳本遇錯停止並按專案輸出報告 (#302)` | 確認 `e2e-test` 在 `run-in-image.sh` 之後檢查下限，對調兩個步驟時回報錯誤，並檢查測試腳本的錯誤處理設定與各專案的 JSON 報告路徑。 |
+
 ## test/bats/smoke/devel-test/check_release_tree.bats (18)
 
 | Test | Description |
@@ -603,7 +653,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `command table catalogue counts match bats` | 以 `bats --count` 取得 commands_table.bats 的測試數，`catalogue` 子命令比對 TEST.md 章節標題與索引表的數字，任一處被改動都以 exit 1 結束並指出 heading 或 index (owv#298) |
 | `gate builds devel-test on pull_request and merge_group` | 檢查 `gate` 在 `ubuntu-latest` 上恰有一個建置 `devel-test` 的步驟，涵蓋 `pull_request` 與 `merge_group`，失敗會使 `gate` 失敗，且步驟位於最後的 `gate_result.py` 之前 |
 
-## test/bats/smoke/devel-test/stale_naming.bats (15)
+## test/bats/smoke/devel-test/stale_naming.bats (16)
 
 執行 `/ci/check_stale_naming.py`，用 NUL 分隔的檔案清單指定暫存目錄中要掃描的檔案，並在暫存 Git 儲存庫中驗證透過 Git 索引列舉檔案的行為。另驗證 CI 工作流程中的掃描步驟（owv#303）。
 
@@ -624,6 +674,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `check_stale_naming.py: 三份翻譯 README 的歷史 org 改名說明行放行為 exit 0，同樣的行出現在 notes.md 則 exit 1 (#303)` | 將各語言的歷史 org 改名說明寫入暫存目錄中的 `doc/README.zh-TW.md`、`doc/README.zh-CN.md` 與 `doc/README.ja.md`，掃描須以 exit 0 結束。將同樣的行寫入 `notes.md` 第一行時，須以 exit 1 結束並印出 `notes.md:1`。 |
 | `check_stale_naming.py: example_demo、legacy_ui_mode_ignored、no_upstream_submodule、readme_operator_claims、runtime_boot_smoke、runtime_default_cmd 六份回歸 spec 含 usd-viewer 與 VIEWER_UI_MODE 放行為 exit 0，同樣內容出現在 other_spec.bats 則 exit 1 (#303)` | 將同一行含有 `usd-viewer` 與 `VIEWER_UI_MODE` 的內容寫入 `test/bats/smoke/devel-test/` 下六份回歸 spec 的對應路徑，掃描須以 exit 0 結束。將同一行寫入同目錄下的 `other_spec.bats` 時，須以 exit 1 結束並印出 `other_spec.bats:1`。 |
 | `check_stale_naming.py: 以映像內真實的 checker 設定、本 spec、README、CHANGELOG、workflows 依 repo 路徑組成樹掃描為 exit 0 (#303)` | 將測試映像內的 `/ci`、本 spec、README、三份翻譯 README、CHANGELOG 與 workflows 複製到暫存樹中對應的 repo 相對路徑。確認掃描清單包含 `stale_naming.json`、`check_stale_naming.py` 與 `stale_naming.bats`，確保實際掃描這些檔案。掃描須以 exit 0 結束且無輸出，驗證出貨設定會放行設定檔與本 spec 必須包含的舊名稱。 |
+| `check_stale_naming.py: 測試下限檔掃描為 exit 0 且無輸出，同一行出現在 notes.md 則 exit 1 並指名 notes.md:1 (#302)` | 將測試映像內的 `/floor/test-floor.json` 複製到暫存樹的 `test/test-floor.json`，確認掃描清單包含該路徑，再用映像內的 checker 與設定驗證掃描以 exit 0 結束且無輸出。將含 `no_usd_viewer_dist.bats` 的原始行寫入 `notes.md` 後，掃描須以 exit 1 結束並印出 `notes.md:1`。 |
 
 ## test/bats/smoke/devel-test/python_coverage_gate.bats (4)
 
