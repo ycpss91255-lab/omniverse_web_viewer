@@ -103,3 +103,15 @@ test('judgeInboundVideo pairs the one video report present on both sides by id, 
   assert.equal(replaced.ok, false);
   assert.equal(replaced.framesDecodedDelta, null);
 });
+
+test('judgeInboundVideo fails when freezeCount goes backwards from 8 to 7 even though framesDecoded grows 41 to 42', () => {
+  const video = { id: 'IT01V3333', type: 'inbound-rtp', kind: 'video', framesDecoded: 41, freezeCount: 8 };
+  const before = [['IT01V3333', video]];
+  const after = [['IT01V3333', { ...video, framesDecoded: 42, freezeCount: 7 }]];
+
+  const verdict = judgeInboundVideo(before, after, THRESHOLDS);
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.framesDecodedDelta, 1);
+  assert.equal(verdict.failures.length, 1);
+  assert.notEqual(verdict.failures[0], 'freezeCount increased');
+});

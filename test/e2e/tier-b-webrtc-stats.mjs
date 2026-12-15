@@ -41,6 +41,8 @@ export function judgeInboundVideo(before, after, thresholds) {
   }
   if (freezeCountDelta !== null && freezeCountDelta > thresholds.maxFreezeCountDelta) {
     failures.push('freezeCount increased');
+  } else if (freezeCountDelta !== null && freezeCountDelta < 0) {
+    failures.push('freezeCount went backwards');
   }
   return { ok: failures.length === 0, framesDecodedDelta, freezeCountDelta, failures };
 }
