@@ -122,6 +122,8 @@ docker run --rm -d --name owv \
 | `MEDIA_PORT` | null（協商） | WebRTC 媒體埠 — 未設定則透過 SDP 協商，設定則固定（D1，僅 `stream-only` 應用程式適用） |
 | `SERVE_PORT` | `5173` | 靜態檔案伺服器監聽的連接埠 |
 
+`SERVE_PORT` 指定固定的監聽位址。若連接埠已被占用，啟動會失敗，容器會以非零狀態碼結束。日誌會記錄 `EADDRINUSE` 及被占用的連接埠。伺服器不會自動切換連接埠。
+
 `SIGNALING_SERVER`、`SIGNALING_PORT` 與 `MEDIA_PORT` 是被注入的 sentinel：建置會將每個帶有 sentinel 的 chunk 保存為 `*.js.tmpl`，entrypoint 在每次啟動時重新渲染 `*.js.tmpl -> *.js`（具冪等性 — 重啟或數值變更會在下次啟動被採用）。驗證即是逸出處理：無效值會讓容器失敗（`exit 1`），而非烤進壞掉的 JS。會被拒絕的有：`SIGNALING_SERVER` 含 `A-Za-z0-9.-` 以外的字元；`SIGNALING_PORT`、`MEDIA_PORT`、`SERVE_PORT` 任一不是「1..65535 且不帶前導零」的整數 — 因此 `80x`、`0`、`99999`、`049100` 都會失敗。前導零這條不是龜毛：埠的 sentinel 是不帶引號代入的，`049100` 會渲染成裸的 `049100` token，在 strict mode 是 `SyntaxError`，容器啟動正常但檢視器一片黑。`SERVE_PORT` 只在有設定時檢查（`example` stage 用的是 `EXAMPLE_PORT`），且可以是單純的埠號或 `serve -l` 的 endpoint — `SERVE_PORT=tcp://127.0.0.1:5173` 只綁 loopback，這是唯一能讓檢視器不監聽所有介面的方式。支援的形式正好兩種：`<port>` 與 `tcp://<host>:<port>`。`serve -l` 另外還列了兩種，兩種都是「指名拒絕」而非漏掉：UNIX domain socket（`unix:/path/to/socket.sock`）沒有任何本容器的消費方定址得到（瀏覽器打的是 URL，映像自身的 serve 冒煙與兩個 e2e runner 都是 curl `http://127.0.0.1:<port>`），而 Windows 具名管道（`pipe:\\.\pipe\Name`）在發布的 linux/amd64 映像裡根本不可能存在。媒體 sentinel 僅存在於 `stream-only` bundle（其 `streamTarget.json`）。已提供服務的 bundle 只以該次渲染為目標來源：`?server=`/`?port=`/`?media=` query string 僅是 `npm run dev` 的便利功能，build 出來的 bundle 會忽略它，因此無法用一條連結把執行中的 viewer 指向別的主機。
 
 單獨使用 Compose 時，請在 `setup.toml` 的 `[environment]` 表設定 `SIGNALING_SERVER`、`SIGNALING_PORT`、`MEDIA_PORT` 和 `SERVE_PORT`。產生的 `.env` 檔會將這些環境變數傳給 Compose。

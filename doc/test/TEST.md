@@ -430,11 +430,11 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | `GITHUB_SHA appears in success message` | Commit hash propagated to stdout |
 | `step summary is written on success` | `GITHUB_STEP_SUMMARY` file written |
 
-## test/bats/smoke/devel-test/runtime_default_cmd.bats (10)
+## test/bats/smoke/devel-test/runtime_default_cmd.bats (11)
 
 `script/ci/runtime_default_cmd_smoke.sh` 的覆蓋（#115）。這支腳本把 `runtime` stage 的 `ENTRYPOINT` + `CMD` 從 Dockerfile 讀出來、照 Docker 的方式執行，要求 `SERVE_PORT` 回的頁面就是 stream-only 的 `index.html`。`e2e-test` stage（FROM runtime）用真的 image ENV 跑它；這裡證明它分辨得出壞掉的啟動指令。每個壞掉的 Dockerfile 都是從真的 `/lint/Dockerfile` 在單一 stage 內 sed 一行衍生，並檢查確實有改到。
 
-界線：這些 case 在 `devel-test`（FROM devel）裡跑，所以執行的是 `runtime` stage 的 `CMD` / `ENTRYPOINT` 文字，搭配的卻是 `devel` stage 的 ENV 與 `/entrypoint.sh`。它們抓得到 runtime 啟動指令文字的錯誤；runtime stage 自己的 ENV 壞掉（例如刪掉 `ENV SERVE_PORT`）只有 `e2e-test` stage 的那一步抓得到（腳本會因 `SERVE_PORT is unset` 以 exit 2 讓 build 失敗）。
+界線：以下 runtime case 在 `devel-test`（FROM devel）裡跑，所以執行的是 `runtime` stage 的 `CMD` / `ENTRYPOINT` 文字，搭配的卻是 `devel` stage 的 ENV 與 `/entrypoint.sh`。它們抓得到 runtime 啟動指令文字的錯誤；runtime stage 自己的 ENV 壞掉（例如刪掉 `ENV SERVE_PORT`）只有 `e2e-test` stage 的那一步抓得到（腳本會因 `SERVE_PORT is unset` 以 exit 2 讓 build 失敗）。
 
 | Test | Description |
 |------|-------------|
@@ -447,7 +447,8 @@ Refusal-branch coverage for `script/ci/require_attestation.sh`, the shell guard 
 | `a broken CMD in another stage does not change the runtime verdict` | 改壞 `devel` 的 CMD 不影響結果，證明讀的是 `runtime` stage |
 | `a Dockerfile with no runtime stage is a usage error` | 沒有 runtime stage 是 exit 2，不是通過 |
 | `a shell-form runtime CMD is refused rather than guessed at` | 只接受單行 exec form，其他 exit 2 |
-| `a SERVE_PORT that is already answering is refused, not passed` | port 已被佔用時 serve 會換 port，不能拿別人的 200 當通過 |
+| `a SERVE_PORT that is already answering is refused, not passed` | 探針在啟動前已有服務回應時拒絕執行，避免把既有服務的 HTTP 回應算成通過 |
+| `the shipped devel CMD fails startup when SERVE_PORT is already occupied (#318)` | 先占用 `SERVE_PORT`，執行 devel 的啟動指令，確認以非零狀態結束、日誌包含 `EADDRINUSE` 及被占用的連接埠，且沒有成功啟動訊息或新增監聽埠 |
 
 ## test/bats/smoke/devel-test/verify_tier_b_attestation.bats (35)
 
@@ -866,7 +867,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 - 基底啟動腳本有 exec，serve 的父行程就是 init。
 - 基底啟動腳本的複本只移除縮排兩格的 `exec "${@}"` 中的 `exec`，仍以傳入的參數呼叫 main 並載入原有腳本。探針會失敗並指出中間的 bash 父行程（PPid 與 parent comm）。
 
-## test/bats/smoke/devel-test/runtime_boot_smoke.bats (24)
+## test/bats/smoke/devel-test/runtime_boot_smoke.bats (27)
 
 `script/ci/runtime_boot_smoke.sh` 的判斷（#136，ycpss91255-lab/.github#56 第 3 層「系統測試」，做法對齊 isaac#461）。那支腳本照部署方式啟動 runtime：將出貨的 `setup.toml` 的 `[environment]` 暫時換成非 image 預設值 -> `setup.sh apply` -> `build.sh -t runtime` -> `run.sh -t runtime -d`（compose 的 `runtime` service，帶 `env_file`、`init`、`network_mode`、`restart: unless-stopped`），用這次專屬的 compose project 與 image 名稱，然後要求容器在等待期間每次都是 `running` 且 `RestartCount == 0`、`SERVE_PORT` 回 `/app/stream-only/dist/index.html` 的內容、容器內每個鍵的值等於 `setup.toml` 的 `[environment]`、`SIGTERM` 後在時限內結束，最後一律收掉並還原 `setup.toml` 與 `.env.generated`。真的跑一次在 CI 的 `runtime-boot` job；這裡用假的 `docker` / `curl` 與假的 base wrapper 只測判斷。假的 docker 不讀 `setup.toml`，容器的值與 serve 的頁面由各個 case 另外指定，腳本要自己讀出預期值再比。在實際容器中，只有 `runtime-boot` 啟動的 Compose 部署會抓到 Dockerfile 的 CMD（`sh -c "exec serve ..."`）漏掉 `exec` 所造成的行程樹變化，Bats 對這條啟動鏈只檢查 Dockerfile 文字與基底 ENTRYPOINT 的 `exec`。
 
@@ -894,6 +895,9 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `an [environment] value that is not a TOML string is refused` | 讀不懂就拒絕，不猜 |
 | `a setup.toml with no env_N entries is refused` | 沒有東西可比，不能當成一致 |
 | `an invalid project name is refused` | 不合法的 compose project 名稱不帶去 `down` |
+| `runtime-boot: a runtime that exits 0 on an occupied SERVE_PORT fails the run (#318)` | 腳本先用占位容器占用 `SERVE_PORT`，再於同一個網路命名空間以預設 `CMD` 和 `--restart=no` 啟動 runtime image。如果結束碼為 0、日誌中沒有同時包含 `EADDRINUSE` 和連接埠的同一行，或 `RestartCount` 不為 0，測試就失敗 |
+| `runtime-boot: a busy-port runtime that logs a startup message fails the run (#318)` | 模擬 runtime 因連接埠被占用而以非零狀態結束，日誌同時出現 `EADDRINUSE` 和 `Accepting connections`。確認 smoke 腳本指出成功啟動訊息、判定失敗並完成清理 |
+| `runtime-boot: the script header carries no non-directive busy-port comment (#318)` | 用 `grep -F` 在 `script/ci/runtime_boot_smoke.sh` 搜尋 `驗證連接埠被占用時會失敗`；如果腳本還留著這行非指令註解，測試就失敗 |
 | `--print-expected-env reads the shipped setup.toml` | 從出貨的 `setup.toml` 讀出 README 寫的三個鍵 |
 | `the fixture holds exactly the stream-only and decoy app dirs (owv#188)` | 假容器的 `app/` 只有 `stream-only` 與 decoy `other-app` 兩個目錄，不留 owv#155 已移除的 usd-viewer stub |
 

@@ -80,6 +80,15 @@ RUN apt-get update && \
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
     apt-get install -y --no-install-recommends nodejs && \
     npm install -g serve@14.2.6 && \
+    node -e ' \
+      const { readFileSync, writeFileSync } = require("node:fs"); \
+      const bundle = process.argv[1]; \
+      const source = readFileSync(bundle, "utf8"); \
+      const anchor = "if (typeof endpoint.port === \"number\" && !isNaN(endpoint.port) && endpoint.port !== 0) {"; \
+      const matches = source.split(anchor).length - 1; \
+      if (matches !== 1) throw new Error("serve port-switching patch expected 1 match, got " + matches); \
+      writeFileSync(bundle, source.replace(anchor, anchor.replace("if (", "if (!args2[\"--no-port-switching\"] && "))); \
+    ' /usr/lib/node_modules/serve/build/main.js && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
@@ -203,7 +212,7 @@ ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 # stops in 0.24 s with exit code 0. The `${...}` still expand because `sh -c`
 # is still the one doing the expanding; `exec` only replaces the shell with
 # the process it was going to fork.
-CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
+CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT} --no-port-switching"]
 
 ############################## devel ##############################
 # Interactive dev image with the toolchain, sources for in-place builds, and
@@ -251,7 +260,7 @@ ENV SIGNALING_PORT="49100"
 ENV SERVE_PORT="5173"
 
 ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
-CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT}"]
+CMD ["sh", "-c", "exec serve -s /app/stream-only/dist -l ${SERVE_PORT} --no-port-switching"]
 
 ############################## runtime-test ##############################
 # Install-check smoke for the LEAN runtime image. Mirrors `FROM devel AS
