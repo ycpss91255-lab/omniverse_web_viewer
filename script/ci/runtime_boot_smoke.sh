@@ -207,16 +207,23 @@ project_containers() {
     --filter "label=com.docker.compose.service=${SERVICE}" 2>/dev/null || true
 }
 
+remove_busy_port_containers() {
+  local busy_container
+  for busy_container in "${busy_target}" "${busy_squatter}"; do
+    if [[ -n "${busy_container}" ]]; then
+      docker rm -f "${busy_container}" >/dev/null 2>&1 || true
+    fi
+  done
+  busy_target=""
+  busy_squatter=""
+}
+
 cleanup() {
   local rc=$?
-  local leftover busy_container
+  local leftover
   trap - EXIT
   if [[ "${started}" == true ]]; then
-    for busy_container in "${busy_target}" "${busy_squatter}"; do
-      if [[ -n "${busy_container}" ]]; then
-        docker rm -f "${busy_container}" >/dev/null 2>&1 || true
-      fi
-    done
+    remove_busy_port_containers
     log "teardown: down project ${project}"
     compose_smoke down -t 0 --remove-orphans >/dev/null 2>&1 || true
     leftover="$(project_containers)"
@@ -533,6 +540,7 @@ check_busy_port
 boot_and_check
 
 log "teardown: down project ${project} before the second boot"
+remove_busy_port_containers
 compose_smoke down -t 0 --remove-orphans \
   || fail "compose down failed for project ${project} before the second boot"
 leftover="$(project_containers)"

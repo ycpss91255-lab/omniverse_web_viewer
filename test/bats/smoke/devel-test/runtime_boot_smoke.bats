@@ -106,6 +106,7 @@ _write_wrappers() {
     'cp "${root}/setup.toml" "${STUB_STATE}/setup-at-run.toml"' \
     'cp "${root}/setup.toml" "${STUB_STATE}/setup-at-run.${boot}.toml"' \
     'if [ "${boot}" -ge 2 ]; then' \
+    '  cp "${STUB_STATE}/docker.argv" "${STUB_STATE}/docker-before-boot.${boot}.argv"' \
     '  rm -f "${STUB_STATE}/removed" "${STUB_STATE}/killed"' \
     '  bundle="${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js"' \
     '  if [ -f "${bundle}.boot${boot}" ]; then' \
@@ -133,9 +134,13 @@ _write_docker_stub() {
     'shift || true' \
     'case "${sub}" in' \
     '  ps)' \
+    '    if [ -n "${STUB_NO_CONTAINER:-}" ]; then exit 0; fi' \
     '    if [ -f "${state}/started" ] && [ ! -f "${state}/removed" ]; then' \
     '      echo stubcid' \
     '    fi' \
+    '    for cid in busycid squattercid; do' \
+    '      if [ -f "${state}/${cid}" ]; then echo "${cid}"; fi' \
+    '    done' \
     '    ;;' \
     '  inspect)' \
     '    [ -f "${state}/removed" ] && exit 1' \
@@ -190,10 +195,25 @@ _write_docker_stub() {
     '    fi' \
     '    ;;' \
     '  kill) : > "${state}/killed" ;;' \
-    '  compose | rm) : > "${state}/removed" ;;' \
+    '  compose) : > "${state}/removed" ;;' \
+    '  rm)' \
+    '    for cid in "$@"; do' \
+    '      case "${cid}" in' \
+    '        busycid | squattercid) rm -f "${state}/${cid}" ;;' \
+    '        stubcid) : > "${state}/removed" ;;' \
+    '      esac' \
+    '    done' \
+    '    ;;' \
     '  run)' \
     '    case " $* " in' \
-    '      *" -d "*) echo busycid ;;' \
+    '      *" -d --entrypoint node "*)' \
+    '        : > "${state}/squattercid"' \
+    '        echo squattercid' \
+    '        ;;' \
+    '      *" -d "*)' \
+    '        : > "${state}/busycid"' \
+    '        echo busycid' \
+    '        ;;' \
     '    esac' \
     '    ;;' \
     '  wait) echo "${STUB_BUSY_EXIT:-1}" ;;' \
@@ -278,6 +298,16 @@ _assert_torn_down() {
   run cat "${STUB_STATE}/boots"
   assert_success
   assert_output "2"
+}
+
+@test "runtime-boot: removes both busy-port containers before the second boot" {
+  _smoke
+  assert_success
+  assert_output --partial "[runtime-boot] OK: both runtime boots passed"
+  run cat "${STUB_STATE}/docker-before-boot.2.argv"
+  assert_success
+  assert_line "rm -f busycid"
+  assert_line "rm -f squattercid"
 }
 
 @test "runtime-boot: a second boot pins MEDIA_PORT from setup.toml and the container and bundle follow" {

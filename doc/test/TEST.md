@@ -904,7 +904,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 - 基底啟動腳本有 exec，serve 的父行程就是 init。
 - 基底啟動腳本的複本只移除縮排兩格的 `exec "${@}"` 中的 `exec`，仍以傳入的參數呼叫 main 並載入原有腳本。探針會失敗並指出中間的 bash 父行程（PPid 與 parent comm）。
 
-## test/bats/smoke/devel-test/runtime_boot_smoke.bats (30)
+## test/bats/smoke/devel-test/runtime_boot_smoke.bats (31)
 
 `script/ci/runtime_boot_smoke.sh` 的判斷（#136，ycpss91255-lab/.github#56 第 3 層「系統測試」，做法對齊 isaac#461）。腳本暫時覆寫出貨的 `setup.toml`，以專屬的 Compose project 與映像名稱照部署方式啟動 runtime 兩次。第一次保留 `MEDIA_PORT=`，執行 `setup.sh apply`、`build.sh -t runtime` 與 `run.sh -t runtime -d`。移除第一個容器後，將 `MEDIA_PORT` 設為 `47998`，重新套用設定並用同一映像啟動。兩次都要求容器在等待期間維持 `running` 且 `RestartCount == 0`、`SERVE_PORT` 回傳 `/app/stream-only/dist/index.html`、容器環境符合 `setup.toml`、`serve` 是 init 的直接子行程，且容器在收到 `SIGTERM` 後如期結束。bundle 的 media slot 須分別為裸 `null` 和數字 `47998`，且兩次都不得殘留 `__OWV_MEDIA_PORT__`。結束時清理容器並還原 `setup.toml` 與 `.env.generated`。CI 的 `runtime-boot` job 執行實際部署，Bats 使用假的 `docker`、`curl` 與 base wrapper。假的 docker 不讀 `setup.toml`，容器的值與 serve 的頁面由各個 case 另外指定，腳本要自己讀出預期值再比。在實際容器中，只有 `runtime-boot` 啟動的 Compose 部署會抓到 Dockerfile 的 CMD（`sh -c "exec serve ..."`）漏掉 `exec` 所造成的行程樹變化，Bats 對這條啟動鏈只檢查 Dockerfile 文字與基底 ENTRYPOINT 的 `exec`。
 
@@ -912,6 +912,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 |------|-------------|
 | `the shipped setup.toml booting as deployed passes` | 出貨的 `setup.toml`，全部條件成立；也確認 wrapper 以 `apply`、`-t runtime`、`-t runtime -d` 被呼叫，並且收掉 |
 | `minified media slot ignores earlier matches in both boots` | 壓縮 bundle 的 `frameLoss=="number"` 與另一個作用域的 `s=5` 都出現在 media slot 之前。確認依 template 上下文找到真正的 `s=null` 與 `s=47998`，即使上下文含有 `$`、`.` 和被替換的 signaling port |
+| `removes both busy-port containers before the second boot` | 假 Docker 在 `compose down` 後仍列出兩個連接埠占用測試容器，直到各自被 `docker rm` 移除。確認兩次啟動都通過，且第二次執行 `run.sh` 前的 `docker.argv` 已記錄兩筆移除指令 |
 | `a second boot pins MEDIA_PORT from setup.toml and the container and bundle follow` | 確認兩次啟動時的 `setup.toml` 分別寫入 `MEDIA_PORT=` 與 `MEDIA_PORT=47998`，容器環境與 bundle 隨之更新，套用設定兩次、建置一次，並完成清理 |
 | `another way of writing the same [environment] passes` | 第二種人類寫法：literal 字串、等號兩側沒有空白、行尾註解、`env_` 以外的鍵被忽略（和 `setup.sh` 一樣） |
 | `a tcp:// SERVE_PORT is probed on its own port` | 保留 `tcp://<host>:<port>` 的 host，改用 5199 探測 |

@@ -104,6 +104,7 @@
 - standalone `setup.toml` 新增 `env_4 = "MEDIA_PORT="`（空值 = 經 SDP 協商），可用設定檔調整 media port；runtime-boot 的 `--print-expected-env` 會印出 `MEDIA_PORT=`（owv#322）。 runtime-boot 也會檢查 bundle 的 media slot：`MEDIA_PORT` 為空時須為裸 `null`，且渲染後的 bundle 不得殘留 `__OWV_MEDIA_PORT__`。
 - CI：runtime-boot 建置一次映像，先以空的 `MEDIA_PORT` 啟動並驗證 bundle 為裸 `null`，移除容器後再套用 `MEDIA_PORT=47998`，確認第二次啟動的容器環境與 bundle 都使用該值（owv#322）。
 - CI：runtime-boot 依 template 的上下文定位壓縮 bundle 的 media slot，避免將前面的比較式或其他作用域的同名變數誤判為 slot（owv#322）。
+- CI：runtime-boot 在兩次啟動之間執行 `compose down` 前會先移除連接埠占用測試的兩個容器，避免殘留容器阻擋第二次啟動（owv#322）。
 - Runtime / devel：`SERVE_PORT` 被占用時，容器以非零狀態碼結束，日誌會記錄 `EADDRINUSE` 及被占用的連接埠。serve 不再自動切換連接埠（owv#318）。`runtime_boot_smoke.sh` 現在會在連接埠已被占用時啟動 runtime image，並要求容器以非零狀態碼結束，日誌須有一行同時記錄 `EADDRINUSE` 和該連接埠，且不得出現 `Accepting connections` 成功啟動訊息。
 - 文件：修正 `TEST.md` 的 coverage 門檻說明，補列已啟用的 JS 與 Python 90% 行覆蓋率門檻及執行階段（owv#301）。
 - CI：Tier B 的 producer 與 viewer 容器不再使用 `--network=host`（closes #167）。以前 Kit 的 signaling / media port 綁在 runner 主機的網路空間，同主機上別的 job 的 Kit 串流會撞車（NVST_R_BUSY）。現在 producer 走自己的網路空間（預設 bridge、不發佈任何 port），viewer 以 `--network container:<producer>` 加入同一個網路空間、仍連 127.0.0.1；原本探測主機 port 是否空閒的 `_pick_port` 因前提消失而移除，serve / signaling 改用固定預設 5399 / 49399（仍可由 `TIER_B_SERVE_PORT` / `TIER_B_SIGNAL_PORT` 覆寫）。新增 bats 測試對實際 `docker run` 參數斷言：沒有 host network、沒有發佈 port；producer 不指定網路、viewer 為 `--network container:<producer>` 且仍連 127.0.0.1；主機上真的有 listener 佔住 5399 / 49399 時 driver 照常通過；driver 不建立任何 docker network。Kit 在非 host 網路下的 ICE / media 是否正常，只有 GPU 上的 Tier B 實跑能證明，見 PR 連結的 run。
