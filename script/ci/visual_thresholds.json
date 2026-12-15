@@ -4,5 +4,8 @@
   "minBrightFraction": 0.1,
   "patchColor": [255,0,255],
   "patchTolerance": 64,
-  "minPatchFraction": 0.016
+  "minPatchFraction": 0.016,
+  "webrtcStatsWindowMs": 5000,
+  "minFramesDecodedDelta": 1,
+  "maxFreezeCountDelta": 0
 }

@@ -10,6 +10,7 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
+- Tier B 新增 WebRTC getStats 判定模組 `tier-b-webrtc-stats.mjs`（owv#290）。`runStatsWindow` 會取樣兩次、寫入取樣與判定結果，並在解碼影格增量低於門檻時回傳失敗。`visual_thresholds.json` 新增 `webrtcStatsWindowMs`、`minFramesDecodedDelta` 與 `maxFreezeCountDelta`。Spec 接線將於後續提交完成。
 - 新增 `test/test-floor.json`，設定 Bats、Node 和 Playwright 各套件的測試數量下限，並隨 `devel-test` 映像提供於 `/floor/test-floor.json`。降低下限須另立 commit 並說明原因，詳見 `doc/test/TEST.md` 的測試收集數量下限章節。 (owv#302)
 - `check_test_floor.py check` 依階段加總各套件的案例數，低於下限時回報套件 ID 與 `actual < required` 並以狀態碼 1 結束。 (owv#302)
 - `check_test_floor.py check` 對 Bats 檢查報告是否缺少宣告檔案或有檔案收集數為零，對 Node 檢查每個宣告檔案的通過數，對 Playwright 讀取各專案的 JSON 報告並檢查宣告檔案。缺少報告或檔案、Bats 收集數為零或 Node 通過數為零時，回報套件 ID 並以狀態碼 1 結束。 (owv#302)

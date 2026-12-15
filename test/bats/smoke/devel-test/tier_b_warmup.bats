@@ -29,6 +29,12 @@ setup() {
   assert_success
 }
 
+@test "tier_b_warmup: webrtc stats unit tests pass (node --test)" {
+  run env NODE_TEST_FLOOR_REPORT=/tmp/owv-floor-reports/webrtc-stats.json \
+    node --test --test-reporter=/ci/node_test_floor.mjs "${E2E}/tier-b-webrtc-stats.test.mjs"
+  assert_success
+}
+
 # why: The tests only prove the module; the gate is the spec, so the spec must
 # take its warm-up from the module and not keep a loop of its own
 @test "tier_b_warmup: the spec takes its warm-up from the module" {
