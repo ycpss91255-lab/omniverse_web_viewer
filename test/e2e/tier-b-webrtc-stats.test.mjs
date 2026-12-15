@@ -78,3 +78,28 @@ test('judgeInboundVideo fails when freezeCount rises 7 to 8 during a decoding wi
   assert.equal(passed.ok, true);
   assert.deepEqual(passed.failures, []);
 });
+
+test('judgeInboundVideo pairs the one video report present on both sides by id, ignoring audio and unmatched video reports in any order', () => {
+  const audio = { id: 'IT01A1111', type: 'inbound-rtp', kind: 'audio', packetsReceived: 10 };
+  const target = { id: 'IT01V3333', type: 'inbound-rtp', kind: 'video', framesDecoded: 41 };
+  const stale = { id: 'IT01V4444', type: 'inbound-rtp', kind: 'video', framesDecoded: 10 };
+  const fresh = { id: 'IT01V5555', type: 'inbound-rtp', kind: 'video', framesDecoded: 500 };
+  const before = [['IT01A1111', audio], ['IT01V3333', target], ['IT01V4444', stale]];
+  const after = [
+    ['IT01V5555', fresh],
+    ['IT01A1111', { ...audio, packetsReceived: 20 }],
+    ['IT01V3333', { ...target, framesDecoded: 42 }],
+  ];
+
+  const paired = judgeInboundVideo(before, after, THRESHOLDS);
+  assert.equal(paired.ok, true);
+  assert.equal(paired.framesDecodedDelta, 1);
+
+  const replaced = judgeInboundVideo(
+    [['IT01V3333', target]],
+    [['IT01V5555', fresh]],
+    THRESHOLDS,
+  );
+  assert.equal(replaced.ok, false);
+  assert.equal(replaced.framesDecodedDelta, null);
+});

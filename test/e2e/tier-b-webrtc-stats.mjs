@@ -3,10 +3,10 @@ function isInboundVideo([, report]) {
 }
 
 export function judgeInboundVideo(before, after, thresholds) {
-  const beforeVideo = before.find(isInboundVideo);
-  const afterVideo = after.find(isInboundVideo);
+  const beforeVideos = new Map(before.filter(isInboundVideo));
+  const afterVideos = new Map(after.filter(isInboundVideo));
 
-  if (!beforeVideo || !afterVideo) {
+  if (!beforeVideos.size || !afterVideos.size) {
     return {
       ok: false,
       framesDecodedDelta: null,
@@ -15,18 +15,22 @@ export function judgeInboundVideo(before, after, thresholds) {
     };
   }
 
-  if (beforeVideo[0] !== afterVideo[0]) {
+  const commonIds = [...beforeVideos.keys()].filter(id => afterVideos.has(id));
+  if (commonIds.length !== 1) {
     return {
       ok: false,
       framesDecodedDelta: null,
       freezeCountDelta: null,
-      failures: ['Inbound video report IDs differ'],
+      failures: [commonIds.length ? 'Ambiguous inbound video reports' : 'Inbound video report IDs differ'],
     };
   }
 
-  const framesDecodedDelta = afterVideo[1].framesDecoded - beforeVideo[1].framesDecoded;
-  const beforeFreezeCount = beforeVideo[1].freezeCount;
-  const afterFreezeCount = afterVideo[1].freezeCount;
+  const [id] = commonIds;
+  const beforeVideo = beforeVideos.get(id);
+  const afterVideo = afterVideos.get(id);
+  const framesDecodedDelta = afterVideo.framesDecoded - beforeVideo.framesDecoded;
+  const beforeFreezeCount = beforeVideo.freezeCount;
+  const afterFreezeCount = afterVideo.freezeCount;
   const freezeCountDelta = Number.isFinite(beforeFreezeCount) && Number.isFinite(afterFreezeCount)
     ? afterFreezeCount - beforeFreezeCount
     : null;
