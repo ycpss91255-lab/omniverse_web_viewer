@@ -433,3 +433,40 @@ test('non-regular file falls back to index', async (context) => {
   assert.equal(root.status, 200);
   assert.deepEqual(root.body, index);
 });
+
+test('rejects repeated slashes', async (context) => {
+  const base = mkdtempSync(join(tmpdir(), 'static-server-'));
+  context.after(() => rmSync(base, { recursive: true, force: true }));
+  const distRoot = join(base, 'dist');
+  const index = Buffer.from('<!doctype html><title>index</title>');
+  const app = Buffer.from('console.log(1);');
+  const marker = 'OUTSIDE-MARKER-7f3a';
+  mkdirSync(distRoot);
+  mkdirSync(join(distRoot, 'assets'));
+  writeFileSync(join(distRoot, 'index.html'), index);
+  writeFileSync(join(distRoot, 'assets', 'app.js'), app);
+  writeFileSync(join(base, 'secret.txt'), marker);
+
+  const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+  const rejectedPaths = [
+    '/assets//app.js',
+    '/a//b',
+    '/session//42',
+    '//assets/app.js',
+    '/assets///app.js',
+  ];
+  for (const path of rejectedPaths) {
+    const { response, body } = await fetchFile(server, path, { raw: true });
+
+    assert.equal(response.statusCode, 400, `${path}: expected status 400`);
+    assert.ok(!body.includes(marker), `${path}: response contains outside marker bytes`);
+    assert.notDeepEqual(body, index, `${path}: response contains the index.html bytes`);
+  }
+
+  for (const path of ['/assets/app.js', '/assets/app.js?v=1']) {
+    const { response, body } = await fetchFile(server, path, { raw: true });
+
+    assert.equal(response.statusCode, 200, `${path}: expected status 200`);
+    assert.deepEqual(body, app, `${path}: expected the app.js bytes`);
+  }
+});
