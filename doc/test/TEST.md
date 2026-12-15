@@ -567,7 +567,8 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 ## 測試收集數量下限（test/test-floor.json）
 
 - `test/test-floor.json` 獨立於 `TEST.md`，每個套件都有 `id`、`runner`（`bats`、`node` 或 `playwright`）、`stage`、`min` 和 `files`。Tier B 設定 `"count": "collected"`，因為執行需要 GPU，hosted CI 透過 `--list` 收集案例。
-- Dockerfile 的 `devel-test` 檢查 `bats-repo`、`bats-base`、`node-warmup`、`node-producer-loss`，`stream-only-build` 檢查 `node-stream-core`、`node-stream-only`，`example` 檢查 `node-example`，`e2e-test` 檢查 `chromium`、`chromium-loopback`、`chromium-tier-b`。`changes` job 無條件執行 `check_test_floor.py inventory`，略過 `node_modules`、`.git` 及上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍清查 `.base/dist/test` 及其餘路徑，並檢查 `unassigned`、`duplicate`、`stale` 和 `basename collision`。
+- Dockerfile 的 `devel-test` 檢查 `bats-repo`、`bats-base`、`node-warmup`、`node-producer-loss`、`node-static-server`，`stream-only-build` 檢查 `node-stream-core`、`node-stream-only`，`example` 檢查 `node-example`，`e2e-test` 檢查 `chromium`、`chromium-loopback`、`chromium-tier-b`。`changes` job 無條件執行 `check_test_floor.py inventory`，略過 `node_modules`、`.git` 及上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍清查 `.base/dist/test` 及其餘路徑，並檢查 `unassigned`、`duplicate`、`stale` 和 `basename collision`。
+- `devel-test` 執行靜態伺服器測試的 RUN 會寫入 `/tmp/owv-floor-reports/static-server.json`。下限檢查前，該報告會以相對於 `/static-server` 的檔案路徑為鍵，與 warmup 及 producer-loss 的報告合併至 `node.json`。
 - 各階段以 `check --record PATH` 在下限檢查通過後原子寫入 JSON 記錄，內容包含下限檔的 SHA-256 摘要、階段名稱與各套件的計數。`example` 在建置範例前掛載其餘階段的記錄，以 `verify-records --floor F --records DIR`（可重複指定 `--records`）驗證四個階段的記錄。缺少記錄、摘要或階段不符、套件 ID 集合不符，或計數不是達到下限的整數時，會在 stderr 回報階段並以狀態碼 1 結束。
 - Bats 以 `bats --count` 計算收集的案例，使用 `skip` 的案例仍會計入。Node 計算通過的案例。Playwright hosted 專案計算已完成且未跳過的案例，重試在 JSON 報告中仍是同一筆案例，因此只計一次。Tier B 計算收集的案例。
 - 清查略過上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍掃描 `.base/dist/test` 中匯出的測試及其餘路徑。`bats-base` 包含 `.base/dist/test/bats/smoke/` 下的 4 個檔案。若 `just base upgrade` 變更這些檔案或案例數，須在該升級 PR 更新下限設定。
@@ -717,7 +718,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `wiring: static server coverage refuses threshold below 90` | 靜態伺服器的 coverage RUN 若將 `--test-coverage-lines` 設為低於 90（`=89` 與 `89` 兩種寫法），或缺少該參數，都必須被擋並點名 `below 90`，否則調低門檻後 build 仍可能通過 |
 | `wiring: static server coverage requires module include` | 靜態伺服器的 coverage RUN 必須以 `--test-coverage-include` 將 `script/static-server.mjs` 納入 coverage 範圍，接受等號或空格分隔 |
 | `wiring: static server coverage refuses exclude` | 靜態伺服器的 coverage RUN 若加入 `--test-coverage-exclude`（等號或空格兩種寫法，含 glob）必須被擋並點名 `denominator`，否則該模組可被移出 coverage 分母 |
-| `wiring: static server gate accepts equivalent spellings of the RUN` | 接受以空格分隔旗標與值的 shell 形式，以及使用 JSON 陣列的 exec 形式 |
+| `wiring: static server gate accepts equivalent spellings of the RUN` | 接受以空格分隔 coverage 旗標與值的 shell 形式、使用 JSON 陣列的 exec 形式，以及對調兩組 reporter 旗標的寫法 |
 
 ## test/bats/smoke/devel-test/release_gate_workflow.bats (242)
 
@@ -1040,7 +1041,7 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 
 ## test/static-server.test.mjs (16, node --test)
 
-Runs in `devel-test` from `/static-server` with `node --test --experimental-test-coverage --test-coverage-include=script/static-server.mjs --test-coverage-lines=90 test/static-server.test.mjs` (owv#320).
+`devel-test` 在 `/static-server` 執行 `node --test`，使用 `--experimental-test-coverage`、`--test-coverage-include=script/static-server.mjs` 及 `--test-coverage-lines=90` 檢查靜態伺服器的行覆蓋率（owv#320）。
 
 | Case | What it verifies |
 |---|---|

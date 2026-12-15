@@ -582,7 +582,10 @@ ARG USER
 USER "${USER}"
 
 WORKDIR /static-server
-RUN node --test --experimental-test-coverage --test-coverage-include=script/static-server.mjs --test-coverage-lines=90 test/static-server.test.mjs
+RUN mkdir -p /tmp/owv-floor-reports
+ENV NODE_TEST_FLOOR_REPORT=/tmp/owv-floor-reports/static-server.json
+RUN node --test --experimental-test-coverage --test-coverage-include=script/static-server.mjs --test-coverage-lines=90 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=/ci/node_test_floor.mjs --test-reporter-destination=/tmp/owv-floor-reports/static-server.tap test/static-server.test.mjs
+ENV NODE_TEST_FLOOR_REPORT=
 WORKDIR /lint
 
 # ONE bats run, measured, then the gate. `coverage report` exits non-zero
@@ -597,8 +600,8 @@ RUN --mount=type=bind,from=ctx-listing,source=/ctx,target=/ctx-snapshot,readonly
 # hadolint ignore=DL3059
 RUN python3 -c 'import json; from pathlib import Path; \
     reports = Path("/tmp/owv-floor-reports"); \
-    files = {Path(path).relative_to("/tierb").as_posix(): count \
-             for name in ("warmup.json", "producer-loss.json") \
+    files = {Path(path).relative_to(root).as_posix(): count \
+             for name, root in (("warmup.json", "/tierb"), ("producer-loss.json", "/tierb"), ("static-server.json", "/static-server")) \
              for path, count in json.loads((reports / name).read_text())["files"].items()}; \
     (reports / "node.json").write_text(json.dumps({"files": files}))' && \
     python3 /ci/check_test_floor.py collect-bats --smoke-dir /smoke_test --floor /floor/test-floor.json --out /tmp/owv-floor-reports/bats.json && \

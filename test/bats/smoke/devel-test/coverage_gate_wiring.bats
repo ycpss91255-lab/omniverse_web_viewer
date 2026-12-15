@@ -382,7 +382,8 @@ _ss_gate_ok() {
   local expr
   local -a exprs=(
     's# --test-coverage-include=# --test-coverage-include #; s# --test-coverage-lines=# --test-coverage-lines #'
-    's#^RUN node (--test) (--experimental-test-coverage) (--test-coverage-include=[^ ]+) (--test-coverage-lines=[^ ]+) (test/static-server\.test\.mjs)$#RUN ["node", "\1", "\2", "\3", "\4", "\5"]#'
+    '/^RUN node --test .* test\/static-server\.test\.mjs$/ { s#^RUN[[:space:]]+##; s#[[:space:]]+#", "#g; s#^.*$#RUN ["&"]#; }'
+    '/^RUN node --test .* test\/static-server\.test\.mjs$/s# (--test-reporter=spec --test-reporter-destination=stdout) (--test-reporter=/ci/node_test_floor\.mjs --test-reporter-destination=/tmp/owv-floor-reports/static-server\.tap)# \2 \1#'
   )
   for expr in "${exprs[@]}"; do
     _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" "${expr}"
