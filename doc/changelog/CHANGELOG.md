@@ -10,6 +10,16 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
+- 新增僅使用 Node.js 內建模組的靜態伺服器 `script/static-server.mjs`，提供 dist 目錄中的檔案。
+- 依檔案副檔名設定 MIME 類型。dist 內的符號連結依目標檔案的副檔名設定 `Content-Type`。
+- 找不到對應檔案，或對應路徑是 FIFO 等非一般檔案時，回傳 `index.html`。
+- 原始請求目標未以 `/` 開頭、百分比編碼無效，或路徑解碼一次後含有 `..` 區段、空字元、`//` 或反斜線時，回傳 HTTP 400。
+- 符號連結指向 dist 根目錄外時，回傳 HTTP 403，本文為空。
+- GET、HEAD 以外的方法（含未知方法及小寫方法）會收到 HTTP 405，附上 `Allow: GET, HEAD` 與 `Content-Length: 0`，本文為空。
+- dist 缺少一般檔案形式的 `index.html` 時，所有請求皆回傳 HTTP 404，且回應不洩漏 dist 路徑。
+- `test/static-server.test.mjs` 新增 17 項測試，並由 `test/test-floor.json` 的 `node-static-server` 套件計入測試數量下限。
+- `devel-test` 以 `--experimental-test-coverage` 與 `--test-coverage-lines=90` 執行靜態伺服器測試，將該模組納入覆蓋率分母。
+- 執行環境目前仍使用 `serve`，預計於 owv#329 接入新模組（Refs owv#320）。
 - 新增 `test/test-floor.json`，設定 Bats、Node 和 Playwright 各套件的測試數量下限，並隨 `devel-test` 映像提供於 `/floor/test-floor.json`。降低下限須另立 commit 並說明原因，詳見 `doc/test/TEST.md` 的測試收集數量下限章節。 (owv#302)
 - `check_test_floor.py check` 依階段加總各套件的案例數，低於下限時回報套件 ID 與 `actual < required` 並以狀態碼 1 結束。 (owv#302)
 - `check_test_floor.py check` 對 Bats 檢查報告是否缺少宣告檔案或有檔案收集數為零，對 Node 檢查每個宣告檔案的通過數，對 Playwright 讀取各專案的 JSON 報告並檢查宣告檔案。缺少報告或檔案、Bats 收集數為零或 Node 通過數為零時，回報套件 ID 並以狀態碼 1 結束。 (owv#302)

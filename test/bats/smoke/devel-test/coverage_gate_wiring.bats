@@ -284,3 +284,160 @@ _mutate() {
   assert_failure
   assert_output --partial "unmasked"
 }
+
+_ss_gate_ok() {
+  local instrs runs run lines path_re=' ([^ ]*/)?test/static-server\.test\.mjs'
+  instrs="$(_instructions "$1" devel-test)"
+  if [ -z "${instrs}" ]; then
+    echo "ss-gate: no devel-test stage in $1" >&2
+    return 1
+  fi
+  instrs="$(sed -E '/^RUN \[ *"[^"\\, ]+"( *, *"[^"\\, ]+")* *\] *$/ {
+    s/^RUN \[ *"/RUN /
+    s/" *, *"/ /g
+    s/" *\] *$//
+  }' <<<"${instrs}")"
+  if ! runs="$(grep -E '^RUN (cd /static-server && )?node --test ' <<<"${instrs}" |
+    grep -E ' --experimental-test-coverage( |$)' |
+    grep -E "${path_re}( |;|$)")"; then
+    echo "ss-gate: no RUN executes test/static-server.test.mjs under --experimental-test-coverage" >&2
+    return 1
+  fi
+  if grep -qEv "${path_re} *$" <<<"${runs}"; then
+    echo "ss-gate: static server coverage RUN masks its exit status" >&2
+    return 1
+  fi
+  while IFS= read -r run; do
+    lines="$(grep -oE ' --test-coverage-lines[= ][^ ]*' <<<"${run}")"
+    if grep -qE ' --test-coverage-exclude[= ]' <<<"${run}"; then
+      echo "ss-gate: static server coverage RUN excludes files from the coverage denominator" >&2
+      return 1
+    fi
+    if [[ ! "${lines}" =~ ^\ --test-coverage-lines[=\ ]0*(9[0-9]|[1-9][0-9]{2,})$ ]]; then
+      echo "ss-gate: static server coverage threshold below 90 (or missing)" >&2
+      return 1
+    fi
+    if ! grep -qE ' --test-coverage-include[= ]script/static-server\.mjs( |$)' <<<"${run}"; then
+      echo "ss-gate: static server coverage RUN does not include script/static-server.mjs" >&2
+      return 1
+    fi
+  done <<<"${runs}"
+}
+
+_ss_copy_ok() {
+  local instrs
+  instrs="$(_instructions "$1" devel-test)"
+  if ! sed -nE '/^COPY / {
+    s/^COPY (--[[:alnum:]-]+=[^ ]+ +)*/COPY /
+    /^COPY \[ *"[^"\\, ]+"( *, *"[^"\\, ]+")+ *\] *$/ {
+      s/^COPY \[ *"/COPY /
+      s/" *, *"/ /g
+      s/" *\] *$//
+    }
+    p
+  }' <<<"${instrs}" | awk '
+    $NF ~ /^\/static-server\/script(\/|$)/ {
+      for (i = 2; i < NF; i++) {
+        if ($i != "script/static-server.mjs") exit 1
+        count++
+      }
+    }
+    END { if (count != 1) exit 1 }
+  '; then
+    echo "ss-copy: expected exactly one literal script/static-server.mjs source for /static-server/script/" >&2
+    return 1
+  fi
+}
+
+@test "wiring: static server module is copied by literal path" {
+  local copy
+  local copy_re='^COPY script/static-server\.mjs /static-server/script/$'
+  run _ss_copy_ok "${DOCKERFILE}"
+  assert_success
+
+  for copy in \
+    'COPY script/static-server.mjs* /static-server/script/' \
+    'COPY script/static-server.m?s /static-server/script/' \
+    'COPY script/*.mjs /static-server/script/' \
+    'COPY ["script/static-server.mjs*", "/static-server/script/"]' \
+    'COPY --chown=1000:1000 script/static-server.mjs script/*.mjs /static-server/script/'; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" "s#${copy_re}#${copy}#"
+    run _ss_copy_ok "${TMP}/Dockerfile"
+    assert_failure
+    assert_output --partial "literal"
+  done
+
+  for copy in \
+    'COPY ["script/static-server.mjs", "/static-server/script/"]' \
+    'COPY --chown=1000:1000 --from=source ["script/static-server.mjs", "/static-server/script/"]'; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" "s#${copy_re}#${copy}#"
+    run _ss_copy_ok "${TMP}/Dockerfile"
+    assert_success
+  done
+}
+
+@test "wiring: static server coverage RUN exists" {
+  run _ss_gate_ok "${DOCKERFILE}"
+  assert_success
+}
+
+@test "wiring: static server coverage refuses masking" {
+  local suffix
+  local -a suffixes=(' || true' '; true' ' || :' ' | cat')
+  for suffix in "${suffixes[@]}"; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" \
+      's#(^RUN node --test .*test/static-server\.test\.mjs)$#\1'"${suffix}"'#'
+    run _ss_gate_ok "${TMP}/Dockerfile"
+    assert_failure
+    assert_output --partial "mask"
+  done
+}
+
+@test "wiring: static server coverage refuses threshold below 90" {
+  local spelling
+  local -a spellings=('--test-coverage-lines=89' '--test-coverage-lines 89')
+  for spelling in "${spellings[@]}"; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" \
+      's#--test-coverage-lines=90#'"${spelling}"'#'
+    run _ss_gate_ok "${TMP}/Dockerfile"
+    assert_failure
+    assert_output --partial "below 90"
+  done
+}
+
+@test "wiring: static server coverage requires module include" {
+  _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" 's# --test-coverage-include=script/static-server\.mjs##'
+  run _ss_gate_ok "${TMP}/Dockerfile"
+  assert_failure
+  assert_output --partial "script/static-server.mjs"
+}
+
+@test "wiring: static server coverage refuses exclude" {
+  local spelling
+  local -a spellings=(
+    '--test-coverage-exclude=script/static-server.mjs'
+    '--test-coverage-exclude script/static-server.mjs'
+    '--test-coverage-exclude=script/*.mjs'
+  )
+  for spelling in "${spellings[@]}"; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" \
+      '/^RUN .* test\/static-server\.test\.mjs$/s# --experimental-test-coverage#& '"${spelling}"'#'
+    run _ss_gate_ok "${TMP}/Dockerfile"
+    assert_failure
+    assert_output --partial "denominator"
+  done
+}
+
+@test "wiring: static server gate accepts equivalent spellings of the RUN" {
+  local expr
+  local -a exprs=(
+    's# --test-coverage-include=# --test-coverage-include #; s# --test-coverage-lines=# --test-coverage-lines #'
+    '/^RUN node --test .* test\/static-server\.test\.mjs$/ { s#^RUN[[:space:]]+##; s#[[:space:]]+#", "#g; s#^.*$#RUN ["&"]#; }'
+    '/^RUN node --test .* test\/static-server\.test\.mjs$/s# (--test-reporter=spec --test-reporter-destination=stdout) (--test-reporter=/ci/node_test_floor\.mjs --test-reporter-destination=/tmp/owv-floor-reports/static-server\.tap)# \2 \1#'
+  )
+  for expr in "${exprs[@]}"; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" "${expr}"
+    run _ss_gate_ok "${TMP}/Dockerfile"
+    assert_success
+  done
+}
