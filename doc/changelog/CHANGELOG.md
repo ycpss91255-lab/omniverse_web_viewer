@@ -17,7 +17,7 @@
 - 符號連結指向 dist 根目錄外時，回傳 HTTP 403，本文為空。
 - GET、HEAD 以外的方法（含未知方法及小寫方法）會收到 HTTP 405，附上 `Allow: GET, HEAD` 與 `Content-Length: 0`，本文為空。
 - dist 缺少一般檔案形式的 `index.html` 時，所有請求皆回傳 HTTP 404，且回應不洩漏 dist 路徑。
-- `test/static-server.test.mjs` 新增 16 項測試，並由 `test/test-floor.json` 的 `node-static-server` 套件計入測試數量下限。
+- `test/static-server.test.mjs` 新增 17 項測試，並由 `test/test-floor.json` 的 `node-static-server` 套件計入測試數量下限。
 - `devel-test` 以 `--experimental-test-coverage` 與 `--test-coverage-lines=90` 執行靜態伺服器測試，將該模組納入覆蓋率分母。
 - 執行環境目前仍使用 `serve`，預計於 owv#329 接入新模組（Refs owv#320）。
 - 新增 `test/test-floor.json`，設定 Bats、Node 和 Playwright 各套件的測試數量下限，並隨 `devel-test` 映像提供於 `/floor/test-floor.json`。降低下限須另立 commit 並說明原因，詳見 `doc/test/TEST.md` 的測試收集數量下限章節。 (owv#302)

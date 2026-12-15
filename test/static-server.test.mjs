@@ -167,6 +167,25 @@ test('SPA route serves index', async () => {
   }
 });
 
+test('missing file-like path serves index', async () => {
+  const server = await startServer(after);
+  const expectedBody = readFileSync(join(DIST_ROOT, 'index.html'));
+  const contentType = 'text/html; charset=utf-8';
+
+  for (const path of ['/missing.js', '/assets/missing.css', '/missing.png']) {
+    const { response, body } = await fetchFile(server, path);
+    assert.equal(response.statusCode, 200, `GET ${path}: expected status 200`);
+    assert.deepEqual(body, expectedBody, `GET ${path}: expected index.html bytes`);
+    assert.equal(response.headers['content-type'], contentType, `GET ${path}: expected HTML content type`);
+
+    const head = await rawRequest(server, `HEAD ${path} HTTP/1.1`);
+    assert.equal(head.status, 200, `HEAD ${path}: expected status 200`);
+    assert.equal(head.headers['content-type'], contentType, `HEAD ${path}: expected HTML content type`);
+    assert.equal(head.headers['content-length'], String(expectedBody.length), `HEAD ${path}: expected index.html byte length`);
+    assert.equal(head.body.length, 0, `HEAD ${path}: expected an empty body`);
+  }
+});
+
 test('rejects literal parent traversal', async (context) => {
   const base = mkdtempSync(join(tmpdir(), 'static-server-'));
   context.after(() => rmSync(base, { recursive: true, force: true }));

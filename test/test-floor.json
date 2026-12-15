@@ -109,7 +109,7 @@
       "id": "node-static-server",
       "runner": "node",
       "stage": "devel-test",
-      "min": 16,
+      "min": 17,
       "files": [
         "test/static-server.test.mjs"
       ]
