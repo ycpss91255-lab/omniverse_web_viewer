@@ -40,9 +40,10 @@ export function createStaticServer(distRoot) {
     const index = join(distRoot, 'index.html');
 
     async function serveResolvedFile(file) {
+      let resolvedFile;
       let body;
       try {
-        const resolvedFile = await realpath(file);
+        resolvedFile = await realpath(file);
         const root = await realpath(distRoot);
         const rootPrefix = root.endsWith(sep) ? root : root + sep;
         if (resolvedFile !== root && !resolvedFile.startsWith(rootPrefix)) {
@@ -61,7 +62,7 @@ export function createStaticServer(distRoot) {
         return;
       }
 
-      const contentType = contentTypes[extname(file).toLowerCase()];
+      const contentType = contentTypes[extname(resolvedFile).toLowerCase()];
       if (contentType) {
         response.setHeader('Content-Type', contentType);
       }

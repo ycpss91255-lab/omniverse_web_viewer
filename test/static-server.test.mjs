@@ -470,3 +470,32 @@ test('rejects repeated slashes', async (context) => {
     assert.deepEqual(body, app, `${path}: expected the app.js bytes`);
   }
 });
+
+test('serves in-dist symlink with target content type', async (context) => {
+  const base = mkdtempSync(join(tmpdir(), 'static-server-'));
+  context.after(() => rmSync(base, { recursive: true, force: true }));
+  const distRoot = join(base, 'dist');
+  const index = Buffer.from('<!doctype html><title>index</title>');
+  const real = Buffer.from('INSIDE-CONTENT-1');
+  mkdirSync(distRoot);
+  mkdirSync(join(distRoot, 'sub'));
+  writeFileSync(join(distRoot, 'index.html'), index);
+  writeFileSync(join(distRoot, 'real.txt'), real);
+  symlinkSync(join(distRoot, 'real.txt'), join(distRoot, 'alias.js'));
+  symlinkSync(join(distRoot, 'real.txt'), join(distRoot, 'alias.html'));
+  symlinkSync('index.html', join(distRoot, 'page.js'));
+
+  const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+  const cases = [
+    ['/alias.js', 'text/plain; charset=utf-8', real],
+    ['/alias.html', 'text/plain; charset=utf-8', real],
+    ['/page.js', 'text/html; charset=utf-8', index],
+  ];
+  for (const [path, contentType, expectedBody] of cases) {
+    const { response, body } = await fetchFile(server, path, { raw: true });
+
+    assert.equal(response.statusCode, 200, `${path}: expected status 200`);
+    assert.equal(response.headers['content-type'], contentType, `${path}: expected target Content-Type`);
+    assert.deepEqual(body, expectedBody, `${path}: expected target file bytes`);
+  }
+});
