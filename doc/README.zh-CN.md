@@ -49,7 +49,10 @@ just docker run -t runtime -d
 env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
+env_4 = "MEDIA_PORT="
 ```
+
+`MEDIA_PORT` 留空时会通过 SDP 协商媒体端口，填入 1 到 65535 且不带前导零的整数即可固定媒体端口。
 
 `env_N = KEY=VALUE` 是语法，不是排版风格：`setup.sh` 只收集以 `env_` 开头的
 键，这个 section 里不是这个形状的键会被**静默丢弃，且 exit 0、没有任何警告**。
@@ -173,7 +176,7 @@ CI 强制检查测试收集数量的下限。`test/test-floor.json` 设置各套
 
 同一个 job 现在**每次推 tag 也会运行**，而且 GitHub Release 与 GHCR image 都以它作为前置关卡：没有为该 commit 验证过画面，就不会发布任何版本。这里刻意没有保留任何强制放行的开关 — GPU runner 不可用时，release 会被拦下来，而不是在未验证的情况下发布。
 
-另外还有一个 `runtime-boot` job（hosted runner，不需要 GPU，运行范围与 build 相同：改到文档以外内容的 PR、merge queue 的每一笔、push 到 `main`、每个 tag），按部署方式启动 `runtime`：用 repo 出货的 `setup.toml` 运行 `setup.sh`，再以本次专属的 compose project 执行 `run.sh -t runtime -d`（#136）。它要求容器保持 `running` 且 `RestartCount` 为 0、`SERVE_PORT` 返回所选 app 的 `index.html`、`[environment]` 的每个值原样出现在容器内、发送 `SIGTERM` 后会结束，最后一律清理。build 阶段的 smoke 从不启动 compose service，所以像 `SERVE_PORT=` 空值这种 `setup.toml` 写错，以前 CI 照样是绿的、部署出去的容器却一直重启。Release 与 image 也以这个 job 为前提。本地运行：`bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` 上已经有服务在响应时会拒绝启动）。`--print-expected-env` 参数打印的是 repo 出货的 `setup.toml` 的值，CI 比对的则是临时覆盖后的值。`script/ci/serve_parentage.sh` 检查 `serve` 是 init 的直接子进程（丢了 `exec` 会多一层 shell，HTTP 却照样返回 200）。
+另外还有一个 `runtime-boot` job（hosted runner，不需要 GPU，运行范围与 build 相同：改到文档以外内容的 PR、merge queue 的每一笔、push 到 `main`、每个 tag），按部署方式启动 `runtime`：用 repo 出货的 `setup.toml` 运行 `setup.sh`，再以本次专属的 compose project 执行 `run.sh -t runtime -d`（#136）。它只构建一次镜像，移除第一个容器后重新应用配置并启动第二次。两次都确认容器收到配置中的 `MEDIA_PORT`，且 bundle 第一次将空值渲染为裸 `null`，第二次渲染为数字 `47998`。每次都要求容器保持 `running` 且 `RestartCount` 为 0、`SERVE_PORT` 返回所选 app 的 `index.html`、`[environment]` 的每个值原样出现在容器内、发送 `SIGTERM` 后会结束，最后一律清理。build 阶段的 smoke 从不启动 compose service，所以像 `SERVE_PORT=` 空值这种 `setup.toml` 写错，以前 CI 照样是绿的、部署出去的容器却一直重启。Release 与 image 也以这个 job 为前提。本地运行：`bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` 上已经有服务在响应时会拒绝启动）。`--print-expected-env` 参数打印的是 repo 出货的 `setup.toml` 的值，CI 比对的则是临时覆盖后的值。`script/ci/serve_parentage.sh` 检查 `serve` 是 init 的直接子进程（丢了 `exec` 会多一层 shell，HTTP 却照样返回 200）。
 
 在具备 GPU 的主机上也可以在本地运行同一套验收：
 

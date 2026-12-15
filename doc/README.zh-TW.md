@@ -49,7 +49,10 @@ just docker run -t runtime -d
 env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
+env_4 = "MEDIA_PORT="
 ```
+
+`MEDIA_PORT` 留空時會透過 SDP 協商媒體埠，填入 1 到 65535 且不帶前導零的整數即可固定媒體埠。
 
 `env_N = KEY=VALUE` 是文法，不是排版風格：`setup.sh` 只收集開頭為 `env_` 的
 鍵，這個 section 裡不是這個形狀的鍵會被**靜默丟棄，且 exit 0、無任何警告**。
@@ -173,7 +176,7 @@ CI 強制檢查測試收集數量的下限。`test/test-floor.json` 設定各套
 
 同一個 job 現在**每次推 tag 也會跑**，而且 GitHub Release 與 GHCR image 都以它為前置關卡：沒有替該 commit 驗證過畫面，就不會發佈任何版本。這裡刻意沒有留任何強制放行的開關 — GPU runner 不可用時，release 會被擋下來，而不是在未驗證的情況下發佈。
 
-另外還有一個 `runtime-boot` job（hosted runner，不需要 GPU，執行範圍與 build 相同：改到文件以外內容的 PR、merge queue 的每一筆、push 到 `main`、每個 tag），照部署方式啟動 `runtime`：用 repo 出貨的 `setup.toml` 跑 `setup.sh`，再以這次專屬的 compose project 執行 `run.sh -t runtime -d`（#136）。它要求容器維持 `running` 且 `RestartCount` 為 0、`SERVE_PORT` 回所選 app 的 `index.html`、`[environment]` 的每個值原樣出現在容器內、送 `SIGTERM` 後會結束，最後一律收掉。build 階段的 smoke 從不啟動 compose service，所以像 `SERVE_PORT=` 空值這種 `setup.toml` 寫錯，以前 CI 照樣綠、部署出去的容器卻一直重啟。Release 與 image 也以這個 job 為前提。本機執行：`bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` 上已經有服務在回應時會拒絕啟動）。`--print-expected-env` 旗標印出的是 repo 出貨的 `setup.toml` 的值，CI 比對的則是暫時覆寫後的值。`script/ci/serve_parentage.sh` 檢查 `serve` 是 init 的直接子行程（掉了 `exec` 會多一層 shell，HTTP 卻照樣回 200）。
+另外還有一個 `runtime-boot` job（hosted runner，不需要 GPU，執行範圍與 build 相同：改到文件以外內容的 PR、merge queue 的每一筆、push 到 `main`、每個 tag），照部署方式啟動 `runtime`：用 repo 出貨的 `setup.toml` 跑 `setup.sh`，再以這次專屬的 compose project 執行 `run.sh -t runtime -d`（#136）。它只建置一次映像，移除第一個容器後重新套用設定並啟動第二次。兩次都確認容器收到設定的 `MEDIA_PORT`，且 bundle 第一次將空值渲染為裸 `null`，第二次渲染為數字 `47998`。每次都要求容器維持 `running` 且 `RestartCount` 為 0、`SERVE_PORT` 回所選 app 的 `index.html`、`[environment]` 的每個值原樣出現在容器內、送 `SIGTERM` 後會結束，最後一律收掉。build 階段的 smoke 從不啟動 compose service，所以像 `SERVE_PORT=` 空值這種 `setup.toml` 寫錯，以前 CI 照樣綠、部署出去的容器卻一直重啟。Release 與 image 也以這個 job 為前提。本機執行：`bash script/ci/runtime_boot_smoke.sh`（`SERVE_PORT` 上已經有服務在回應時會拒絕啟動）。`--print-expected-env` 旗標印出的是 repo 出貨的 `setup.toml` 的值，CI 比對的則是暫時覆寫後的值。`script/ci/serve_parentage.sh` 檢查 `serve` 是 init 的直接子行程（掉了 `exec` 會多一層 shell，HTTP 卻照樣回 200）。
 
 在有 GPU 的主機上也可以在本機跑同一套驗收：
 
