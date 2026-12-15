@@ -53,6 +53,8 @@ TEST_MEDIA_PORT="47998"
 E2E_PROJECTS=(chromium chromium-loopback)
 
 server_pid=""
+signaling_pids=()
+signaling_dir=""
 
 wait_for_port() {
   local url="$1"
@@ -126,7 +128,7 @@ run_mode() {
       OWV_EXPECT_PORT="${TEST_SIGNALING_PORT}" \
       OWV_EXPECT_MEDIA="${media_port}" \
       PLAYWRIGHT_JSON_OUTPUT_FILE="${FLOOR_REPORT_DIR}/playwright-${project}.json" \
-        npx playwright test --project="${project}" --grep-invert "signaling constructor" --reporter=list,json
+        npx playwright test --project="${project}" --reporter=list,json
     ) || rc=$?
     if [ "${rc}" -ne 0 ]; then
       break
@@ -137,39 +139,54 @@ run_mode() {
   return "${rc}"
 }
 
-run_signaling_case() {
-  local host="$1"
-  local protocol="$2"
-  local serve_port="$3"
-  local base_url="http://127.0.0.1:${serve_port}"
-  local log_file="/tmp/serve-signaling-${serve_port}.log"
-
-  env SIGNALING_SERVER="${host}" SIGNALING_PROTOCOL="${protocol}" \
-    SIGNALING_PORT=49177 MEDIA_PORT="${TEST_MEDIA_PORT}" SERVE_PORT="${serve_port}" "${ENTRYPOINT}" \
-    serve -s /app/stream-only/dist -l "${serve_port}" >"${log_file}" 2>&1 &
-  server_pid="$!"
-
-  if ! wait_for_port "${base_url}"; then
-    cat "${log_file}" >&2 || true
-    stop_server
-    return 1
-  fi
-
-  local rc=0
-  (
-    cd "${E2E_DIR}"
-    OWV_SIGNALING_URL="${base_url}" \
-    OWV_EXPECT_SERVER="${host}" \
-    OWV_EXPECT_PORT=49177 \
-    PLAYWRIGHT_JSON_OUTPUT_FILE="${FLOOR_REPORT_DIR}/playwright-signaling-${serve_port}.json" \
-      npx playwright test --project=chromium --grep "signaling constructor" --reporter=list,json
-  ) || rc=$?
-
+stop_all() {
   stop_server
-  return "${rc}"
+  local pid
+  for pid in "${signaling_pids[@]}"; do
+    kill "${pid}" 2>/dev/null || true
+  done
+  for pid in "${signaling_pids[@]}"; do
+    wait "${pid}" 2>/dev/null || true
+  done
+  signaling_pids=()
+  if [ -n "${signaling_dir}" ]; then
+    rm -rf -- "${signaling_dir}"
+    signaling_dir=""
+  fi
 }
 
-trap stop_server EXIT
+start_signaling_cases() {
+  signaling_dir="$(mktemp -d /tmp/owv-signaling.XXXXXX)"
+  local name host protocol port copy base_url log_file
+  local cases_json="{"
+  while read -r name host protocol port; do
+    copy="${signaling_dir}/${name}"
+    base_url="http://127.0.0.1:${port}"
+    log_file="/tmp/serve-signaling-${port}.log"
+
+    env SIGNALING_SERVER="${host}" SIGNALING_PROTOCOL="${protocol}" \
+      SIGNALING_PORT="${TEST_SIGNALING_PORT}" MEDIA_PORT="${TEST_MEDIA_PORT}" \
+      SERVE_PORT="${port}" "${ENTRYPOINT}" true
+    cp -a /app/stream-only/dist "${copy}"
+    serve -s "${copy}" -l "${port}" >"${log_file}" 2>&1 &
+    signaling_pids+=("$!")
+
+    if ! wait_for_port "${base_url}"; then
+      cat "${log_file}" >&2 || true
+      return 1
+    fi
+    cases_json+="\"${name}\":\"${base_url}\","
+  done <<EOF
+localhost-ws localhost ws 5175
+localhost-wss localhost wss 5176
+ipv4-ws ${TEST_SERVER} ws 5177
+ipv4-wss ${TEST_SERVER} wss 5178
+hostname-wss kit.example.test wss 5179
+EOF
+  export OWV_SIGNALING_CASES="${cases_json%,}}"
+}
+
+trap stop_all EXIT
 mkdir -p "${FLOOR_REPORT_DIR}"
 
 # Tier B 的 spec 只在 GPU host 上執行，但它能不能被「載入」不需要 GPU。
@@ -185,8 +202,10 @@ echo "=== e2e: load check for the GPU-only Tier B spec (no run) ==="
     npx playwright test --list --project=chromium-tier-b --reporter=json
 )
 
+start_signaling_cases
+
 # stream-only, with MEDIA_PORT pinned (D1: asserts the media knob round-trips).
 run_mode "stream-only" 5174 "${TEST_MEDIA_PORT}"
-run_signaling_case "kit.example.test" "wss" 5175
+stop_all
 
 echo "=== e2e: all modes passed ==="

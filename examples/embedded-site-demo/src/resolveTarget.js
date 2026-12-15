@@ -27,6 +27,8 @@
 // non-numeric value is sanitized to null (omit + SDP-negotiate, D1) rather than
 // passed on to throw.
 
+const UNRENDERED = /^__[A-Z_]+__$/i;
+
 function sanitizeMedia(value) {
   return /^\d+$/.test(String(value ?? '')) ? value : null;
 }
@@ -40,7 +42,7 @@ function sanitizeMedia(value) {
 export function resolveTarget(search, target, allowQueryOverride = false) {
   const params = new URLSearchParams(allowQueryOverride ? search || '' : '');
   const protocol = target.signalingProtocol;
-  const signalingProtocol = protocol === '__OWV_SIGNALING_PROTOCOL__' ? 'ws' : (protocol ?? 'ws');
+  const signalingProtocol = protocol == null || (typeof protocol === 'string' && UNRENDERED.test(protocol)) ? 'ws' : protocol;
   if (signalingProtocol !== 'ws' && signalingProtocol !== 'wss') {
     throw new Error(`resolveTarget: invalid signalingProtocol ${JSON.stringify(signalingProtocol)} (expected ws or wss)`);
   }

@@ -38,7 +38,9 @@ declare global {
 }
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
-const SIGNALING_URL = process.env.OWV_SIGNALING_URL || '';
+const SIGNALING_CASES: Partial<Record<string, string>> = JSON.parse(
+  process.env.OWV_SIGNALING_CASES ?? '{}',
+);
 const EXPECT_SERVER = process.env.OWV_EXPECT_SERVER || '';
 const EXPECT_PORT = process.env.OWV_EXPECT_PORT || '';
 const EXPECT_MEDIA = process.env.OWV_EXPECT_MEDIA; // optional
@@ -173,11 +175,12 @@ test('stream-only dials the injected target', async ({ page }) => {
   expect(pageErrors, `uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
 });
 
-test('signaling constructor hostname wss', async ({ page }) => {
-  expect(SIGNALING_URL, 'OWV_SIGNALING_URL must be set').not.toBe('');
+async function expectSignalingConstructor(page: Page, caseName: string, expectedUrl: string): Promise<void> {
+  const pageUrl = SIGNALING_CASES[caseName] ?? '';
+  expect(pageUrl, `OWV_SIGNALING_CASES must include ${caseName}`).not.toBe('');
 
   await installDialRecorders(page);
-  await page.goto(SIGNALING_URL, { waitUntil: 'domcontentloaded' });
+  await page.goto(pageUrl, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(
     () => window.__OWV_DIALS__.ws.some((u) => u.includes('/sign_in')),
     undefined,
@@ -188,5 +191,25 @@ test('signaling constructor hostname wss', async ({ page }) => {
     .filter((u) => u.includes('/sign_in'))
     .map((u) => u.split('?')[0]);
   expect(signIn.length).toBeGreaterThan(0);
-  expect(new Set(signIn)).toEqual(new Set(['wss://kit.example.test:49177/sign_in']));
+  expect(new Set(signIn)).toEqual(new Set([expectedUrl]));
+}
+
+test('signaling constructor localhost ws', async ({ page }) => {
+  await expectSignalingConstructor(page, 'localhost-ws', 'ws://localhost:49177/sign_in');
+});
+
+test('signaling constructor localhost wss', async ({ page }) => {
+  await expectSignalingConstructor(page, 'localhost-wss', 'wss://localhost:49177/sign_in');
+});
+
+test('signaling constructor IPv4 ws', async ({ page }) => {
+  await expectSignalingConstructor(page, 'ipv4-ws', 'ws://203.0.113.7:49177/sign_in');
+});
+
+test('signaling constructor IPv4 wss', async ({ page }) => {
+  await expectSignalingConstructor(page, 'ipv4-wss', 'wss://203.0.113.7:49177/sign_in');
+});
+
+test('signaling constructor hostname wss', async ({ page }) => {
+  await expectSignalingConstructor(page, 'hostname-wss', 'wss://kit.example.test:49177/sign_in');
 });

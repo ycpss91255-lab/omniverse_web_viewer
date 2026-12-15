@@ -426,6 +426,12 @@ read_signaling_protocol() {
   assert_output --partial "SIGNALING_PROTOCOL"
 }
 
+@test "the protocol sentinel occurs exactly once in the bundle template" {
+  run bash -o pipefail -c 'grep -ohF "__OWV_SIGNALING_PROTOCOL__" "$@" | wc -l' _ "${STREAM_ASSETS}"/*.js.tmpl
+  assert_success
+  assert_output "1"
+}
+
 @test "SIGNALING_PROTOCOL renders ws and wss" {
   local protocol
   for protocol in ws wss; do

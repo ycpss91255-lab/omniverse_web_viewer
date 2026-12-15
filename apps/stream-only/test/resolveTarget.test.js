@@ -93,3 +93,12 @@ test('treats the unrendered protocol sentinel as ws', () => {
   const r = resolveTarget('', { ...TARGET, signalingProtocol: '__OWV_SIGNALING_PROTOCOL__' });
   assert.equal(r.signalingProtocol, 'ws');
 });
+
+test('treats any unrendered placeholder as ws', () => {
+  for (const signalingProtocol of ['__OWV_SIGNALING_PROTOCOL__', '__OWV_ANYTHING__', '__ws__']) {
+    assert.equal(resolveTarget('', { ...TARGET, signalingProtocol }).signalingProtocol, 'ws');
+  }
+  for (const signalingProtocol of ['ws__', '__ws', '__WS__x']) {
+    assert.throws(() => resolveTarget('', { ...TARGET, signalingProtocol }), /signalingProtocol/);
+  }
+});
