@@ -41,7 +41,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `packages/stream-core/test/`（`node --test`） | 1 `unit` | NVIDIA streaming library 經 `_lib` seam 換成替身，registry-free；`manifest.test.js` 只讀 `package.json` |
 | `apps/stream-only/test/`（`node --test`） | 1 `unit` | `resolveTarget`、`streamStatus` 的輸入（target、frame 事件、library 回呼）由測試注入，不載入 NVIDIA streaming library、不需要 Vite；`manifest.test.js` 只讀兩個 manifest 比對 major |
 | `examples/embedded-site-demo/test/`（`node --test`，經 `example_demo.bats` 在映像內執行） | 1 `unit` | 只測 example 自己的 `resolveTarget` |
-| `test/static-server.test.mjs`（`node --test`，在 `devel-test` 執行） | 2 `integration` | 透過 HTTP 驗證靜態伺服器回傳實際建置的 stream-only 入口頁及 dist 檔案的內容與 MIME 類型 |
+| `test/static-server.test.mjs`（`node --test`，在 `devel-test` 執行） | 3 `integration` | 透過 HTTP 驗證靜態伺服器回傳實際建置的 stream-only 入口頁及 dist 檔案的內容與 MIME 類型，並在 SPA 路徑找不到檔案時回傳入口頁 |
 | `derive_image_tag.bats` | 1 `unit` | 單一腳本 `derive_image_tag.sh`，輸入是 ref 表 |
 | `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
 | `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
@@ -976,7 +976,7 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 - `detectionToleranceMs: poll x samples + stop grace, from the given limits (owv#237)` -- `{1000, 5, 2000}` gives 7000 and `{500, 4, 1000}` gives 3000 (hand-written worked literals), so the helper is not a hard-coded 7000.
 - `producer-loss-limits.json: poll and samples equal the app's FRAME_STALL_* exports, grace is 2000 ms (owv#237)` -- `script/ci/producer-loss-limits.json`, the one file the spec and the driver read the detection tolerance from, must carry `frameStallPollMs` / `frameStallSamples` equal to the app's `FRAME_STALL_POLL_MS` / `FRAME_STALL_SAMPLES` exports and `stopGraceMs` 2000 (the driver's `docker stop --time 2`), so a changed app constant fails a test instead of silently skewing Tier B. The `devel-test` stage copies the file to `/tierb/script/ci/`.
 
-## test/static-server.test.mjs (2, node --test)
+## test/static-server.test.mjs (3, node --test)
 
 Runs in `devel-test` with `node --test /static-server/test/static-server.test.mjs` (owv#320).
 
@@ -984,6 +984,7 @@ Runs in `devel-test` with `node --test /static-server/test/static-server.test.mj
 |---|---|
 | `root serves index` | `GET /` returns HTTP 200 and the exact bytes of `/app/stream-only/dist/index.html`. The body is nonempty and starts with an HTML doctype after leading whitespace is removed. |
 | `dist MIME types` | Every regular file under `/app/stream-only/dist` returns HTTP 200, its exact bytes, and the `Content-Type` specified by a literal extension table. Responses for `.tmpl` omit `Content-Type`. The test cross-checks the table against the installed `serve-handler`'s `mime-types` dependency and fails on any extension missing from the table. |
+| `SPA route serves index` | Missing nested routes and a missing path with a query string return HTTP 200, the exact bytes of `index.html`, and `Content-Type: text/html; charset=utf-8`. |
 
 ## test/e2e/ (11, Playwright + headless Chromium)
 

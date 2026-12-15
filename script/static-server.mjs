@@ -30,18 +30,27 @@ export function createStaticServer(distRoot) {
       return;
     }
 
-    const file = join(distRoot, path === '/' ? 'index.html' : path);
-    readFile(file, (error, body) => {
-      if (error) {
-        response.writeHead(path === '/' ? 500 : 404).end();
-        return;
-      }
+    const index = join(distRoot, 'index.html');
 
-      const contentType = contentTypes[extname(file).toLowerCase()];
-      if (contentType) {
-        response.setHeader('Content-Type', contentType);
-      }
-      response.writeHead(200).end(body);
-    });
+    function serveFile(file) {
+      readFile(file, (error, body) => {
+        if (error) {
+          if (file !== index && ['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code)) {
+            serveFile(index);
+            return;
+          }
+          response.writeHead(path === '/' ? 500 : 404).end();
+          return;
+        }
+
+        const contentType = contentTypes[extname(file).toLowerCase()];
+        if (contentType) {
+          response.setHeader('Content-Type', contentType);
+        }
+        response.writeHead(200).end(body);
+      });
+    }
+
+    serveFile(path === '/' ? index : join(distRoot, path));
   });
 }

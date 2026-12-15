@@ -112,3 +112,16 @@ test('dist MIME types', async (context) => {
 
   assert.equal(failures.length, 0, failures.join('\n'));
 });
+
+test('SPA route serves index', async () => {
+  const server = await startServer(after);
+  const expectedBody = readFileSync(join(DIST_ROOT, 'index.html'));
+
+  for (const path of ['/session/42', '/a/b/c/deep', '/viewer?mode=full']) {
+    const { response, body } = await fetchFile(server, path);
+
+    assert.equal(response.statusCode, 200, `${path}: expected status 200`);
+    assert.deepEqual(body, expectedBody, `${path}: expected index.html bytes`);
+    assert.equal(response.headers['content-type'], 'text/html; charset=utf-8', `${path}: expected HTML content type`);
+  }
+});
