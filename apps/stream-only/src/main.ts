@@ -46,8 +46,7 @@ function start(): void {
       `${(err as Error).message}\n` +
         (import.meta.env.DEV
           ? 'Set the target: open ?server=<ip>&port=<port> (dev server only).'
-          : 'Set the target: run the container with SIGNALING_SERVER / ' +
-            'host.yaml configured.'),
+          : 'Set the target: run the container with SIGNALING_SERVER configured.'),
       true,
     );
     return;

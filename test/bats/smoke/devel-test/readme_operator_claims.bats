@@ -130,28 +130,6 @@ _environment_block() {
   assert_failure
 }
 
-# why: Operators should be able to copy the shipped host example without
-# picking up the removed viewer mode selector in YAML or in a comment.
-@test "shipped host.yaml.example offers no ui_mode selector (owv#154)" {
-  local example=/doc/host.yaml.example
-  [ -f "${example}" ]
-
-  python3 -c '
-import sys
-import yaml
-
-with open(sys.argv[1], encoding="utf-8") as source:
-    config = yaml.safe_load(source)
-
-viewer = config.get("viewer") if isinstance(config, dict) else None
-if isinstance(viewer, dict) and "ui_mode" in viewer:
-    sys.exit("host.yaml.example contains viewer.ui_mode")
-' "${example}"
-
-  run grep -nF 'VIEWER_UI_MODE' "${example}"
-  assert_equal "${status}" 1
-}
-
 _readme_workflow_heading() {
   case "${1##*/}" in
     README.md) printf '%s\n' '## Use with isaac' '## Troubleshooting' ;;
@@ -179,11 +157,10 @@ _readme_section() {
       if (line == heading) {
         inside = 1
         count++
-        if (mode == "outside") print ""
         next
       }
       if (inside) lines++
-      if ((mode == "body" && inside) || (mode == "outside" && !inside)) print
+      if (mode == "body" && inside) print
     }
     END {
       if (mode == "count") print count + 0
@@ -200,8 +177,8 @@ _readme_fence_lines() {
 }
 
 _readme_paragraphs() {
-  awk -v split_bullets="$1" '
-    /^[[:space:]]*$/ || (split_bullets && /^[-*] /) {
+  awk '
+    /^[[:space:]]*$/ || /^[-*] / {
       if (paragraph != "") print paragraph
       paragraph = ""
     }
@@ -210,14 +187,9 @@ _readme_paragraphs() {
   '
 }
 
-# why: An operator following the isaac workflow, where isaac starts the viewer
-# via `just run stream`, could use the wrong address or signaling port unless
-# the README points to isaac's `network.public_ip` and `livestream.ports.signal`,
-# or miss how to swap the viewer image with `OWV_IMAGE`. All four editions must
-# stay in parity (owv#284).
 @test "readme: all four editions document the isaac viewer workflow" {
   local f headings heading troubleshooting_heading section code token count
-  local rows paragraph troubleshooting failed=0
+  local rows connection failed=0
   local -a missing
   for f in "${READMES[@]}"; do
     missing=()
@@ -241,7 +213,7 @@ _readme_paragraphs() {
       missing+=('fenced OWV_IMAGE= example with a numeric RC tag')
     fi
 
-    for token in 'Viewer:' 'livestream.ports.signal' 'network.public_ip'; do
+    for token in 'Viewer:' 'livestream.ports.signal' 'SIGNALING_SERVER'; do
       if ! grep -qF -- "${token}" <<< "${section}"; then
         missing+=("'${token}' in the isaac section")
       fi
@@ -249,7 +221,7 @@ _readme_paragraphs() {
     if ! grep -qE '\]\(https://github\.com/ycpss91255-lab/isaac(/blob/[^/)]+/README\.md)?#stream-viewer\)' <<< "${section}"; then
       missing+=('Markdown link to the isaac stream-viewer docs')
     fi
-    if ! _readme_fence_lines 0 <<< "${section}" | _readme_paragraphs 1 |
+    if ! _readme_fence_lines 0 <<< "${section}" | _readme_paragraphs |
       grep -F 'OWV_IMAGE' | grep -F 'isaac' >/dev/null; then
       missing+=('a prose paragraph or bullet linking OWV_IMAGE ownership to isaac')
     fi
@@ -264,21 +236,10 @@ _readme_paragraphs() {
       missing+=('exactly one SIGNALING_PORT table row containing livestream.ports.signal')
     fi
 
-    rows="$(_readme_section "${f}" "${heading}" outside | _readme_paragraphs 0 |
-      grep -F 'host.yaml' | grep -F 'network.public_ip' || true)"
-    if [[ -z "${rows}" ]]; then
-      missing+=('host.yaml paragraph outside the isaac section containing network.public_ip')
-    else
-      while IFS= read -r paragraph; do
-        if ! grep -qF 'livestream.ports.signal' <<< "${paragraph}"; then
-          missing+=('livestream.ports.signal in host.yaml paragraph containing network.public_ip')
-        fi
-      done <<< "${rows}"
-    fi
-
-    troubleshooting="$(_readme_section "${f}" "${troubleshooting_heading}" body)"
-    for token in 'network.public_ip' 'livestream.ports.signal'; do
-      if ! grep -qF -- "${token}" <<< "${troubleshooting}"; then
+    connection="$(_readme_section "${f}" "${troubleshooting_heading}" body |
+      _readme_paragraphs | grep -F 'connecting to <server>:<port>...' || true)"
+    for token in 'SIGNALING_SERVER' 'livestream.ports.signal'; do
+      if ! grep -qF -- "${token}" <<< "${connection}"; then
         missing+=("'${token}' under '${troubleshooting_heading}'")
       fi
     done
@@ -363,7 +324,7 @@ _tier_b_pinned_isaac_version() {
     fi
 
     body="$(_readme_section "${f}" "${heading}" body)"
-    mapfile -t bullets < <(printf '%s\n' "${body}" | _readme_paragraphs 1 |
+    mapfile -t bullets < <(printf '%s\n' "${body}" | _readme_paragraphs |
       awk '/^[[:space:]]*- /')
     bullet_count="${#bullets[@]}"
     if [[ "${bullet_count}" != 2 ]]; then

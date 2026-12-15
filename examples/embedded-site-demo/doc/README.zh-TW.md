@@ -30,7 +30,7 @@ just docker run -t example -d
 # then open http://<host-ip>:8080
 ```
 
-entrypoint 會在每次啟動時，從 `SIGNALING_SERVER` / `SIGNALING_PORT` / `MEDIA_PORT`（env）或 `/etc/host.yaml`（`network.public_ip`）代入 `__OWV_SERVER__` / `__OWV_PORT__` / `__OWV_MEDIA_PORT__` 到已建置好的 bundle 中。`just docker run` 是從產生出來的 `.env` 讀這些值 -- 請改 `setup.toml` 的 `[environment]`，再跑一次 `./script/setup.sh apply`。
+entrypoint 會在每次啟動時，從 `SIGNALING_SERVER` / `SIGNALING_PORT` / `MEDIA_PORT`（env）代入 `__OWV_SERVER__` / `__OWV_PORT__` / `__OWV_MEDIA_PORT__` 到已建置好的 bundle 中。`just docker run` 是從產生出來的 `.env` 讀這些值 -- 請改 `setup.toml` 的 `[environment]`，再跑一次 `./script/setup.sh apply`。
 
 若只想針對單次執行指定目標、不動上述兩者，就直接啟動容器（`just docker run` 在 detached 模式下不會轉發 `-e`）：
 

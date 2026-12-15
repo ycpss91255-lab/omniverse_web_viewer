@@ -191,6 +191,13 @@ _write_docker_stub() {
     '    ;;' \
     '  kill) : > "${state}/killed" ;;' \
     '  compose | rm) : > "${state}/removed" ;;' \
+    '  run)' \
+    '    case " $* " in' \
+    '      *" -d "*) echo busycid ;;' \
+    '    esac' \
+    '    ;;' \
+    '  wait) echo "${STUB_BUSY_EXIT:-1}" ;;' \
+    '  logs) echo "Error: listen EADDRINUSE: address already in use 127.0.0.1:5199"; [ -z "${STUB_BUSY_EXTRA_LOG:-}" ] || echo "${STUB_BUSY_EXTRA_LOG}" ;;' \
     '  *) : ;;' \
     'esac' \
     > "${STUB_BIN}/docker"
@@ -531,6 +538,27 @@ _assert_torn_down() {
   assert_failure
 }
 
+@test "runtime-boot: a runtime that exits 0 on an occupied SERVE_PORT fails the run (#318)" {
+  _smoke STUB_BUSY_EXIT=0
+  assert_failure
+  run grep -E '^run .*--network container:[^[:space:]]+' "${STUB_STATE}/docker.argv"
+  assert_success
+  run grep -E -- ' --restart=no( |$)' <<< "${output}"
+  assert_success
+  run grep -E ' SERVE_PORT=tcp://127\.0\.0\.1:5199( |$)' <<< "${output}"
+  assert_success
+  run grep -E " ${PROJECT}/omniverse_web_viewer:runtime( |$)" <<< "${output}"
+  assert_success
+  _assert_torn_down
+}
+
+@test "runtime-boot: a busy-port runtime that logs a startup message fails the run (#318)" {
+  _smoke STUB_BUSY_EXTRA_LOG="INFO: Accepting connections at http://localhost:5199"
+  assert_failure
+  assert_output --partial "runtime logs contain a successful startup message"
+  _assert_torn_down
+}
+
 # why: `--print-expected-env` 從出貨的 setup.toml 讀出 README 寫的三個鍵
 @test "runtime-boot: --print-expected-env reads the shipped setup.toml" {
   run env RUNTIME_BOOT_REPO_ROOT="${FAKE_ROOT}" bash "${SCRIPT}" \
@@ -550,4 +578,9 @@ _assert_torn_down() {
   assert_success
   [ "$(printf '%s\n' "${output}" | sort)" = "$(printf 'other-app\nstream-only\n')" ]
   [ -f "${STUB_APP_ROOT}/app/stream-only/dist/index.html" ]
+}
+
+@test "runtime-boot: the script header carries no non-directive busy-port comment (#318)" {
+  run grep -F -- '驗證連接埠被占用時會失敗' "${SCRIPT}"
+  assert_failure
 }

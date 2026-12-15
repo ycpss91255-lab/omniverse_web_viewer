@@ -406,7 +406,7 @@ _sibling_workflow() {
 # why: `[publish-image-needs-tier-b]` -- an image pushed for a commit whose
 # picture was never verified
 @test "gates: dropping tier-b from publish-image's needs is caught" {
-  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, require-picture-evidence, runtime-boot]/'
+  _mutate 's/needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, verify-release-tree, require-picture-evidence, runtime-boot]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[publish-image-needs-tier-b]"
@@ -461,7 +461,7 @@ _sibling_workflow() {
 # why: `[call-release-needs-tier-b]` -- a Release cut for a commit whose
 # picture was never verified
 @test "gates: dropping tier-b from call-release's needs is caught" {
-  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, require-picture-evidence, runtime-boot]/'
+  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, require-picture-evidence, runtime-boot]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[call-release-needs-tier-b]"
@@ -569,7 +569,7 @@ _sibling_workflow() {
 # `always()` and exists only to ADD a failure; a job that waits on it inherits
 # that `always()`
 @test "gates: making a report-only job a dependency is caught" {
-  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot, release-blocked-report]/'
+  _mutate 's/needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot, release-blocked-report]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[no-job-needs-a-report-only-job]"
@@ -712,7 +712,7 @@ _sibling_workflow() {
 # carries a status function
 @test "gates: a decoy job named after the gate does not satisfy a needs" {
   {
-    sed 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e-summary, require-picture-evidence, runtime-boot]/' \
+    sed 's/needs: \[verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e-summary, require-picture-evidence, runtime-boot]/' \
       "${WORKFLOW}"
     printf '%s\n' \
       "  tier-b-visual-e2e-summary:" \
@@ -738,7 +738,7 @@ _sibling_workflow() {
 # a membership test that keeps the quotes reports a correct workflow as
 # missing its gate
 @test "gates: a quoted needs list is read as the same list" {
-  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: ["verify-tag-shape", "verify-tag-on-main", "call-docker-build", "tier-b-visual-e2e", "require-picture-evidence", "runtime-boot"]/'
+  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: ["verify-tag-shape", "verify-tag-on-main", "verify-release-tree", "call-docker-build", "tier-b-visual-e2e", "require-picture-evidence", "runtime-boot"]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -1403,7 +1403,7 @@ JOB
 # split on whitespace along with the list, and the words in it were reported
 # as jobs that do not exist -- "#", "the", "picture", "gate"
 @test "gates: a trailing comment after needs: is not four missing jobs" {
-  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot]  # the picture gate|'
+  _mutate 's|^    needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot]  # the picture gate|'
   run bash "${CHECK}" "${MUTATED}"
   assert_success
   assert_output --partial "holds the release invariant"
@@ -2453,7 +2453,7 @@ JOB
 }
 
 @test "gates: a publisher dropping the evidence gate from needs is caught" {
-  _mutate 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, runtime-boot]|'
+  _mutate 's|^    needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, runtime-boot]|'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[picture-leaves-evidence]"
@@ -3021,7 +3021,7 @@ jobs:
     steps:
       - run: echo ok'
   # Break main.yaml inside the same directory: the sweep must not lose it.
-  sed -i 's|^    needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release]|' \
+  sed -i 's|^    needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release]|' \
     "${WORKFLOW_DIR}/main.yaml"
   run bash "${CHECK}" "${WORKFLOW_DIR}"
   assert_failure 1
@@ -3225,7 +3225,7 @@ YAML
 # why: `[publish-image-needs-runtime-boot]` -- 沒有照部署方式啟動過的 runtime
 # image 不能推上 GHCR
 @test "gates: dropping runtime-boot from publish-image's needs is caught" {
-  _mutate 's/needs: \[call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence]/'
+  _mutate 's/needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[publish-image-needs-runtime-boot]"
@@ -3259,7 +3259,7 @@ YAML
 # why: `[call-release-needs-runtime-boot]` -- 沒有照部署方式啟動過的版本不能
 # 切 Release
 @test "gates: dropping runtime-boot from call-release's needs is caught" {
-  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence]/'
+  _mutate 's/needs: \[verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]/needs: [verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[call-release-needs-runtime-boot]"
@@ -3268,7 +3268,7 @@ YAML
 # why: `[gate-needs-runtime-boot]` -- gate 不 needs 它，PR 與 merge queue 上
 # 它失敗也不會紅
 @test "gates: dropping runtime-boot from gate's needs is caught" {
-  _mutate 's/needs: \[changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e\]/needs: [changes, commit-attribution, call-docker-build, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]/'
+  _mutate 's/needs: \[changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, verify-release-tree, tier-b-visual-e2e\]/needs: [changes, commit-attribution, call-docker-build, verify-tag-shape, verify-tag-on-main, verify-release-tree, tier-b-visual-e2e]/'
   run bash "${CHECK}" "${MUTATED}"
   assert_failure 1
   assert_output --partial "[gate-needs-runtime-boot]"
@@ -3518,6 +3518,185 @@ PY
   # 舊敘述（把標籤集寫成恰好兩個）不得與新敘述並存。
   refute_output --partial 'is asserted as a label set'
   refute_output --partial '`[self-hosted, gpu]` is asserted'
+}
+
+@test "release tree workflow requires the job" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print("verify-release-tree" in yaml.safe_load(open(sys.argv[1]))["jobs"])' "${WORKFLOW}"
+  assert_output True
+
+  _mutate '/^  verify-release-tree:$/,/^  [a-z][a-z-]*:$/{/^  verify-release-tree:$/d;/^  [a-z][a-z-]*:$/!d}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+}
+
+@test "release tree workflow gates call-release" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print("verify-release-tree" in yaml.safe_load(open(sys.argv[1]))["jobs"]["call-release"]["needs"])' "${WORKFLOW}"
+  assert_output True
+
+  _mutate 's|^    needs: \[verify-tag-shape, verify-tag-on-main, verify-release-tree, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [verify-tag-shape, verify-tag-on-main, call-docker-build, tier-b-visual-e2e, require-picture-evidence, runtime-boot]|'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "call-release"
+}
+
+@test "release tree workflow gates publish-image" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print("verify-release-tree" in yaml.safe_load(open(sys.argv[1]))["jobs"]["publish-image"]["needs"])' "${WORKFLOW}"
+  assert_output True
+
+  _mutate 's|^    needs: \[call-docker-build, call-release, verify-release-tree, tier-b-visual-e2e, require-picture-evidence, runtime-boot\]$|    needs: [call-docker-build, call-release, tier-b-visual-e2e, require-picture-evidence, runtime-boot]|'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "publish-image"
+}
+
+@test "release tree workflow reaches gate" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print("verify-release-tree" in yaml.safe_load(open(sys.argv[1]))["jobs"]["gate"]["needs"])' "${WORKFLOW}"
+  assert_output True
+
+  _mutate 's|^    needs: \[changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, verify-release-tree, tier-b-visual-e2e\]$|    needs: [changes, commit-attribution, call-docker-build, runtime-boot, verify-tag-shape, verify-tag-on-main, tier-b-visual-e2e]|'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "gate"
+}
+
+@test "release tree workflow requires publish success" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print("needs.verify-release-tree.result == '\''success'\''" in yaml.safe_load(open(sys.argv[1]))["jobs"]["publish-image"]["if"])' "${WORKFLOW}"
+  assert_output True
+
+  _mutate "/^  publish-image:$/,/^    runs-on:/ {
+s#^      && needs\.verify-release-tree\.result == 'success'\$#      \&\& (needs.verify-release-tree.result == 'success' || needs.verify-release-tree.result == 'skipped')#
+}"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "publish-image"
+}
+
+@test "release tree workflow requires the tag guard on the checkout step" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["jobs"]["verify-release-tree"]["steps"][0]["if"])' "${WORKFLOW}"
+  assert_output "\${{ github.ref_type == 'tag' }}"
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+/^        if: \${{ github\.ref_type == .tag. }}$/d
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "github.ref_type == 'tag'"
+}
+
+@test "release tree workflow requires the GH_TOKEN binding" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["jobs"]["verify-release-tree"]["env"]["GH_TOKEN"])' "${WORKFLOW}"
+  assert_output "\${{ secrets.GITHUB_TOKEN }}"
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+/^    env:$/d
+/^      GH_TOKEN: \${{ secrets\.GITHUB_TOKEN }}$/d
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "GH_TOKEN"
+}
+
+@test "release tree workflow requires job-local read-only permissions" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; print(",".join(f"{k}={v}" for k,v in sorted(yaml.safe_load(open(sys.argv[1]))["jobs"]["verify-release-tree"]["permissions"].items())))' "${WORKFLOW}"
+  assert_output "actions=read,contents=read"
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+/^      actions: read$/d
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "permissions"
+}
+
+@test "release tree workflow requires the tag guard on the driver step" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+  run python3 -c 'import sys,yaml; step=yaml.safe_load(open(sys.argv[1]))["jobs"]["verify-release-tree"]["steps"][1]; print(step["if"]); print(step["run"])' "${WORKFLOW}"
+  assert_output "\${{ github.ref_type == 'tag' }}
+bash script/ci/check_release_tree.sh"
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+s/^      - if: \${{ github\.ref_type == .tag. }}$/      - name: release-tree/
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "github.ref_type == 'tag'"
+}
+
+@test "release tree workflow rejects a job-level if" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+
+  _mutate "/^  verify-release-tree:\$/a\\    if: \${{ github.ref_type == 'tag' }}"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "[verify-release-tree-has-no-job-level-if]"
+}
+
+@test "release tree workflow requires its driver step" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+/^      - if: \${{ github\.ref_type == .tag. }}$/d
+/^        run: bash script\/ci\/check_release_tree\.sh$/d
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "[gate-job-work-step-is-unconditional]"
+}
+
+@test "release tree workflow rejects an unconditional decoy driver" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+
+  _mutate '/^  verify-release-tree:$/,/^  call-release:$/ {
+/^        run: bash script\/ci\/check_release_tree\.sh$/a\      - run: bash script/ci/check_release_tree.sh --help
+}'
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "[gate-job-runs-its-driver-verbatim]"
+}
+
+@test "release tree workflow rejects a non-tag if on the driver step" {
+  run bash "${CHECK}" "${WORKFLOW}"
+  assert_success
+
+  _mutate "/^  verify-release-tree:\$/,/^  call-release:\$/ {
+s/^      - if: \\\${{ github\\.ref_type == .tag. }}\$/      - if: \${{ github.ref_name == 'main' }}/
+}"
+  run bash "${CHECK}" "${MUTATED}"
+  assert_failure 1
+  assert_output --partial "verify-release-tree"
+  assert_output --partial "[gate-job-work-step-is-unconditional]"
 }
 
 @test "tier-b upload evidence contract: success also uploads the evidence dir, hidden files included" {
