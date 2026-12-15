@@ -149,6 +149,15 @@
       ]
     },
     {
+      "id": "node-static-server",
+      "runner": "node",
+      "stage": "devel-test",
+      "min": 17,
+      "files": [
+        "test/static-server.test.mjs"
+      ]
+    },
+    {
       "id": "chromium",
       "runner": "playwright",
       "stage": "e2e-test",

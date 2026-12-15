@@ -20,6 +20,16 @@
 - CI：Tier B runner（`test/e2e/run-tier-b.sh`）以 `-displayfd` 與 `-nolisten tcp` 啟動 Xvfb，先執行 `chromium-tier-b-headed`，再執行既有的 headless 專案 `chromium-tier-b`。驗收門檻仍由 headless 的結束碼決定（owv#283）。`e2e-test` 映像已包含 Xvfb。runner 收到 `INT` 或 `TERM` 時也會停掉 Xvfb、serve 與 Playwright。如果 Xvfb 在有頭模式執行期間退出，runner 會終止該 Playwright 行程群組、回報有頭模式失敗，並繼續執行 headless 關卡。runner 在有頭模式結束並停止 Xvfb 後，等待 `OWV_HEADED_SETTLE_SECONDS` 指定的秒數（預設 5 秒），再啟動 headless。相關回歸測試收錄於 `tier_b_runner.bats`，共 5 個案例。
 - test：`e2e-test` 映像安裝 `xvfb` 與 ImageMagick，並新增 `captureWindow` 輔助函式（`test/e2e/tier-b-window-capture.mjs`），用於擷取整個 Xvfb 畫面。`tier-b-window-capture.check.mjs` 使用實際的 Xvfb 與有頭模式 Chromium 驗證擷取結果（owv#283）。
 - test：Tier B 新增 Chromium 有頭模式專案 `chromium-tier-b-headed`，在 Xvfb 顯示環境執行。runner 以 `OWV_XVFB_SCREEN` 設定 Xvfb 的尺寸（預設 1280×720），並將同一值傳給有頭模式的 Playwright，讓 Chromium 的視窗尺寸與 Xvfb 畫面相符。runner 照常執行既有的 headless 專案（owv#283）。既有的 `[tier-b] first frame at` 日誌行、`tier-b-frame.png` 與 `tier-b-frame-stats.json` 只由 headless 專案輸出，有頭專案只寫出檔名帶有 `headed-` 前綴的產物。
+- 新增僅使用 Node.js 內建模組的靜態伺服器 `script/static-server.mjs`，提供 dist 目錄中的檔案。
+- 依檔案副檔名設定 MIME 類型。dist 內的符號連結依目標檔案的副檔名設定 `Content-Type`。
+- 找不到對應檔案，或對應路徑是 FIFO 等非一般檔案時，回傳 `index.html`。
+- 原始請求目標未以 `/` 開頭、百分比編碼無效，或路徑解碼一次後含有 `..` 區段、空字元、`//` 或反斜線時，回傳 HTTP 400。
+- 符號連結指向 dist 根目錄外時，回傳 HTTP 403，本文為空。
+- GET、HEAD 以外的方法（含未知方法及小寫方法）會收到 HTTP 405，附上 `Allow: GET, HEAD` 與 `Content-Length: 0`，本文為空。
+- dist 缺少一般檔案形式的 `index.html` 時，所有請求皆回傳 HTTP 404，且回應不洩漏 dist 路徑。
+- `test/static-server.test.mjs` 新增 17 項測試，並由 `test/test-floor.json` 的 `node-static-server` 套件計入測試數量下限。
+- `devel-test` 以 `--experimental-test-coverage` 與 `--test-coverage-lines=90` 執行靜態伺服器測試，將該模組納入覆蓋率分母。
+- 執行環境目前仍使用 `serve`，預計於 owv#329 接入新模組（Refs owv#320）。
 - 新增 `test/test-floor.json`，設定 Bats、Node 和 Playwright 各套件的測試數量下限，並隨 `devel-test` 映像提供於 `/floor/test-floor.json`。降低下限須另立 commit 並說明原因，詳見 `doc/test/TEST.md` 的測試收集數量下限章節。 (owv#302)
 - `check_test_floor.py check` 依階段加總各套件的案例數，低於下限時回報套件 ID 與 `actual < required` 並以狀態碼 1 結束。 (owv#302)
 - `check_test_floor.py check` 對 Bats 檢查報告是否缺少宣告檔案或有檔案收集數為零，對 Node 檢查每個宣告檔案的通過數，對 Playwright 讀取各專案的 JSON 報告並檢查宣告檔案。缺少報告或檔案、Bats 收集數為零或 Node 通過數為零時，回報套件 ID 並以狀態碼 1 結束。 (owv#302)
