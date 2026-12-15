@@ -53,8 +53,8 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `commands_table.bats` | 11 `integration` | 驗證指令表的 CI job 與手動依據，檢查已提交的指令表和生成文件，並比對公開 recipe 與 README 指令 |
 | `stale_naming.bats` | 16 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
 | `test_collection_floor.bats` | 35 `integration` | 用暫存測試資料與實際的清單檔驗證 `check_test_floor.py`、`collect-bats` 與 `inventory`，並解析 `Dockerfile` 與 `main.yaml` 的結構。 |
-| `example_demo.bats` | 1 `unit` | example 原始碼的契約（依賴、import、sentinel）與它自己的 `node --test` |
-| `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
+| `example_demo.bats` | 1 `unit` | example 原始碼與 stage 的契約（依賴、import、sentinel、signaling protocol 預設值）與它自己的 `node --test` |
+| `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling protocol 與 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
 | `readme_operator_claims.bats` | 7 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現。另比對四語 README 的 isaac 操作說明，檢查指令、環境變數與設定鍵是否齊全。另比對四語 README 的 Isaac Sim 相容性表版本與 Tier B 釘選的版本一致（owv#285）。檢查四語 README 的「已知限制」標題已移除版本號，且每條限制都標註 `owv CI unverified`（owv#285）。 |
 | `app_dir_permissions.bats` | 2 `integration` | `COPY --chown` 只設定 `dist` 的所有權，並隱式建立父目錄 `/app` 與 `/app/stream-only`。目錄權限與入口頁可讀性是出貨的 devel-test 映像建置產物的屬性，在實際建好的映像內用 `stat -c` 與 `test -r` 驗證 |
 | `no_usd_viewer_dist.bats` | 2 `integration` | Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 workflow `build_args` 的副本是兩個自家產物；兩邊各自解碼後必須是同一條只 serve entrypoint 實際 serve 的 dist 的命令。解碼用真的 shell 與 YAML parser，dist 路徑讀 `entrypoint.sh`，不在測試裡手寫 |
@@ -113,9 +113,9 @@ org 統一介面 `test --changed` / `test --all` / `test --level <unit|integrati
 
 <!-- generated: catalogue sections -->
 
-## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (27)
+## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (32)
 
-Two-app config-injection model (S5): the build preserves sentinel-bearing chunks as `*.js.tmpl` per app dir (`/app/stream-only/dist`); the entrypoint validates every value and re-renders the stream-only app's templates on every boot with 3 seds (`__OWV_SERVER__` / `"__OWV_PORT__"` / `"__OWV_MEDIA_PORT__"`).
+The stream-only build preserves sentinel-bearing chunks as `*.js.tmpl` under `/app/stream-only/dist`. On each boot, the entrypoint validates the environment and replaces the server, signaling port, signaling protocol, and media port sentinels.
 
 | Test | Description |
 |------|-------------|
@@ -123,6 +123,7 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `bash is available on PATH` | Shell availability |
 | `SIGNALING_SERVER env defaults to 127.0.0.1` | Runtime env default |
 | `SIGNALING_PORT env defaults to 49100` | Runtime env default |
+| `SIGNALING_PROTOCOL env defaults to ws` | Checks the devel image environment for the literal value `ws` |
 | `SERVE_PORT env defaults to 5173` | Runtime env default |
 | `stream-only dist assets exist` | `/app/stream-only/dist` is present in devel |
 | `stream-only bundle ships the ov-web-rtc chunk, not the renamed 5.x one` | The shipped bundle carries the 6.x library chunk and not the renamed 5.x one -- manifests are declarations, this is the artifact (#98) |
@@ -146,6 +147,12 @@ Two-app config-injection model (S5): the build preserves sentinel-bearing chunks
 | `env: every ENTRYPOINT is base's orchestrator, not the bringup` | The entry point is base's orchestrator in all three booting stages, so base's logging / watchdog / exec plumbing updates with the subtree instead of being frozen in a repo-owned copy (#77) |
 | `env: base's upgrade detectors find no entrypoint or bringup residue` | The bringup is SOURCED by the orchestrator, so an `exec` in it pre-empts the watchdog and a base helper source in it runs that helper twice; base's own upgrade detectors (entrypoint_orchestrator / bringup_residue) must find nothing to warn about (#77) |
 | `env: the entry point replaces itself with the CMD (same PID)` | The entry point exec's the CMD (same PID), so `docker stop`'s SIGTERM reaches the workload instead of stopping at a forking parent |
+| `SIGNALING_PROTOCOL rejects invalid values` | Rejects unsupported schemes, mixed case, trailing whitespace, and shell punctuation with an error naming the variable |
+| `SIGNALING_PROTOCOL rejects an empty value` | Rejects an explicitly empty value with an error naming the variable |
+| `SIGNALING_PROTOCOL renders ws and wss` | Parses both rendered protocol strings and checks that no rendered chunk retains the sentinel |
+| `unset SIGNALING_PROTOCOL renders ws` | Removes the image environment variable and parses the rendered default `"ws"` |
+
+
 ## test/bats/smoke/devel-test/legacy_ui_mode_ignored.bats (1)
 
 | Test | Description |
@@ -190,18 +197,20 @@ owv#156：移除 `src` submodule、`overlay/` 與 devel 階段的 upstream 安�
 | `Dockerfile has no COPY from src/ or overlay/ and no unpinned npm install` | 真的 Dockerfile 的 `COPY` 來源不含 `src/`、`overlay/`；每個 `npm install` 都是 `-g <name>@<x.y.z>`。matcher 先對正反 fixture 自我驗證 |
 | `build context has no src submodule checkout, overlay/ or .gitmodules` | `ctx-listing` stage 把 build context 頂層條目列成 `/lint/ctx-top-level.txt`；不得有 `src`、`overlay`、`.gitmodules`，且清單含 `Dockerfile`、`packages` 以確認是真的頂層清單（檔案層級，補 Dockerfile 文字檢查看不到的部分） |
 
-## test/bats/smoke/devel-test/example_demo.bats (8)
+## test/bats/smoke/devel-test/example_demo.bats (9)
 
 | Test | Description |
 |------|-------------|
 | `example: key files exist` | index.html / package.json / main.ts / resolveTarget.js + its test |
 | `example: depends on stream-core + the streaming library only` | Exactly 2 runtime deps |
 | `example: imports the factory from stream-core (local copy deleted)` | No duplicate `buildStreamConfig` (S3 dedup) |
-| `example: streamTarget.json carries all three sentinels` | server/port/media sentinels present |
+| `example: streamTarget.json carries all four sentinels` | Checks the server, signaling port, signaling protocol, and media port sentinels |
 | `example: resolveTarget unit tests pass (node --test)` | Runs the example's own glue tests in-image |
 | `example: onStart does not claim the stream is live (#63)` | `onStart` fires when an ATTEMPT begins and re-fires on every session-start retry, so `streaming <server>:<port>` reports a live stream with nothing connected. Fixed in `apps/stream-only` on 2026-08-14; this second consumer of the same stream-core interface kept the defect for three weeks and was edited again in between, because nothing asserted it. Over the source, not a rendered page: the demo has no browser suite, and the trade is admitted rather than skipped |
 | `example: a failed connect is not rendered with String()` | The library rejects with plain objects (`throw{action,status,info:"..."}`), so `String(e)` is `[object Object]` and the only actionable sentence is discarded. Asserts `describeStreamError` is used instead |
 | `example: stage block names no usd-viewer path (owv#152)` | The example stage borrows the default mode dir as a path alias; its block (incl. comments) must not name `usd-viewer`, an app it does not build |
+| `example: SIGNALING_PROTOCOL image default is ws` | Checks the literal `ws` ENV declaration in the example Dockerfile stage |
+
 
 ## test/bats/smoke/devel-test/readme_operator_claims.bats (7)
 
@@ -964,7 +973,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 - 基底啟動腳本有 exec，serve 的父行程就是 init。
 - 基底啟動腳本的複本只移除縮排兩格的 `exec "${@}"` 中的 `exec`，仍以傳入的參數呼叫 main 並載入原有腳本。探針會失敗並指出中間的 bash 父行程（PPid 與 parent comm）。
 
-## test/bats/smoke/devel-test/runtime_boot_smoke.bats (32)
+## test/bats/smoke/devel-test/runtime_boot_smoke.bats (34)
 
 `script/ci/runtime_boot_smoke.sh` 的判斷（#136，ycpss91255-lab/.github#56 第 3 層「系統測試」，做法對齊 isaac#461）。腳本暫時覆寫出貨的 `setup.toml`，以專屬的 Compose project 與映像名稱照部署方式啟動 runtime 兩次。第一次保留 `MEDIA_PORT=`，執行 `setup.sh apply`、`build.sh -t runtime` 與 `run.sh -t runtime -d`。移除第一個容器後，將 `MEDIA_PORT` 設為 `47998`，重新套用設定並用同一映像啟動。兩次都要求容器在等待期間維持 `running` 且 `RestartCount == 0`、`SERVE_PORT` 回傳 `/app/stream-only/dist/index.html`、容器環境符合 `setup.toml`、`serve` 是 init 的直接子行程，且容器在收到 `SIGTERM` 後如期結束。bundle 的 media slot 須分別為裸 `null` 和數字 `47998`，且兩次都不得殘留 `__OWV_MEDIA_PORT__`。結束時清理容器並還原 `setup.toml` 與 `.env.generated`。CI 的 `runtime-boot` job 執行實際部署，Bats 使用假的 `docker`、`curl` 與 base wrapper。假的 docker 不讀 `setup.toml`，容器的值與 serve 的頁面由各個 case 另外指定，腳本要自己讀出預期值再比。在實際容器中，只有 `runtime-boot` 啟動的 Compose 部署會抓到 Dockerfile 的 CMD（`sh -c "exec serve ..."`）漏掉 `exec` 所造成的行程樹變化，Bats 對這條啟動鏈只檢查 Dockerfile 文字與基底 ENTRYPOINT 的 `exec`。
 
@@ -1001,6 +1010,8 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `runtime-boot: a busy-port runtime that logs a startup message fails the run (#318)` | 模擬 runtime 因連接埠被占用而以非零狀態結束，日誌同時出現 `EADDRINUSE` 和 `Accepting connections`。確認 smoke 腳本指出成功啟動訊息、判定失敗並完成清理 |
 | `runtime-boot: the script header carries no non-directive busy-port comment (#318)` | 用 `grep -F` 在 `script/ci/runtime_boot_smoke.sh` 搜尋 `驗證連接埠被占用時會失敗`；如果腳本還留著這行非指令註解，測試就失敗 |
 | `--print-expected-env reads the shipped setup.toml` | 從出貨的 `setup.toml` 讀出四個鍵，包含空值 `MEDIA_PORT=` |
+| `print-expected-env lists SIGNALING_PROTOCOL=ws for the shipped setup.toml` | 確認出貨設定列出 `SIGNALING_PROTOCOL=ws` |
+| `a setup.toml without SIGNALING_PROTOCOL is rejected` | 移除出貨設定的 `env_5` 後，確認腳本失敗並指出缺少 `SIGNALING_PROTOCOL` |
 | `the fixture holds exactly the stream-only and decoy app dirs (owv#188)` | 假容器的 `app/` 只有 `stream-only` 與 decoy `other-app` 兩個目錄，不留 owv#155 已移除的 usd-viewer stub |
 
 <!-- generated: catalogue sections -->

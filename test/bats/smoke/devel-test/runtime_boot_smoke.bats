@@ -369,6 +369,7 @@ _assert_torn_down() {
     'env_2="SIGNALING_PORT=49100"' \
     "env_3 = 'SERVE_PORT=5173'" \
     "env_4 =  'MEDIA_PORT='" \
+    "env_5 =  'SIGNALING_PROTOCOL=ws'" \
     'note = "ignored by setup.sh, so ignored here"' \
     '' \
     '[logging]' \
@@ -646,4 +647,18 @@ _assert_torn_down() {
 @test "runtime-boot: the script header carries no non-directive busy-port comment (#318)" {
   run grep -F -- '驗證連接埠被占用時會失敗' "${SCRIPT}"
   assert_failure
+}
+
+@test "print-expected-env lists SIGNALING_PROTOCOL=ws for the shipped setup.toml" {
+  run env RUNTIME_BOOT_REPO_ROOT="${FAKE_ROOT}" bash "${SCRIPT}" \
+    --print-expected-env
+  assert_success
+  assert_line 'SIGNALING_PROTOCOL=ws'
+}
+
+@test "a setup.toml without SIGNALING_PROTOCOL is rejected" {
+  sed '/^env_5[[:space:]]*=/d' "${SHIPPED_SETUP_TOML}" > "${FAKE_ROOT}/setup.toml"
+  _smoke
+  assert_failure 1
+  assert_output --partial "SIGNALING_PROTOCOL"
 }
