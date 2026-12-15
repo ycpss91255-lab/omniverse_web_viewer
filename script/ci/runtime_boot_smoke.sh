@@ -421,6 +421,24 @@ if (( ${#mismatch[@]} > 0 )); then
   fail "the container's environment differs from setup.toml [environment] (a .env.local override on this machine also shows up here)"
 fi
 
+assets="/app/stream-only/dist/assets"
+want="${expected[MEDIA_PORT]:-null}"
+log "bundle: media slot must render as ${want}"
+slot="$(docker exec "${cid}" grep -rhoE '[A-Za-z_$][A-Za-z0-9_$]*="__OWV_MEDIA_PORT__"' \
+  "${assets}" --include='*.js.tmpl' | head -n 1 || true)"
+identifier="${slot%%=*}"
+[[ -n "${identifier}" ]] \
+  || fail "media slot: cannot locate the __OWV_MEDIA_PORT__ slot in the *.js.tmpl templates"
+identifier_regex="${identifier//\$/'\$'}"
+slot="$(docker exec "${cid}" grep -rhoE "${identifier_regex}=[^,;)}]*" \
+  "${assets}" --include='*.js' | head -n 1 || true)"
+actual="${slot#*=}"
+[[ -n "${slot}" && "${actual}" == "${want}" ]] \
+  || fail "media slot: the rendered bundle has '${actual}', expected '${want}'"
+if docker exec "${cid}" grep -rqF "__OWV_MEDIA_PORT__" "${assets}" --include='*.js'; then
+  fail "media slot: __OWV_MEDIA_PORT__ is still in the rendered *.js"
+fi
+
 # ------------------------------------------- serve 是 init 的直接子行程 --
 # 掉了 exec 時中間會多一層 shell，HTTP 照樣回 200，只有行程樹看得出來（owv#136）。
 log "parentage: serve must be a direct child of the init on port ${address##*:}"

@@ -872,9 +872,9 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 - 基底啟動腳本有 exec，serve 的父行程就是 init。
 - 基底啟動腳本的複本只移除縮排兩格的 `exec "${@}"` 中的 `exec`，仍以傳入的參數呼叫 main 並載入原有腳本。探針會失敗並指出中間的 bash 父行程（PPid 與 parent comm）。
 
-## test/bats/smoke/devel-test/runtime_boot_smoke.bats (24)
+## test/bats/smoke/devel-test/runtime_boot_smoke.bats (25)
 
-`script/ci/runtime_boot_smoke.sh` 的判斷（#136，ycpss91255-lab/.github#56 第 3 層「系統測試」，做法對齊 isaac#461）。那支腳本照部署方式啟動 runtime：將出貨的 `setup.toml` 的 `[environment]` 暫時換成非 image 預設值 -> `setup.sh apply` -> `build.sh -t runtime` -> `run.sh -t runtime -d`（compose 的 `runtime` service，帶 `env_file`、`init`、`network_mode`、`restart: unless-stopped`），用這次專屬的 compose project 與 image 名稱，然後要求容器在等待期間每次都是 `running` 且 `RestartCount == 0`、`SERVE_PORT` 回 `/app/stream-only/dist/index.html` 的內容、容器內每個鍵的值等於 `setup.toml` 的 `[environment]`、`SIGTERM` 後在時限內結束，最後一律收掉並還原 `setup.toml` 與 `.env.generated`。真的跑一次在 CI 的 `runtime-boot` job；這裡用假的 `docker` / `curl` 與假的 base wrapper 只測判斷。假的 docker 不讀 `setup.toml`，容器的值與 serve 的頁面由各個 case 另外指定，腳本要自己讀出預期值再比。在實際容器中，只有 `runtime-boot` 啟動的 Compose 部署會抓到 Dockerfile 的 CMD（`sh -c "exec serve ..."`）漏掉 `exec` 所造成的行程樹變化，Bats 對這條啟動鏈只檢查 Dockerfile 文字與基底 ENTRYPOINT 的 `exec`。
+`script/ci/runtime_boot_smoke.sh` 的判斷（#136，ycpss91255-lab/.github#56 第 3 層「系統測試」，做法對齊 isaac#461）。那支腳本照部署方式啟動 runtime：將出貨的 `setup.toml` 的 `[environment]` 暫時換成非 image 預設值 -> `setup.sh apply` -> `build.sh -t runtime` -> `run.sh -t runtime -d`（compose 的 `runtime` service，帶 `env_file`、`init`、`network_mode`、`restart: unless-stopped`），用這次專屬的 compose project 與 image 名稱，然後要求容器在等待期間每次都是 `running` 且 `RestartCount == 0`、`SERVE_PORT` 回 `/app/stream-only/dist/index.html` 的內容、容器內每個鍵的值等於 `setup.toml` 的 `[environment]`、`SIGTERM` 後在時限內結束，最後一律收掉並還原 `setup.toml` 與 `.env.generated`。腳本也會檢查渲染後的 bundle 裡 media slot 的值，並確認沒有殘留 `__OWV_MEDIA_PORT__`。真的跑一次在 CI 的 `runtime-boot` job；這裡用假的 `docker` / `curl` 與假的 base wrapper 只測判斷。假的 docker 不讀 `setup.toml`，容器的值與 serve 的頁面由各個 case 另外指定，腳本要自己讀出預期值再比。在實際容器中，只有 `runtime-boot` 啟動的 Compose 部署會抓到 Dockerfile 的 CMD（`sh -c "exec serve ..."`）漏掉 `exec` 所造成的行程樹變化，Bats 對這條啟動鏈只檢查 Dockerfile 文字與基底 ENTRYPOINT 的 `exec`。
 
 | Test | Description |
 |------|-------------|
@@ -893,6 +893,7 @@ Every property is proved TWICE -- once against the shipped workflow (it must hol
 | `a SERVE_PORT already in use is refused before starting` | runtime 用 host network，啟動前就有別的服務在回應時不啟動，否則量到的是別人 |
 | `a container value differing from setup.toml fails` | 說出是哪個鍵、兩邊各是什麼值 |
 | `a key missing from the container fails` | `setup.toml` 有、容器裡沒有 |
+| `an empty MEDIA_PORT boot whose rendered bundle slot is not bare null fails` | 從含有 `__OWV_MEDIA_PORT__` 的 `.js.tmpl` 找到 media slot，`MEDIA_PORT` 為空時，渲染後的 bundle 裡該 slot 若不是裸 `null`（例如 `"null"`），就判定失敗並收掉 |
 | `a container left on the image defaults fails against the non-default values` | 容器仍使用 image ENV 預設值時，比對會失敗並列出差異 |
 | `an override equal to an image default is refused` | 覆寫值等於 built image 的 `Config.Env` 預設值時拒絕執行並指出鍵，否則比對分不出 `env_file` 有沒有生效 |
 | `a failing serve_parentage probe fails the run and gets the repo script on stdin` | `docker exec -i ... bash -s` 的 stdin 要是 repo 的 `serve_parentage.sh`，探針非 0 就讓整次失敗並帶出它的輸出 |

@@ -31,7 +31,7 @@ setup() {
   FAKE_ROOT="${TMP}/repo"
   STUB_ENV_FILE="${TMP}/container.env"
   mkdir -p "${STUB_BIN}" "${STUB_STATE}" "${FAKE_ROOT}/script" \
-    "${STUB_APP_ROOT}/app/stream-only/dist" \
+    "${STUB_APP_ROOT}/app/stream-only/dist/assets" \
     "${STUB_APP_ROOT}/app/other-app/dist"
 
   # stream-only 的頁面，加一個腳本必須拒絕的 decoy 頁面。內容不同，才分得出 serve 的是哪一個。
@@ -39,6 +39,10 @@ setup() {
     > "${STUB_APP_ROOT}/app/stream-only/dist/index.html"
   printf '<!doctype html><title>other-app</title>\n' \
     > "${STUB_APP_ROOT}/app/other-app/dist/index.html"
+  printf '%s\n' 'var a=1,mediaPort="__OWV_MEDIA_PORT__",b=2;' \
+    > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js.tmpl"
+  printf '%s\n' 'var a=1,mediaPort=null,b=2;' \
+    > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js"
 
   cp "${SHIPPED_SETUP_TOML}" "${FAKE_ROOT}/setup.toml"
   _container_env \
@@ -136,7 +140,11 @@ _write_docker_stub() {
     '        printf "%s\n" "${line#*=}"' \
     '        ;;' \
     '      cat) cat "${STUB_APP_ROOT}$2" ;;' \
-    '      *) exit 2 ;;' \
+    '      *)' \
+    '        args=()' \
+    '        for a in "$@"; do args+=("${a/#\/app/${STUB_APP_ROOT}/app}"); done' \
+    '        exec "${args[@]}"' \
+    '        ;;' \
     '    esac' \
     '    ;;' \
     '  image)' \
@@ -363,6 +371,16 @@ _assert_torn_down() {
   _smoke
   assert_failure 1
   assert_output --partial "SIGNALING_SERVER"
+  _assert_torn_down
+}
+
+# why: MEDIA_PORT 為空時，若產出的 JavaScript 將 null 加上引號，啟動檢查必須失敗並清理容器。
+@test "runtime-boot: an empty MEDIA_PORT boot whose rendered bundle slot is not bare null fails" {
+  printf '%s\n' 'var a=1,mediaPort="null",b=2;' \
+    > "${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js"
+  _smoke
+  assert_failure 1
+  assert_output --partial "media slot"
   _assert_torn_down
 }
 
