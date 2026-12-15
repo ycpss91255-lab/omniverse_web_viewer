@@ -254,3 +254,35 @@ test('runStatsWindow rejects a missing, non-integer, negative or non-numeric sta
   });
   assert.equal(verdict.ok, false);
 });
+
+test('runStatsWindow forwards each verdict skip message to the injected log, and logs nothing when freezeCount is present on both sides', async () => {
+  const before = { id: 'IT01V3333', type: 'inbound-rtp', kind: 'video', framesDecoded: 41 };
+  const after = { ...before, framesDecoded: 42 };
+  const beforeWithFreezeCount = { ...before, freezeCount: 7 };
+  const afterWithFreezeCount = { ...after, freezeCount: 7 };
+
+  const run = async (beforeVideo, afterVideo) => {
+    const samples = [[[beforeVideo.id, beforeVideo]], [[afterVideo.id, afterVideo]]];
+    const logged = [];
+    const verdict = await stats.runStatsWindow({
+      sample: async () => samples.shift(),
+      wait: async () => {},
+      writeEvidence: () => {},
+      log: (message) => logged.push(message),
+      thresholds: THRESHOLDS,
+    });
+    return { verdict, logged };
+  };
+
+  const missing = await run(before, after);
+  assert.equal(missing.verdict.ok, true);
+  assert.equal(missing.logged.length, 1);
+  assert.ok(missing.logged[0].includes('freezeCount unavailable, check skipped'));
+
+  const present = await run(beforeWithFreezeCount, afterWithFreezeCount);
+  assert.deepEqual(present.logged, []);
+
+  const afterOnly = await run(before, afterWithFreezeCount);
+  assert.equal(afterOnly.logged.length, 1);
+  assert.ok(afterOnly.logged[0].includes('freezeCount unavailable, check skipped'));
+});

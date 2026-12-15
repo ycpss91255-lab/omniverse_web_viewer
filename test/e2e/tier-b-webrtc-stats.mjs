@@ -96,7 +96,7 @@ function validateThreshold(thresholds, key) {
   }
 }
 
-export async function runStatsWindow({ sample, wait, writeEvidence, thresholds }) {
+export async function runStatsWindow({ sample, wait, writeEvidence, thresholds, log }) {
   validateThreshold(thresholds, 'webrtcStatsWindowMs');
   validateThreshold(thresholds, 'minFramesDecodedDelta');
   validateThreshold(thresholds, 'maxFreezeCountDelta');
@@ -107,5 +107,8 @@ export async function runStatsWindow({ sample, wait, writeEvidence, thresholds }
   const verdict = judgeVideoPair(pair, thresholds);
   const diagnostics = videoDiagnostics(pair);
   await writeEvidence({ before, after, verdict, diagnostics });
+  for (const message of verdict.skips) {
+    log?.(message);
+  }
   return verdict;
 }
