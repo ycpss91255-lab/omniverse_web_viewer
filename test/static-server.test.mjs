@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import { createRequire } from 'node:module';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -35,6 +36,41 @@ async function fetchFile(server, path, { raw = false } = {}) {
     chunks.push(chunk);
   }
   return { response, body: Buffer.concat(chunks) };
+}
+
+async function rawRequest(server, requestLine) {
+  const bytes = await new Promise((resolve, reject) => {
+    const { port } = server.address();
+    const socket = connect({ host: '127.0.0.1', port });
+    const chunks = [];
+    const timeout = setTimeout(() => {
+      socket.destroy(new Error(`${requestLine}: timed out waiting for the response to close`));
+    }, 2000);
+
+    socket.once('connect', () => {
+      socket.write(`${requestLine}\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`);
+    });
+    socket.on('data', (chunk) => chunks.push(chunk));
+    socket.once('error', reject);
+    socket.once('close', () => {
+      clearTimeout(timeout);
+      resolve(Buffer.concat(chunks));
+    });
+  });
+
+  const boundary = bytes.indexOf('\r\n\r\n');
+  const headerEnd = boundary === -1 ? bytes.length : boundary;
+  const bodyStart = boundary === -1 ? bytes.length : boundary + 4;
+  const [statusLine, ...headerLines] = bytes.toString('latin1', 0, headerEnd).split('\r\n');
+  const status = Number(statusLine.split(' ')[1] ?? 0);
+  const headers = {};
+  for (const line of headerLines) {
+    const separator = line.indexOf(':');
+    if (separator !== -1) {
+      headers[line.slice(0, separator).toLowerCase()] = line.slice(separator + 1).trim();
+    }
+  }
+  return { status, headers, body: bytes.subarray(bodyStart) };
 }
 
 test('root serves index', async () => {
@@ -236,5 +272,31 @@ test('rejects escaping symlink', async (context) => {
     assert.equal(response.statusCode, 403, `${path}: expected status 403`);
     assert.ok(!body.includes(marker), `${path}: response contains outside marker bytes`);
     assert.notDeepEqual(body, index, `${path}: response contains the index.html bytes`);
+  }
+});
+
+test('rejects other methods', async (context) => {
+  const distRoot = mkdtempSync(join(tmpdir(), 'static-server-'));
+  context.after(() => rmSync(distRoot, { recursive: true, force: true }));
+  writeFileSync(join(distRoot, 'index.html'), '<!doctype html><title>index</title>');
+
+  const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+  const requestLines = [
+    'POST / HTTP/1.1',
+    'PUT /index.html HTTP/1.1',
+    'DELETE /index.html HTTP/1.1',
+    'OPTIONS / HTTP/1.1',
+    'PATCH / HTTP/1.1',
+    'POST /../x HTTP/1.1',
+    'POST /%zz HTTP/1.1',
+    'CONNECT 127.0.0.1:80 HTTP/1.1',
+  ];
+  for (const requestLine of requestLines) {
+    const { status, headers, body } = await rawRequest(server, requestLine);
+
+    assert.equal(status, 405, `${requestLine}: expected status 405, got ${status}`);
+    assert.equal(headers.allow, 'GET, HEAD', `${requestLine}: expected Allow: GET, HEAD`);
+    assert.equal(headers['content-length'], '0', `${requestLine}: expected Content-Length: 0`);
+    assert.equal(body.length, 0, `${requestLine}: expected an empty body`);
   }
 });

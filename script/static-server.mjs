@@ -17,9 +17,9 @@ const contentTypes = {
 };
 
 export function createStaticServer(distRoot) {
-  return createServer(async (request, response) => {
-    if (request.method !== 'GET') {
-      response.writeHead(404).end();
+  const server = createServer(async (request, response) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      response.writeHead(405, {Allow: 'GET, HEAD', 'Content-Length': '0'}).end();
       return;
     }
 
@@ -80,4 +80,12 @@ export function createStaticServer(distRoot) {
       response.writeHead(404).end();
     }
   });
+
+  function rejectSocketRequest(request, socket) {
+    socket.end('HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+  }
+
+  server.on('connect', rejectSocketRequest);
+  server.on('upgrade', rejectSocketRequest);
+  return server;
 }
