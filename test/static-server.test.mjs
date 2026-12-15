@@ -336,3 +336,21 @@ test('HEAD matches GET headers', async (context) => {
     assert.deepEqual(getResponse.body, readFileSync(join(distRoot, file)), `GET ${path}: expected the fixture bytes`);
   }
 });
+
+test('rejects escaping index symlink', async (context) => {
+  const base = mkdtempSync(join(tmpdir(), 'static-server-'));
+  context.after(() => rmSync(base, { recursive: true, force: true }));
+  const distRoot = join(base, 'dist');
+  const marker = 'OUTSIDE-MARKER-9c1d';
+  mkdirSync(distRoot);
+  writeFileSync(join(base, 'secret.html'), marker);
+  symlinkSync(join(base, 'secret.html'), join(distRoot, 'index.html'));
+
+  const server = await startServer((cleanup) => context.after(cleanup), distRoot);
+  for (const path of ['/', '/missing', '/missing.js', '/a/b/c']) {
+    const { response, body } = await fetchFile(server, path, { raw: true });
+
+    assert.equal(response.statusCode, 403, `${path}: expected status 403`);
+    assert.ok(!body.includes(marker), `${path}: response contains outside marker bytes`);
+  }
+});

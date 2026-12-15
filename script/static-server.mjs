@@ -1,5 +1,4 @@
-import {readFile} from 'node:fs';
-import {realpath} from 'node:fs/promises';
+import {readFile, realpath} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {extname, join, sep} from 'node:path';
 
@@ -38,52 +37,34 @@ export function createStaticServer(distRoot) {
 
     const index = join(distRoot, 'index.html');
 
-    function serveFile(file, resolvedFile = file) {
-      readFile(resolvedFile, (error, body) => {
-        if (error) {
-          if (file !== index && ['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code)) {
-            serveFile(index);
-            return;
-          }
-          response.writeHead(path === '/' ? 500 : 404).end();
+    async function serveResolvedFile(file) {
+      let body;
+      try {
+        const resolvedFile = await realpath(file);
+        const root = await realpath(distRoot);
+        const rootPrefix = root.endsWith(sep) ? root : root + sep;
+        if (resolvedFile !== root && !resolvedFile.startsWith(rootPrefix)) {
+          response.writeHead(403).end();
           return;
         }
-
-        const contentType = contentTypes[extname(file).toLowerCase()];
-        if (contentType) {
-          response.setHeader('Content-Type', contentType);
+        body = await readFile(resolvedFile);
+      } catch {
+        if (file !== index) {
+          return serveResolvedFile(index);
         }
-        response.setHeader('Content-Length', body.length);
-        if (request.method === 'HEAD') {
-          response.writeHead(200).end();
-        } else {
-          response.writeHead(200).end(body);
-        }
-      });
-    }
-
-    if (path === '/') {
-      serveFile(index);
-      return;
-    }
-
-    const file = join(distRoot, path);
-    try {
-      const resolvedFile = await realpath(file);
-      const root = await realpath(distRoot);
-      const rootPrefix = root.endsWith(sep) ? root : root + sep;
-      if (resolvedFile !== root && !resolvedFile.startsWith(rootPrefix)) {
-        response.writeHead(403).end();
+        response.writeHead(path === '/' ? 500 : 404).end();
         return;
       }
-      serveFile(file, resolvedFile);
-    } catch (error) {
-      if (['ENOENT', 'ENOTDIR'].includes(error.code)) {
-        serveFile(index);
-        return;
+
+      const contentType = contentTypes[extname(file).toLowerCase()];
+      if (contentType) {
+        response.setHeader('Content-Type', contentType);
       }
-      response.writeHead(404).end();
+      response.setHeader('Content-Length', body.length);
+      response.writeHead(200).end(request.method === 'HEAD' ? undefined : body);
     }
+
+    await serveResolvedFile(path === '/' ? index : join(distRoot, path));
   });
 
   function rejectSocketRequest(request, socket) {
