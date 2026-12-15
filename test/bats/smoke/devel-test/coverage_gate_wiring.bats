@@ -294,6 +294,11 @@ _ss_gate_ok() {
     echo "ss-gate: no devel-test stage in $1" >&2
     return 1
   fi
+  instrs="$(sed -E '/^RUN \[ *"[^"\\, ]+"( *, *"[^"\\, ]+")* *\] *$/ {
+    s/^RUN \[ *"/RUN /
+    s/" *, *"/ /g
+    s/" *\] *$//
+  }' <<<"${instrs}")"
   if ! runs="$(grep -E '^RUN (cd /static-server && )?node --test ' <<<"${instrs}" |
     grep -E ' --experimental-test-coverage( |$)' |
     grep -E "${path_re}( |;|$)")"; then
@@ -370,5 +375,18 @@ _ss_gate_ok() {
     run _ss_gate_ok "${TMP}/Dockerfile"
     assert_failure
     assert_output --partial "denominator"
+  done
+}
+
+@test "wiring: static server gate accepts equivalent spellings of the RUN" {
+  local expr
+  local -a exprs=(
+    's# --test-coverage-include=# --test-coverage-include #; s# --test-coverage-lines=# --test-coverage-lines #'
+    's#^RUN node (--test) (--experimental-test-coverage) (--test-coverage-include=[^ ]+) (--test-coverage-lines=[^ ]+) (test/static-server\.test\.mjs)$#RUN ["node", "\1", "\2", "\3", "\4", "\5"]#'
+  )
+  for expr in "${exprs[@]}"; do
+    _mutate "${DOCKERFILE}" "${TMP}/Dockerfile" "${expr}"
+    run _ss_gate_ok "${TMP}/Dockerfile"
+    assert_success
   done
 }

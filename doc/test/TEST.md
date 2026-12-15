@@ -637,7 +637,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `pycov: the report fails below the threshold` | 門檻是真的：資料不足時 report 以 exit 2 失敗 |
 | `pycov: every script under /ci is in the denominator, run or not` | 沒跑到的檔案以 0% 算進分母，不會因為沒人測就消失 |
 
-## test/bats/smoke/devel-test/coverage_gate_wiring.bats (23)
+## test/bats/smoke/devel-test/coverage_gate_wiring.bats (24)
 
 兩個 line coverage 關卡（#85）的**接線**結構鎖。`python_coverage_gate.bats` 證明 rcfile 與 hook 有用，但沒證明 build 有用到它們；這裡讀 `/lint/Dockerfile` 與 `/coverage/stream-core.package.json`（devel-test 安裝的那兩份），比照 `release_gate_workflow.bats` 的做法：每個性質證兩次，出貨的檔案必須成立，拿掉那一項的副本必須被擋並點名；`_mutate` 的 sed 沒改到任何東西就直接失敗。接受案例把出貨檔案改成另一種等價寫法，檢查不是逐字比對。
 
@@ -666,6 +666,7 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 | `wiring: static server coverage refuses threshold below 90` | 靜態伺服器的 coverage RUN 若將 `--test-coverage-lines` 設為低於 90（`=89` 與 `89` 兩種寫法），或缺少該參數，都必須被擋並點名 `below 90`，否則調低門檻後 build 仍可能通過 |
 | `wiring: static server coverage requires module include` | 靜態伺服器的 coverage RUN 必須以 `--test-coverage-include` 將 `script/static-server.mjs` 納入 coverage 範圍，接受等號或空格分隔 |
 | `wiring: static server coverage refuses exclude` | 靜態伺服器的 coverage RUN 若加入 `--test-coverage-exclude`（等號或空格兩種寫法，含 glob）必須被擋並點名 `denominator`，否則該模組可被移出 coverage 分母 |
+| `wiring: static server gate accepts equivalent spellings of the RUN` | 接受以空格分隔旗標與值的 shell 形式，以及使用 JSON 陣列的 exec 形式 |
 
 ## test/bats/smoke/devel-test/release_gate_workflow.bats (242)
 
