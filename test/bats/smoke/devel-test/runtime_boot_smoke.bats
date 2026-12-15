@@ -265,6 +265,21 @@ _assert_torn_down() {
   _assert_torn_down
 }
 
+@test "runtime-boot: minified media slot ignores earlier matches in both boots" {
+  local bundle="${STUB_APP_ROOT}/app/stream-only/dist/assets/index-abc.js"
+  local prefix='typeof x.stats.frameLoss=="number";function f(){var s=5}var a=$x.y,p='
+  printf '%s\n' "${prefix}\"__OWV_PORT__\",s=\"__OWV_MEDIA_PORT__\",b=2;" > "${bundle}.tmpl"
+  printf '%s\n' "${prefix}49123,s=null,b=2;" > "${bundle}"
+  printf '%s\n' "${prefix}49123,s=47998,b=2;" > "${bundle}.boot2"
+
+  _smoke
+  assert_success
+  assert_output --partial "[runtime-boot] OK"
+  run cat "${STUB_STATE}/boots"
+  assert_success
+  assert_output "2"
+}
+
 @test "runtime-boot: a second boot pins MEDIA_PORT from setup.toml and the container and bundle follow" {
   printf '%s\n' \
     SIGNALING_SERVER=203.0.113.7 \

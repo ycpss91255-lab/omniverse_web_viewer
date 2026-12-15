@@ -368,7 +368,7 @@ apply_setup() {
 boot_and_check() {
   local serve_port="${expected[SERVE_PORT]-}"
   local image_env kv name address rc elapsed index want body waited actual
-  local assets slot identifier identifier_regex probe_out status
+  local assets slot anchor anchor_regex probe_out status
   local -a mismatch
   image_env="$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${image_ref}" 2>/dev/null)" \
     || fail "cannot read Config.Env of image ${image_ref}"
@@ -452,15 +452,20 @@ boot_and_check() {
   assets="/app/stream-only/dist/assets"
   want="${expected[MEDIA_PORT]:-null}"
   log "bundle: media slot must render as ${want}"
-  slot="$(docker exec "${cid}" grep -rhoE '[A-Za-z_$][A-Za-z0-9_$]*="__OWV_MEDIA_PORT__"' \
+  slot="$(docker exec "${cid}" grep -rhoE '.{0,48}[A-Za-z_$][A-Za-z0-9_$]*="__OWV_MEDIA_PORT__"' \
     "${assets}" --include='*.js.tmpl' | head -n 1 || true)"
-  identifier="${slot%%=*}"
-  [[ -n "${identifier}" ]] \
+  [[ -n "${slot}" ]] \
     || fail "media slot: cannot locate the __OWV_MEDIA_PORT__ slot in the *.js.tmpl templates"
-  identifier_regex="${identifier//\$/'\$'}"
-  slot="$(docker exec "${cid}" grep -rhoE "${identifier_regex}=[^,;)}]*" \
-    "${assets}" --include='*.js' | head -n 1 || true)"
-  actual="${slot#*=}"
+  anchor="${slot%\"__OWV_MEDIA_PORT__\"}"
+  anchor="${anchor//__OWV_SERVER__/${expected[SIGNALING_SERVER]:-127.0.0.1}}"
+  anchor="${anchor//\"__OWV_PORT__\"/${expected[SIGNALING_PORT]:-49100}}"
+  if (( ${#anchor} > 16 )); then
+    anchor="${anchor: -16}"
+  fi
+  anchor_regex="$(sed 's/[][\\.^$*+?(){}|]/\\&/g' <<< "${anchor}")"
+  slot="$(docker exec "${cid}" grep -rhoE --include='*.js' -- "${anchor_regex}[^,;)}]*" \
+    "${assets}" | head -n 1 || true)"
+  actual="${slot#"${anchor}"}"
   [[ -n "${slot}" && "${actual}" == "${want}" ]] \
     || fail "media slot: the rendered bundle has '${actual}', expected '${want}'"
   if docker exec "${cid}" grep -rqF "__OWV_MEDIA_PORT__" "${assets}" --include='*.js'; then
