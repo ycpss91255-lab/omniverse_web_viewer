@@ -137,7 +137,7 @@
 
 ### Fixed
 
-- 修正 `SIGNALING_PORT` 的驗證（owv#347）。過長的數字字串原本會超出 shell 整數比較的範圍而被接受，現在會以狀態碼 1 結束並回報 `invalid SIGNALING_PORT`。共用的長度檢查也適用於其他埠。
+- 修正 `SIGNALING_PORT` 的驗證（owv#347）。過長的數字字串原本會超出 shell 整數比較的範圍而被接受，現在會以狀態碼 1 結束並回報 `invalid SIGNALING_PORT`。共用的長度檢查也適用於其他埠，`MEDIA_PORT` 驗證失敗時也會以變數名稱回報 `invalid MEDIA_PORT`。
 - CI：`runtime-boot` 每次套用設定後清除 `PROJECT_NAME_PENDING`，確保兩次啟動都使用 smoke 指定的 Compose project（owv#322）。
 - standalone `setup.toml` 新增 `env_4 = "MEDIA_PORT="`（空值 = 經 SDP 協商），可用設定檔調整 media port；runtime-boot 的 `--print-expected-env` 會印出 `MEDIA_PORT=`（owv#322）。 runtime-boot 也會檢查 bundle 的 media slot：`MEDIA_PORT` 為空時須為裸 `null`，且渲染後的 bundle 不得殘留 `__OWV_MEDIA_PORT__`。
 - CI：runtime-boot 建置一次映像，先以空的 `MEDIA_PORT` 啟動並驗證 bundle 為裸 `null`，移除容器後再套用 `MEDIA_PORT=47998`，確認第二次啟動的容器環境與 bundle 都使用該值（owv#322）。

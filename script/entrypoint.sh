@@ -72,7 +72,7 @@ reject_bad_port "SIGNALING_PORT" "${SIGNALING_PORT}"
 # it is substituted for the same kind of quoted sentinel and reaches the
 # bundle as the same kind of bare numeric token.
 if [ -n "${MEDIA_PORT:-}" ]; then
-  reject_bad_port "media port" "${MEDIA_PORT}"
+  reject_bad_port "MEDIA_PORT" "${MEDIA_PORT}"
   media_value="${MEDIA_PORT}"
 else
   media_value="null"
