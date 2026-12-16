@@ -136,8 +136,7 @@
 - CI: the `devel-test` stage copies `.github/workflows/` rather than `main.yaml` by name, and a bats case asserts what the directory holds. Nothing anywhere enumerated that directory, which made the cheapest bypass in the repo a NEW FILE: a second workflow carrying `on: push: tags: ['v*']` and a `docker push` publishes with no picture gate while every check here stays green, the release-gate checker included -- it is pointed at one file by name and cannot report on one it was never given. This does NOT make the checker read a second workflow; limitation 1 in its header still stands, and now says which half of it is closed. What changes is that adding a workflow is a red test and a decision rather than a silence.
 
 ### Fixed
-
-- 修正 `SIGNALING_PORT` 的驗證（owv#347）。過長的數字字串原本會超出 shell 整數比較的範圍而被接受，現在會以狀態碼 1 結束並回報 `invalid SIGNALING_PORT`。共用的長度檢查也適用於其他埠，`MEDIA_PORT` 與 `SERVE_PORT`（純數字或 `tcp://` 形式）驗證失敗時也會以變數名稱分別回報 `invalid MEDIA_PORT` 與 `invalid SERVE_PORT`。明確將 `SERVE_PORT` 設為空值時，也會以狀態碼 1 結束並回報 `invalid SERVE_PORT`；未設定時仍會略過驗證。
+- 修正連接埠驗證（owv#347）：超過 5 位數的 `SIGNALING_PORT`、`MEDIA_PORT`、`SERVE_PORT`（含 `tcp://` 形式）原本會因 shell 整數溢位而被放行，現在以 `invalid <變數名稱>` 拒絕；明確設為空值的 `SERVE_PORT` 同樣拒絕，未設定時仍略過驗證。
 - CI：`runtime-boot` 每次套用設定後清除 `PROJECT_NAME_PENDING`，確保兩次啟動都使用 smoke 指定的 Compose project（owv#322）。
 - standalone `setup.toml` 新增 `env_4 = "MEDIA_PORT="`（空值 = 經 SDP 協商），可用設定檔調整 media port；runtime-boot 的 `--print-expected-env` 會印出 `MEDIA_PORT=`（owv#322）。 runtime-boot 也會檢查 bundle 的 media slot：`MEDIA_PORT` 為空時須為裸 `null`，且渲染後的 bundle 不得殘留 `__OWV_MEDIA_PORT__`。
 - CI：runtime-boot 建置一次映像，先以空的 `MEDIA_PORT` 啟動並驗證 bundle 為裸 `null`，移除容器後再套用 `MEDIA_PORT=47998`，確認第二次啟動的容器環境與 bundle 都使用該值（owv#322）。
