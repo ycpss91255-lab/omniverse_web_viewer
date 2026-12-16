@@ -217,6 +217,13 @@ read_signaling_protocol() {
   assert_failure
 }
 
+@test "#347 oversized SIGNALING_PORT is rejected by name" {
+  SIGNALING_PORT="99999999999999999999999" run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid SIGNALING_PORT"
+  refute_output --partial "integer expression expected"
+}
+
 # why: Same bare-token substitution, same SyntaxError (exit 1)
 @test "MEDIA_PORT with a leading zero is rejected" {
   MEDIA_PORT="047998" run "${ENTRYPOINT_CMD}" true
