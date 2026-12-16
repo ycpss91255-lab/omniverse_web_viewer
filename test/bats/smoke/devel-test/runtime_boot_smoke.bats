@@ -50,6 +50,7 @@ setup() {
   _container_env \
     SIGNALING_SERVER=203.0.113.7 \
     SIGNALING_PORT=49123 \
+    SIGNALING_PROTOCOL=wss \
     SERVE_PORT=5199 \
     MEDIA_PORT=
 
@@ -333,6 +334,7 @@ _assert_torn_down() {
   printf '%s\n' \
     SIGNALING_SERVER=203.0.113.7 \
     SIGNALING_PORT=49123 \
+    SIGNALING_PROTOCOL=wss \
     SERVE_PORT=5199 \
     MEDIA_PORT=47998 \
     > "${STUB_ENV_FILE}.2"
@@ -367,6 +369,7 @@ _assert_torn_down() {
     'env_2="SIGNALING_PORT=49100"' \
     "env_3 = 'SERVE_PORT=5173'" \
     "env_4 =  'MEDIA_PORT='" \
+    "env_5 =  'SIGNALING_PROTOCOL=ws'" \
     'note = "ignored by setup.sh, so ignored here"' \
     '' \
     '[logging]' \
@@ -382,7 +385,7 @@ _assert_torn_down() {
   sed -i 's|SERVE_PORT=5173|SERVE_PORT=tcp://0.0.0.0:5180|' \
     "${FAKE_ROOT}/setup.toml"
   _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49123 \
-    SERVE_PORT=tcp://0.0.0.0:5199 MEDIA_PORT=
+    SIGNALING_PROTOCOL=wss SERVE_PORT=tcp://0.0.0.0:5199 MEDIA_PORT=
   _smoke STUB_LISTEN_PORT=5199
   assert_success
   run grep -q "127.0.0.1:5199" "${STUB_STATE}/curl.argv"
@@ -488,7 +491,7 @@ _assert_torn_down() {
 # why: 容器內的值和 setup.toml 的 [environment] 不一樣要失敗，並說出是哪個鍵
 @test "runtime-boot: a container value differing from setup.toml fails" {
   _container_env SIGNALING_SERVER=203.0.113.7 SIGNALING_PORT=49200 \
-    SERVE_PORT=5199 MEDIA_PORT=
+    SIGNALING_PROTOCOL=wss SERVE_PORT=5199 MEDIA_PORT=
   _smoke
   assert_failure 1
   assert_output --partial "SIGNALING_PORT"
@@ -498,7 +501,7 @@ _assert_torn_down() {
 
 # why: setup.toml 有、容器裡沒有的鍵要失敗
 @test "runtime-boot: a key missing from the container fails" {
-  _container_env SIGNALING_PORT=49123 SERVE_PORT=5199 MEDIA_PORT=
+  _container_env SIGNALING_PORT=49123 SIGNALING_PROTOCOL=wss SERVE_PORT=5199 MEDIA_PORT=
   _smoke
   assert_failure 1
   assert_output --partial "SIGNALING_SERVER"
@@ -521,7 +524,7 @@ _assert_torn_down() {
 # 相同，這一種壞掉的樣子就看不出來。
 @test "runtime-boot: a container left on the image defaults fails against the non-default values" {
   _container_env SIGNALING_SERVER=127.0.0.1 SIGNALING_PORT=49100 \
-    SERVE_PORT=5173 MEDIA_PORT=
+    SIGNALING_PROTOCOL=ws SERVE_PORT=5173 MEDIA_PORT=
   _smoke STUB_LISTEN_PORT=5199
   assert_failure 1
   assert_output --partial "SIGNALING_PORT: setup.toml has '49123', the container has '49100'"
@@ -644,4 +647,18 @@ _assert_torn_down() {
 @test "runtime-boot: the script header carries no non-directive busy-port comment (#318)" {
   run grep -F -- '驗證連接埠被占用時會失敗' "${SCRIPT}"
   assert_failure
+}
+
+@test "print-expected-env lists SIGNALING_PROTOCOL=ws for the shipped setup.toml" {
+  run env RUNTIME_BOOT_REPO_ROOT="${FAKE_ROOT}" bash "${SCRIPT}" \
+    --print-expected-env
+  assert_success
+  assert_line 'SIGNALING_PROTOCOL=ws'
+}
+
+@test "a setup.toml without SIGNALING_PROTOCOL is rejected" {
+  sed '/^env_5[[:space:]]*=/d' "${SHIPPED_SETUP_TOML}" > "${FAKE_ROOT}/setup.toml"
+  _smoke
+  assert_failure 1
+  assert_output --partial "SIGNALING_PROTOCOL"
 }

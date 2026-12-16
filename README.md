@@ -50,6 +50,7 @@ env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
 env_4 = "MEDIA_PORT="
+env_5 = "SIGNALING_PROTOCOL=ws"
 ```
 
 Leave `MEDIA_PORT` empty to negotiate the media port via SDP, or set it to an integer from 1 to 65535 without leading zeros to pin the port.
@@ -123,6 +124,7 @@ Then open Chrome at `http://<host-ip>:5173`. The knobs are the environment varia
 |----------|---------|---------|
 | `SIGNALING_SERVER` | `127.0.0.1` | Host IP for WebRTC signaling |
 | `SIGNALING_PORT` | `49100` | WebRTC signaling port (must match Kit app's `--/app/livestream/port`). With isaac, use its `livestream.ports.signal`. |
+| `SIGNALING_PROTOCOL` | `ws` | WebRTC signaling protocol. Accepts only `ws` or `wss`. Set `wss` for a hostname behind a reverse proxy that terminates TLS. Empty values are rejected. |
 | `MEDIA_PORT` | null (negotiate) | WebRTC media port — unset negotiates via SDP, set pins it (D1, `stream-only` app only) |
 | `SERVE_PORT` | `5173` | Port the static file server listens on |
 

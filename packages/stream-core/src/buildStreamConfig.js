@@ -29,7 +29,7 @@ function asPort(value, label) {
  * @returns {object} a DIRECT-stream config for the streaming library
  * @throws {Error} if server, port, or a given mediaPort is invalid
  */
-export function buildStreamConfig(server, port, mediaPort = null) {
+export function buildStreamConfig(server, port, mediaPort = null, signalingProtocol = 'ws') {
   const host = typeof server === 'string' ? server.trim() : '';
   if (!host || !SERVER_RE.test(host)) {
     throw new Error(
@@ -39,6 +39,9 @@ export function buildStreamConfig(server, port, mediaPort = null) {
   }
 
   const signalingPort = asPort(port, 'port');
+  if (signalingProtocol !== 'ws' && signalingProtocol !== 'wss') {
+    throw new Error(`buildStreamConfig: invalid signalingProtocol ${JSON.stringify(signalingProtocol)} (expected ws or wss)`);
+  }
 
   const cfg = {
     videoElementId: 'remote-video',
@@ -84,6 +87,7 @@ export function buildStreamConfig(server, port, mediaPort = null) {
     maxReconnects: 5,
     signalingServer: host,
     signalingPort,
+    forceWSS: signalingProtocol === 'wss',
     mediaServer: host,
     nativeTouchEvents: true,
     width: 1920,

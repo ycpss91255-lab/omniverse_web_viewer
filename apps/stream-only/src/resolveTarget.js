@@ -27,19 +27,22 @@
 // non-numeric value is sanitized to null (omit + SDP-negotiate, D1) rather than
 // passed on to throw.
 
+const UNRENDERED = /^__[A-Z_]+__$/i;
+
 function sanitizeMedia(value) {
   return /^\d+$/.test(String(value ?? '')) ? value : null;
 }
 
-/**
- * @param {string} search  location.search (e.g. "?server=1.2.3.4&port=49100")
- * @param {{server: any, signalingPort: any, mediaPort?: any}} target  streamTarget.json
- * @param {boolean} [allowQueryOverride]  honour `search`; dev builds only
- * @returns {{server: any, port: any, mediaPort: (string|number|null)}}
- */
 export function resolveTarget(search, target, allowQueryOverride = false) {
   const params = new URLSearchParams(allowQueryOverride ? search || '' : '');
+  const protocol = target.signalingProtocol;
+  const signalingProtocol = protocol == null || (typeof protocol === 'string' && UNRENDERED.test(protocol)) ? 'ws' : protocol;
+  if (signalingProtocol !== 'ws' && signalingProtocol !== 'wss') {
+    throw new Error(`resolveTarget: invalid signalingProtocol ${JSON.stringify(signalingProtocol)} (expected ws or wss)`);
+  }
+
   return {
+    signalingProtocol,
     server: params.get('server') ?? target.server,
     port: params.get('port') ?? target.signalingPort,
     mediaPort: sanitizeMedia(params.get('media') ?? target.mediaPort),

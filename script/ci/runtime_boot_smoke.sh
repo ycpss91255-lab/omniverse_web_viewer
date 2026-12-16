@@ -161,6 +161,7 @@ parse_environment() {
       case "${name}" in
         SIGNALING_SERVER) value="203.0.113.7" ;;
         SIGNALING_PORT) value="49123" ;;
+        SIGNALING_PROTOCOL) value="wss" ;;
         MEDIA_PORT) value="${media_port}" ;;
         SERVE_PORT)
           case "${value}" in
@@ -467,6 +468,7 @@ boot_and_check() {
   anchor="${slot%\"__OWV_MEDIA_PORT__\"}"
   anchor="${anchor//__OWV_SERVER__/${expected[SIGNALING_SERVER]:-127.0.0.1}}"
   anchor="${anchor//\"__OWV_PORT__\"/${expected[SIGNALING_PORT]:-49100}}"
+  anchor="${anchor//__OWV_SIGNALING_PROTOCOL__/${expected[SIGNALING_PROTOCOL]}}"
   if (( ${#anchor} > 16 )); then
     anchor="${anchor: -16}"
   fi
@@ -506,6 +508,10 @@ boot_and_check() {
 
 # ---------------------------------------------------------------- 輸入 --
 parse_environment "${setup_toml}"
+for name in SIGNALING_SERVER SIGNALING_PORT SIGNALING_PROTOCOL; do
+  [[ -n "${expected[${name}]+x}" ]] \
+    || fail "${setup_toml} has no ${name} entry under [environment]"
+done
 if [[ "${1:-}" == "--print-expected-env" ]]; then
   print_expected
   exit 0

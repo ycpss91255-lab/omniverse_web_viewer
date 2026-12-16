@@ -53,6 +53,8 @@ TEST_MEDIA_PORT="47998"
 E2E_PROJECTS=(chromium chromium-loopback)
 
 server_pid=""
+signaling_pids=()
+signaling_dir=""
 
 wait_for_port() {
   local url="$1"
@@ -137,7 +139,54 @@ run_mode() {
   return "${rc}"
 }
 
-trap stop_server EXIT
+stop_all() {
+  stop_server
+  local pid
+  for pid in "${signaling_pids[@]}"; do
+    kill "${pid}" 2>/dev/null || true
+  done
+  for pid in "${signaling_pids[@]}"; do
+    wait "${pid}" 2>/dev/null || true
+  done
+  signaling_pids=()
+  if [ -n "${signaling_dir}" ]; then
+    rm -rf -- "${signaling_dir}"
+    signaling_dir=""
+  fi
+}
+
+start_signaling_cases() {
+  signaling_dir="$(mktemp -d /tmp/owv-signaling.XXXXXX)"
+  local name host protocol port copy base_url log_file
+  local cases_json="{"
+  while read -r name host protocol port; do
+    copy="${signaling_dir}/${name}"
+    base_url="http://127.0.0.1:${port}"
+    log_file="/tmp/serve-signaling-${port}.log"
+
+    env SIGNALING_SERVER="${host}" SIGNALING_PROTOCOL="${protocol}" \
+      SIGNALING_PORT="${TEST_SIGNALING_PORT}" MEDIA_PORT="${TEST_MEDIA_PORT}" \
+      SERVE_PORT="${port}" "${ENTRYPOINT}" true
+    cp -a /app/stream-only/dist "${copy}"
+    serve -s "${copy}" -l "${port}" >"${log_file}" 2>&1 &
+    signaling_pids+=("$!")
+
+    if ! wait_for_port "${base_url}"; then
+      cat "${log_file}" >&2 || true
+      return 1
+    fi
+    cases_json+="\"${name}\":\"${base_url}\","
+  done <<EOF
+localhost-ws localhost ws 5175
+localhost-wss localhost wss 5176
+ipv4-ws ${TEST_SERVER} ws 5177
+ipv4-wss ${TEST_SERVER} wss 5178
+hostname-wss kit.example.test wss 5179
+EOF
+  export OWV_SIGNALING_CASES="${cases_json%,}}"
+}
+
+trap stop_all EXIT
 mkdir -p "${FLOOR_REPORT_DIR}"
 
 # Tier B 的 spec 只在 GPU host 上執行，但它能不能被「載入」不需要 GPU。
@@ -166,7 +215,10 @@ echo "=== e2e: Tier B window capture check ==="
   node --test tier-b-window-capture.check.mjs
 )
 
+start_signaling_cases
+
 # stream-only, with MEDIA_PORT pinned (D1: asserts the media knob round-trips).
 run_mode "stream-only" 5174 "${TEST_MEDIA_PORT}"
+stop_all
 
 echo "=== e2e: all modes passed ==="

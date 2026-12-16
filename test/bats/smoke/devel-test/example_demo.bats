@@ -35,13 +35,14 @@ setup() {
   assert_failure
 }
 
-# why: server/port/media sentinels present
-@test "example: streamTarget.json carries all three sentinels" {
+@test "example: streamTarget.json carries all four sentinels" {
   run grep -F "__OWV_SERVER__" "${EXAMPLE_DIR}/src/streamTarget.json"
   assert_success
   run grep -F "__OWV_PORT__" "${EXAMPLE_DIR}/src/streamTarget.json"
   assert_success
   run grep -F "__OWV_MEDIA_PORT__" "${EXAMPLE_DIR}/src/streamTarget.json"
+  assert_success
+  run grep -F "__OWV_SIGNALING_PROTOCOL__" "${EXAMPLE_DIR}/src/streamTarget.json"
   assert_success
 }
 
@@ -103,4 +104,10 @@ setup() {
   local block="${output}"
   run grep -c "usd-viewer" <<<"${block}"
   assert_output "0"
+}
+
+@test "example: SIGNALING_PROTOCOL image default is ws" {
+  run awk '/^FROM devel-base AS example$/ {f=1; next} f && /^FROM / {exit} f && /^ENV SIGNALING_PROTOCOL=/ {print}' /lint/Dockerfile
+  assert_success
+  assert_output 'ENV SIGNALING_PROTOCOL="ws"'
 }

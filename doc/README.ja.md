@@ -50,6 +50,7 @@ env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
 env_4 = "MEDIA_PORT="
+env_5 = "SIGNALING_PROTOCOL=ws"
 ```
 
 `MEDIA_PORT` を空欄にすると SDP でメディアポートがネゴシエーションされ、先頭にゼロを付けずに 1〜65535 の整数を指定するとポートが固定されます。
@@ -123,6 +124,7 @@ docker run --rm -d --name owv \
 |------|-------------|------|
 | `SIGNALING_SERVER` | `127.0.0.1` | WebRTC シグナリング用ホスト IP |
 | `SIGNALING_PORT` | `49100` | WebRTC シグナリングポート（Kit アプリの `--/app/livestream/port` と一致させる必要があります）。isaac と組み合わせる場合は、isaac の `livestream.ports.signal` を使います。 |
+| `SIGNALING_PROTOCOL` | `ws` | WebRTC シグナリングのプロトコル。`ws` または `wss` のみ指定できます。ホスト名が TLS を終端するリバースプロキシの背後にある場合は `wss` を設定してください。空の値は拒否されます。 |
 | `MEDIA_PORT` | null（ネゴシエーション） | WebRTC メディアポート — 未設定なら SDP でネゴシエーション、設定すると固定（D1、`stream-only` アプリのみ） |
 | `SERVE_PORT` | `5173` | 静的ファイルサーバーがリッスンするポート |
 
