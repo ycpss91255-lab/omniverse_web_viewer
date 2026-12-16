@@ -78,7 +78,7 @@ else
   media_value="null"
 fi
 
-if [ -n "${SERVE_PORT:-}" ]; then
+if [[ -v SERVE_PORT ]]; then
   case "${SERVE_PORT}" in
     tcp://*)
       serve_endpoint="${SERVE_PORT#tcp://}"

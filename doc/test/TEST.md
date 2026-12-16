@@ -122,7 +122,7 @@ org 統一介面 `test --changed` / `test --all` / `test --level <unit|integrati
 
 <!-- generated: catalogue sections -->
 
-## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (36)
+## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (37)
 
 The stream-only build preserves sentinel-bearing chunks as `*.js.tmpl` under `/app/stream-only/dist`. On each boot, the entrypoint validates the environment and replaces the server, signaling port, signaling protocol, and media port sentinels.
 
@@ -147,6 +147,7 @@ The stream-only build preserves sentinel-bearing chunks as `*.js.tmpl` under `/a
 | `#347 oversized SIGNALING_PORT is rejected by name` | Rejects an oversized digit string with `invalid SIGNALING_PORT` and no shell integer diagnostic (exit 1) |
 | `#347 oversized MEDIA_PORT is rejected by name` | Rejects an oversized digit string with `invalid MEDIA_PORT` and no shell integer diagnostic (exit 1). |
 | `#347 oversized SERVE_PORT is rejected by name` | Rejects an oversized digit string, bare or as the port of `tcp://<host>:<port>`, with `invalid SERVE_PORT` and no shell integer diagnostic (exit 1). |
+| `#347 empty SERVE_PORT is rejected by name` | Rejects an explicitly empty `SERVE_PORT` with `invalid SERVE_PORT` and no shell integer diagnostic (exit 1). |
 | `non-numeric MEDIA_PORT is rejected` | Optional-knob validation (exit 1) |
 | `out-of-range MEDIA_PORT is rejected` | 1..65535 (exit 1) |
 | `MEDIA_PORT with a leading zero is rejected` | Same bare-token substitution, same SyntaxError (exit 1) |
