@@ -59,6 +59,7 @@ import { recordPictureEvidence } from './tier-b-picture-evidence.mjs';
 import { captureStatusEvidence } from './tier-b-status-evidence.mjs';
 import { captureWindow } from './tier-b-window-capture.mjs';
 import { parseXvfbScreen } from './tier-b-screen.mjs';
+import { runStatsWindow, statsWindowBudgetMs } from './tier-b-webrtc-stats.mjs';
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
 const ARTIFACT_DIR = process.env.OWV_ARTIFACT_DIR || '';
@@ -152,6 +153,8 @@ interface FrameStats {
 declare global {
   interface Window {
     __OWV_TIERB__: PeerRecord;
+    __OWV_TIERB_PEERS__: RTCPeerConnection[];
+    __OWV_TIERB_STATS_PEER__?: RTCPeerConnection;
   }
 }
 
@@ -167,10 +170,12 @@ declare global {
 async function installPeerRecorder(page: Page): Promise<void> {
   await page.addInitScript(() => {
     window.__OWV_TIERB__ = { states: [], tracks: 0, connected: false };
+    window.__OWV_TIERB_PEERS__ = [];
 
     const RealRTC = window.RTCPeerConnection;
     const WrappedRTC = function (this: unknown, config?: RTCConfiguration) {
       const pc = new RealRTC(config);
+      window.__OWV_TIERB_PEERS__.push(pc);
       const note = (): void => {
         try {
           window.__OWV_TIERB__.states.push(pc.connectionState);
@@ -211,6 +216,35 @@ async function installPeerRecorder(page: Page): Promise<void> {
     }
     window.RTCPeerConnection = WrappedRTC;
   });
+}
+
+function createStatsSampler(page: Page) {
+  let firstSample = true;
+  return async () => {
+    const entries = await page.evaluate(async (pinPeer) => {
+      if (pinPeer) {
+        const video = document.getElementById('remote-video');
+        const stream = video instanceof HTMLVideoElement ? video.srcObject : null;
+        const track = stream instanceof MediaStream ? stream.getVideoTracks()[0] : undefined;
+        if (track?.readyState !== 'live') {
+          throw new Error('#remote-video has no live video track');
+        }
+
+        window.__OWV_TIERB_STATS_PEER__ = window.__OWV_TIERB_PEERS__.find((pc) =>
+          pc.getReceivers().some((receiver) => receiver.track?.id === track.id),
+        );
+      }
+      const peer = window.__OWV_TIERB_STATS_PEER__;
+      if (!peer) {
+        throw new Error('No pinned peer connection for the #remote-video track');
+      }
+
+      const report = await peer.getStats();
+      return Array.from(report.entries());
+    }, firstSample);
+    firstSample = false;
+    return entries;
+  };
 }
 
 /** Decoded frames delivered to #remote-video so far. */
@@ -321,7 +355,7 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
     // The sampling after the stop runs to 120_000 + tolerance (sampleBudgetMs below).
     MAX_SESSION_ATTEMPTS * SESSION_ATTEMPT_TIMEOUT_MS + FRAME_TIMEOUT_MS + 120_000 +
       producerLossBudgetMs({ deadlineMs: 120_000, stopWaitMs: 60_000, marginMs: 30_000 })
-      + LOSS_TOLERANCE_MS,
+      + LOSS_TOLERANCE_MS + statsWindowBudgetMs(visualThresholds),
   );
 
   const page = await browser.newPage();
@@ -515,6 +549,21 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
         () => getComputedStyle(document.getElementById('stream-status') as HTMLElement).display,
       ),
     ).toBe('none');
+
+    const sample = createStatsSampler(page);
+    const statsVerdict = await runStatsWindow({
+      sample,
+      wait: (ms: number) => page.waitForTimeout(ms),
+      writeEvidence: (evidence: unknown) => {
+        saveArtifact('tier-b-webrtc-stats.json', JSON.stringify(evidence, null, 2));
+        // eslint-disable-next-line no-console
+        console.log(`[tier-b] webrtc-stats: ${JSON.stringify(evidence)}`);
+      },
+      thresholds: { ...visualThresholds },
+      // eslint-disable-next-line no-console
+      log: (line: string) => console.log(`[tier-b] ${line}`),
+    });
+    expect(statsVerdict.failures, 'webrtc inbound video getStats verdict').toEqual([]);
 
     // --- 6. leave evidence the publisher can require -----------------------
     //
