@@ -555,6 +555,7 @@ COPY test/e2e/tier-b-screen.mjs test/e2e/tier-b-screen.test.mjs /tierb/test/e2e/
 COPY test/e2e/tier-b-status-evidence.mjs test/e2e/tier-b-status-evidence.test.mjs /tierb/test/e2e/
 COPY test/e2e/tier-b-picture-evidence.mjs test/e2e/tier-b-picture-evidence.test.mjs /tierb/test/e2e/
 COPY apps/stream-only/src/streamStatus.js /tierb/apps/stream-only/src/
+COPY packages/stream-core/src/buildStreamConfig.js /tierb/packages/stream-core/src/
 
 # owv#194: the e2e driver scripts and config-dial spec are scanned by
 # no_usd_viewer_dist.bats for leftover mode env plumbing.

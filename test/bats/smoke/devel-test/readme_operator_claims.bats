@@ -364,3 +364,18 @@ _tier_b_pinned_isaac_version() {
   done
   return "${failed}"
 }
+
+@test "readme: startup troubleshooting matches the viewer verdict" {
+  local f headings heading body output failed=0
+  for f in "${READMES[@]}"; do
+    headings="$(_readme_workflow_heading "${f}")"
+    heading="${headings##*$'\n'}"
+    body="$(_readme_section "${f}" "${heading}" body)"
+    if ! output="$(printf '%s\n' "${body}" |
+      node /smoke_test/readme_troubleshooting.mjs startup "${f##*/}" 2>&1)"; then
+      printf '%s\n' "${output}" >&2
+      failed=1
+    fi
+  done
+  return "${failed}"
+}
