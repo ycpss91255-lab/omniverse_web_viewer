@@ -27,6 +27,31 @@ setup() {
   load "${BATS_TEST_DIRNAME}/test_helper"
 }
 
+read_signaling_protocol() {
+  node -e '
+    const fs = require("node:fs");
+    const property = /[{,]\s*"?signalingProtocol"?\s*:\s*([^,}\s]+)/g;
+    for (const template of process.argv.slice(1)) {
+      const source = fs.readFileSync(template, "utf8");
+      const binding = source.match(/(?:^|[^\w$])([\w$]+)\s*=\s*"__OWV_SIGNALING_PROTOCOL__"/);
+      const slot = binding ? binding[1] : "\"__OWV_SIGNALING_PROTOCOL__\"";
+      const targetIndex = Array.from(source.matchAll(property)).findIndex((match) => match[1] === slot);
+      if (targetIndex < 0) continue;
+
+      const rendered = fs.readFileSync(template.slice(0, -".tmpl".length), "utf8");
+      let value = Array.from(rendered.matchAll(property))[targetIndex]?.[1];
+      if (binding && value === binding[1]) {
+        const name = binding[1].replaceAll("$", "\\$");
+        const assignment = new RegExp("(?:^|[^\\w$])" + name + "\\s*=\\s*([^,;}\\s]+)");
+        value = rendered.match(assignment)?.[1];
+      }
+      console.log(JSON.stringify(JSON.parse(value)));
+      process.exit(0);
+    }
+    process.exit(1);
+  ' "${STREAM_ASSETS}"/*.js.tmpl
+}
+
 # why: Entrypoint check
 @test "entrypoint.sh is installed and executable" {
   assert_file_exists /entrypoint.sh
@@ -46,6 +71,10 @@ setup() {
 # why: Runtime env default
 @test "SIGNALING_PORT env defaults to 49100" {
   assert [ "${SIGNALING_PORT}" = "49100" ]
+}
+
+@test "SIGNALING_PROTOCOL env defaults to ws" {
+  assert [ "${SIGNALING_PROTOCOL}" = "ws" ]
 }
 
 # why: Runtime env default
@@ -380,4 +409,46 @@ setup() {
   read -r job_pid cmd_pid <<<"${output}"
   assert [ -n "${cmd_pid}" ]
   assert [ "${job_pid}" = "${cmd_pid}" ]
+}
+
+@test "SIGNALING_PROTOCOL rejects invalid values" {
+  local protocol
+  for protocol in http WS Wss https "ws " "ws;x"; do
+    SIGNALING_PROTOCOL="${protocol}" run "${ENTRYPOINT_CMD}" true
+    assert_failure
+    assert_output --partial "SIGNALING_PROTOCOL"
+  done
+}
+
+@test "SIGNALING_PROTOCOL rejects an empty value" {
+  SIGNALING_PROTOCOL= run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "SIGNALING_PROTOCOL"
+}
+
+@test "the protocol sentinel occurs exactly once in the bundle template" {
+  run bash -o pipefail -c 'grep -ohF "__OWV_SIGNALING_PROTOCOL__" "$@" | wc -l' _ "${STREAM_ASSETS}"/*.js.tmpl
+  assert_success
+  assert_output "1"
+}
+
+@test "SIGNALING_PROTOCOL renders ws and wss" {
+  local protocol
+  for protocol in ws wss; do
+    SIGNALING_PROTOCOL="${protocol}" run "${ENTRYPOINT_CMD}" true
+    assert_success
+    run read_signaling_protocol
+    assert_success
+    assert_output "\"${protocol}\""
+    run grep -rF "__OWV_SIGNALING_PROTOCOL__" "${STREAM_ASSETS}/" --include="*.js"
+    assert_failure 1
+  done
+}
+
+@test "unset SIGNALING_PROTOCOL renders ws" {
+  run env -u SIGNALING_PROTOCOL "${ENTRYPOINT_CMD}" true
+  assert_success
+  run read_signaling_protocol
+  assert_success
+  assert_output '"ws"'
 }

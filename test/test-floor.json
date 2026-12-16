@@ -4,7 +4,7 @@
       "id": "bats-repo",
       "runner": "bats",
       "stage": "devel-test",
-      "min": 688,
+      "min": 720,
       "files": [
         "test/bats/smoke/devel-test/app_dir_permissions.bats",
         "test/bats/smoke/devel-test/check_release_tree.bats",
@@ -57,7 +57,7 @@
       "id": "node-stream-core",
       "runner": "node",
       "stage": "stream-only-build",
-      "min": 45,
+      "min": 48,
       "files": [
         "packages/stream-core/test/buildStreamConfig.test.js",
         "packages/stream-core/test/connectStream.test.js",
@@ -71,7 +71,7 @@
       "id": "node-stream-only",
       "runner": "node",
       "stage": "stream-only-build",
-      "min": 84,
+      "min": 88,
       "files": [
         "apps/stream-only/test/manifest.test.js",
         "apps/stream-only/test/resolveTarget.test.js",
@@ -82,7 +82,7 @@
       "id": "node-example",
       "runner": "node",
       "stage": "example",
-      "min": 7,
+      "min": 11,
       "files": [
         "examples/embedded-site-demo/test/resolveTarget.test.js"
       ]
@@ -127,7 +127,7 @@
       "id": "chromium",
       "runner": "playwright",
       "stage": "e2e-test",
-      "min": 1,
+      "min": 6,
       "files": [
         "test/e2e/config-dial.spec.ts"
       ]

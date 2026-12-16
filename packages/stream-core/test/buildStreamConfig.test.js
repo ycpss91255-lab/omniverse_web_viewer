@@ -122,3 +122,30 @@ test('throws on an out-of-range mediaPort', () => {
   assert.throws(() => buildStreamConfig('host', 49100, 0), /mediaPort/i);
   assert.throws(() => buildStreamConfig('host', 49100, 70000), /mediaPort/i);
 });
+
+test('maps the signaling protocol matrix', () => {
+  const cases = [
+    ['localhost', 'ws', false],
+    ['localhost', 'wss', true],
+    ['kit.example.test', 'ws', false],
+    ['kit.example.test', 'wss', true],
+    ['203.0.113.7', 'ws', false],
+    ['203.0.113.7', 'wss', true],
+  ];
+
+  for (const [server, signalingProtocol, expectedForceWSS] of cases) {
+    const cfg = buildStreamConfig(server, 49100, null, signalingProtocol);
+    assert.equal(cfg.forceWSS, expectedForceWSS, `${server} with ${signalingProtocol}`);
+  }
+});
+
+test('defaults the signaling protocol to ws', () => {
+  assert.equal(buildStreamConfig('localhost', 49100, null).forceWSS, false);
+  assert.equal(buildStreamConfig('localhost', 49100).forceWSS, false);
+});
+
+test('rejects invalid signaling protocols', () => {
+  for (const signalingProtocol of ['', 'WS', 'Wss', 'https', 'http', null, true, 1]) {
+    assert.throws(() => buildStreamConfig('localhost', 49100, null, signalingProtocol), /signalingProtocol/);
+  }
+});

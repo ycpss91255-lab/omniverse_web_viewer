@@ -50,6 +50,7 @@ env_1 = "SIGNALING_SERVER=<host-ip>"
 env_2 = "SIGNALING_PORT=49100"
 env_3 = "SERVE_PORT=5173"
 env_4 = "MEDIA_PORT="
+env_5 = "SIGNALING_PROTOCOL=ws"
 ```
 
 `MEDIA_PORT` 留空时会通过 SDP 协商媒体端口，填入 1 到 65535 且不带前导零的整数即可固定媒体端口。
@@ -122,6 +123,7 @@ docker run --rm -d --name owv \
 |------|--------|------|
 | `SIGNALING_SERVER` | `127.0.0.1` | WebRTC 信令的主机 IP |
 | `SIGNALING_PORT` | `49100` | WebRTC 信令端口（必须与 Kit 应用的 `--/app/livestream/port` 一致）。搭配 isaac 使用时，请采用其 `livestream.ports.signal` 设置。 |
+| `SIGNALING_PROTOCOL` | `ws` | WebRTC 信令协议。仅接受 `ws` 或 `wss`。主机名由终止 TLS 的反向代理提供服务时，请设为 `wss`。不接受空值。 |
 | `MEDIA_PORT` | null（协商） | WebRTC 媒体端口 — 未设置则通过 SDP 协商，设置则固定（D1，仅 `stream-only` 应用适用） |
 | `SERVE_PORT` | `5173` | 静态文件服务器监听的端口 |
 

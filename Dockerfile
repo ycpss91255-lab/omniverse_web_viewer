@@ -216,6 +216,7 @@ ENV HOME="/home/${USER_NAME}"
 # NO default: unset = null = the library negotiates media via SDP (D1).
 ENV SIGNALING_SERVER="127.0.0.1"
 ENV SIGNALING_PORT="49100"
+ENV SIGNALING_PROTOCOL="ws"
 ENV SERVE_PORT="5173"
 
 WORKDIR "${HOME}/work"
@@ -276,6 +277,7 @@ WORKDIR "${HOME}/work"
 
 ENV SIGNALING_SERVER="127.0.0.1"
 ENV SIGNALING_PORT="49100"
+ENV SIGNALING_PROTOCOL="ws"
 ENV SERVE_PORT="5173"
 
 ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
@@ -774,6 +776,7 @@ WORKDIR "${HOME}/work"
 
 ENV SIGNALING_SERVER="127.0.0.1"
 ENV SIGNALING_PORT="49100"
+ENV SIGNALING_PROTOCOL="ws"
 ENV EXAMPLE_PORT="8080"
 # This stage builds no stream-only app, so /app/stream-only/dist (the fixed
 # path the entrypoint renders, owv#154) holds the example bundle here.

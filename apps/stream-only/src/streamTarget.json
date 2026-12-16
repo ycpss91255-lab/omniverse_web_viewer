@@ -1,5 +1,6 @@
 {
   "server": "__OWV_SERVER__",
   "signalingPort": "__OWV_PORT__",
+  "signalingProtocol": "__OWV_SIGNALING_PROTOCOL__",
   "mediaPort": "__OWV_MEDIA_PORT__"
 }

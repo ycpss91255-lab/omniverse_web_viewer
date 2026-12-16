@@ -39,6 +39,7 @@ fi
 # unset = the library negotiates media via SDP (D1 back-compat).
 SIGNALING_SERVER="${SIGNALING_SERVER:-127.0.0.1}"
 SIGNALING_PORT="${SIGNALING_PORT:-49100}"
+SIGNALING_PROTOCOL="${SIGNALING_PROTOCOL-ws}"
 
 # Validate before substituting. Each value lands in a browser-executed
 # JS bundle via sed, so a bad value must fail the container fast rather
@@ -48,6 +49,10 @@ SIGNALING_PORT="${SIGNALING_PORT:-49100}"
 if [[ ! "${SIGNALING_SERVER}" =~ ^[A-Za-z0-9.-]+$ ]]; then
   echo "entrypoint: invalid signaling server '${SIGNALING_SERVER}'" \
        "(allowed: hostname / IPv4 chars A-Za-z0-9.-)" >&2
+  exit 1
+fi
+if [[ "${SIGNALING_PROTOCOL}" != ws && "${SIGNALING_PROTOCOL}" != wss ]]; then
+  echo "entrypoint: invalid SIGNALING_PROTOCOL '${SIGNALING_PROTOCOL}' (allowed: ws or wss)" >&2
   exit 1
 fi
 #
@@ -169,6 +174,7 @@ for tmpl in "${templates[@]}"; do
   # where the sentinel is absent.
   sed \
     -e "s|__OWV_SERVER__|${SIGNALING_SERVER}|g" \
+    -e "s|__OWV_SIGNALING_PROTOCOL__|${SIGNALING_PROTOCOL}|g" \
     -e "s|\"__OWV_PORT__\"|${SIGNALING_PORT}|g" \
     -e "s|\"__OWV_MEDIA_PORT__\"|${media_value}|g" \
     "${tmpl}" > "${out}.rendering"
