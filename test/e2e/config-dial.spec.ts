@@ -132,6 +132,7 @@ test('stream-only dials the injected target', async ({ page }) => {
   const dial = await page.evaluate(() => window.__OWV_DIAL_EVENT__);
   expect(dial, 'owv:dial detail').not.toBeNull();
   expect(String(dial?.server)).toBe(EXPECT_SERVER);
+  expect(String(dial?.server)).toBe('203.0.113.7');
   expect(String(dial?.port)).toBe(EXPECT_PORT);
   if (EXPECT_MEDIA === undefined || EXPECT_MEDIA === '') {
     // D1: unset MEDIA_PORT renders to null -> mediaPort omitted/null.
