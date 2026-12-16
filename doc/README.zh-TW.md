@@ -160,7 +160,7 @@ docker run --rm -d --name owv \
 ## 疑難排解
 
 - **連線被拒 / 串流始終未出現** — 檢查 `SIGNALING_SERVER` / `SIGNALING_PORT` 是否指向正在執行的 Kit 應用程式，且該 Kit 應用程式已啟用 NVCF livestream。若從遠端瀏覽器連線，請將 `SIGNALING_SERVER` 設為瀏覽器可連線的 Kit 主機位址。搭配 isaac 使用時，請確認信令埠與其 `livestream.ports.signal` 一致。在 `stream-only` 模式下，檢視器嘗試連線期間顯示 `connecting to <server>:<port>...`。若一直沒有影格，串流函式庫放棄啟動工作階段時，或首次嘗試達到 120 秒的保底上限而由檢視器停止連線時，檢視器就會顯示 `no video from the source -- it never started. Check that it is running, then reload.`。若生產端稍後啟動且確實送來影格，已渲染的影格會優先於先前的判定，訊息會自動消失，此時無須重新整理。
-- **串流中途畫面凍結，並顯示 `stream stopped -- waiting for frames to resume...` 或 `stream ended -- the source is gone`**（僅 `stream-only`） — 串流開始後 Kit 生產端消失了。檢視器會從串流函式庫得知，若函式庫沒有任何通知，也會直接從畫面本身判斷：約 5 秒沒有新影格就足以判定。前者表示檢視器正在等待畫面是否回來；系統不會自動替你重新連線，若約 15 秒內沒有新影格，會升級為後者的終止訊息。待 Kit 應用程式恢復後重新整理頁面，通常才是取得新串流的方式；但只要影格真的重新開始送達，該訊息就會自行消失，而不會壓在正常播放的畫面上。請檢查串流主機上的 Kit 程序。
+- **串流中途畫面凍結，並顯示 `stream stopped -- reconnecting...` 或 `stream ended -- the source is gone`**（僅 `stream-only`） — 檢視器可透過串流函式庫的通知或直接從畫面察覺串流停止。畫面約 5 秒沒有新影格，就足以偵測到停滯。串流函式庫會自動重新連線，最多嘗試 5 次，函式庫放棄時，檢視器會顯示終止訊息。檢視器從偵測到串流停止起算，以 120 秒為保底上限，若屆時函式庫仍在嘗試，檢視器會中止重連並顯示終止訊息。請檢查串流主機上的 Kit 程序，待 Kit 應用程式恢復後重新整理頁面。若影格恢復傳送，重新連線訊息會自行消失。
 - **容器啟動後立即結束** — entrypoint 在渲染前會驗證設定，無效值會被拒絕並印出錯誤訊息，而非啟動一個壞掉的檢視器。會被拒絕的有：`SIGNALING_PORT`、`MEDIA_PORT` 不是「1..65535 且不帶前導零」的整數 — `80x`、`0`、`99999`、`049100` 都會失敗；`SERVE_PORT` 既不是這樣的整數、也不是埠部分同樣合規的 `tcp://<host>:<port>` endpoint（`serve -l` 其餘兩種形式 `unix:` / `pipe:` 會被指名拒絕）；或含非法字元的 `SIGNALING_SERVER`。請依錯誤訊息修正對應的環境變數。
 - **開啟瀏覽器主控台**（F12） — WebRTC 連線錯誤會記錄在那裡。
 

@@ -137,6 +137,7 @@
 
 ### Fixed
 - 四語 README 疑難排解的啟動說明改為與檢視器實際行為一致：「no video from the source」判定跟隨串流函式庫放棄，120 秒為保底上限，移除過時的「約 20 秒」與「背景持續重試」說法；新增 `readme: startup troubleshooting matches the viewer verdict` 防止文件與程式漂移（Refs #345）。
+- 四語 README 疑難排解的串流中途說明改用實際的重連訊息，並說明串流函式庫會自動嘗試重連最多 5 次、檢視器以 120 秒為保底上限，以及約 5 秒無新影格即可偵測到停滯。新增 `readme: mid-session troubleshooting matches viewer recovery` 比對文件與檢視器的行為（Refs #345）
 - CI：`runtime-boot` 每次套用設定後清除 `PROJECT_NAME_PENDING`，確保兩次啟動都使用 smoke 指定的 Compose project（owv#322）。
 - standalone `setup.toml` 新增 `env_4 = "MEDIA_PORT="`（空值 = 經 SDP 協商），可用設定檔調整 media port；runtime-boot 的 `--print-expected-env` 會印出 `MEDIA_PORT=`（owv#322）。 runtime-boot 也會檢查 bundle 的 media slot：`MEDIA_PORT` 為空時須為裸 `null`，且渲染後的 bundle 不得殘留 `__OWV_MEDIA_PORT__`。
 - CI：runtime-boot 建置一次映像，先以空的 `MEDIA_PORT` 啟動並驗證 bundle 為裸 `null`，移除容器後再套用 `MEDIA_PORT=47998`，確認第二次啟動的容器環境與 bundle 都使用該值（owv#322）。
