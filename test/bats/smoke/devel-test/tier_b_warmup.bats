@@ -29,6 +29,12 @@ setup() {
   assert_success
 }
 
+@test "tier_b_warmup: webrtc stats unit tests pass (node --test)" {
+  run env NODE_TEST_FLOOR_REPORT=/tmp/owv-floor-reports/webrtc-stats.json \
+    node --test --test-reporter=/ci/node_test_floor.mjs "${E2E}/tier-b-webrtc-stats.test.mjs"
+  assert_success
+}
+
 # why: The tests only prove the module; the gate is the spec, so the spec must
 # take its warm-up from the module and not keep a loop of its own
 @test "tier_b_warmup: the spec takes its warm-up from the module" {
@@ -43,6 +49,32 @@ setup() {
   # the only thing that opens sessions.
   run grep -cF "page.goto(" "${E2E}/tier-b-visual.spec.ts"
   assert_output "1"
+}
+
+@test "tier_b_warmup: the spec takes its getStats window from the module (owv#290)" {
+  run grep -cE "^import \{[^}]*\brunStatsWindow\b[^}]*\} from './tier-b-webrtc-stats\.mjs';$" \
+    "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run grep -cF "await runStatsWindow({" "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run grep -cF "statsWindowBudgetMs(visualThresholds)" "${E2E}/tier-b-visual.spec.ts"
+  assert_output "1"
+  run awk '/await runStatsWindow\(\{/,/^    \}\);$/' "${E2E}/tier-b-visual.spec.ts"
+  assert_success
+  assert_output --partial "      sample,"
+  assert_output --partial "      wait:"
+  assert_output --partial "      writeEvidence:"
+  assert_output --partial "      log:"
+  refute_output --partial "5000"
+  refute_output --partial "webrtcStatsWindowMs"
+}
+
+@test "tier_b_warmup: the spec hands a copy of visualThresholds to runStatsWindow (owv#290)" {
+  run awk '/await runStatsWindow\(\{/,/^    \}\);$/' "${E2E}/tier-b-visual.spec.ts"
+  assert_success
+  assert_output --partial "      thresholds: { ...visualThresholds },"
+  run grep -cF "const thresholds = visualThresholds" "${E2E}/tier-b-visual.spec.ts"
+  assert_output "0"
 }
 
 # why: The warm-up and the picture assertion must agree on what a picture is,
