@@ -10,6 +10,7 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
+- 新增 `SIGNALING_PROTOCOL`，接受 `ws` 或 `wss`（預設為 `ws`），也可透過 `setup.toml` 的 `env_5` 設定。隨附的 ov-web-rtc 6.8.2 在信令埠為 443 時使用 `wss`，其他埠的主機名稱與 IPv4 位址原本皆預設使用 `ws`，因此預設行為維持不變。現在可明確指定 `wss`，例如主機名稱由終止 TLS 的反向代理提供服務時。若設為空值或其他值，entrypoint 會在錯誤訊息中指出 `SIGNALING_PROTOCOL` 並以狀態碼 1 結束。 (owv#331)
 - 新增僅使用 Node.js 內建模組的靜態伺服器 `script/static-server.mjs`，提供 dist 目錄中的檔案。
 - 依檔案副檔名設定 MIME 類型。dist 內的符號連結依目標檔案的副檔名設定 `Content-Type`。
 - 找不到對應檔案，或對應路徑是 FIFO 等非一般檔案時，回傳 `index.html`。
@@ -124,8 +125,6 @@
 - CI: the `devel-test` stage copies `.github/workflows/` rather than `main.yaml` by name, and a bats case asserts what the directory holds. Nothing anywhere enumerated that directory, which made the cheapest bypass in the repo a NEW FILE: a second workflow carrying `on: push: tags: ['v*']` and a `docker push` publishes with no picture gate while every check here stays green, the release-gate checker included -- it is pointed at one file by name and cannot report on one it was never given. This does NOT make the checker read a second workflow; limitation 1 in its header still stands, and now says which half of it is closed. What changes is that adding a workflow is a red test and a decision rather than a silence.
 
 ### Fixed
-
-- `SIGNALING_SERVER` 使用主機名稱時預設走 `ws`，可用 `SIGNALING_PROTOCOL` 選擇 `ws` 或 `wss`（owv#331）。使用主機名稱且依賴 WSS 或透過反向代理的部署須明設 `SIGNALING_PROTOCOL=wss`。IPv4 的預設行為維持不變。
 - CI：`runtime-boot` 每次套用設定後清除 `PROJECT_NAME_PENDING`，確保兩次啟動都使用 smoke 指定的 Compose project（owv#322）。
 - standalone `setup.toml` 新增 `env_4 = "MEDIA_PORT="`（空值 = 經 SDP 協商），可用設定檔調整 media port；runtime-boot 的 `--print-expected-env` 會印出 `MEDIA_PORT=`（owv#322）。 runtime-boot 也會檢查 bundle 的 media slot：`MEDIA_PORT` 為空時須為裸 `null`，且渲染後的 bundle 不得殘留 `__OWV_MEDIA_PORT__`。
 - CI：runtime-boot 建置一次映像，先以空的 `MEDIA_PORT` 啟動並驗證 bundle 為裸 `null`，移除容器後再套用 `MEDIA_PORT=47998`，確認第二次啟動的容器環境與 bundle 都使用該值（owv#322）。
