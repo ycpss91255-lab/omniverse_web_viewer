@@ -231,6 +231,17 @@ read_signaling_protocol() {
   refute_output --partial "integer expression expected"
 }
 
+@test "#347 oversized SERVE_PORT is rejected by name" {
+  SERVE_PORT="99999999999999999999999" run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid SERVE_PORT"
+  refute_output --partial "integer expression expected"
+  SERVE_PORT="tcp://127.0.0.1:99999999999999999999999" run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid SERVE_PORT"
+  refute_output --partial "integer expression expected"
+}
+
 # why: Same bare-token substitution, same SyntaxError (exit 1)
 @test "MEDIA_PORT with a leading zero is rejected" {
   MEDIA_PORT="047998" run "${ENTRYPOINT_CMD}" true
