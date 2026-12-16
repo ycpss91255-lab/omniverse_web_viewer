@@ -11,7 +11,7 @@
 > in the spec files, not in this document; a future `sync-doc-counts.sh`
 > will regenerate the bats catalogue sections from those markers.
 
-Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: `test/<tool>/<category>/<stage>/` at the multi-tool repo level, where the leaf names the Dockerfile stage the specs are built to run in, so the specs a stage owns are exactly the ones its `COPY` names. Each npm package still carries its own single-tool `test/`, and `test/e2e/` stays flat (one tool, one category, three suites split by Playwright project rather than by directory; its runners resolve self-relatively).
+Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: `test/<tool>/<category>/<stage>/` at the multi-tool repo level, where the leaf names the Dockerfile stage the specs are built to run in, so the specs a stage owns are exactly the ones its `COPY` names. Each npm package still carries its own single-tool `test/`, and `test/e2e/` stays flat (three browser suites across four Playwright projects, plus Node checks; its runners resolve self-relatively).
 
 ## 測試層級對照（org 五層，ISTQB CTFL v4.0.1 §2.2.1）
 
@@ -44,6 +44,13 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `test/static-server.test.mjs`（`node --test`，在 `devel-test` 執行） | 17 `integration` | 透過 HTTP 驗證靜態伺服器回傳實際建置的 stream-only 入口頁及 dist 檔案的內容與 MIME 類型，並在 SPA 路徑找不到檔案時回傳入口頁；路徑經一次解碼後若含有 `..` 區段或空字元，或百分比編碼無效，會拒絕請求並回傳 HTTP 400。原始請求目標未以 `/` 開頭，或解碼後的路徑含有 `//`，也會回傳 HTTP 400。指向 dist 根目錄外的符號連結會回傳 HTTP 403，且回應本文為空。非 GET、HEAD 的請求在解析目標前即回傳 HTTP 405。解碼後的路徑若含有反斜線，也會回傳 HTTP 400。非一般檔案（例如 FIFO）也會回傳 `index.html`。dist 內指向 dist 內檔案的符號連結，其 `Content-Type` 依目標檔案的副檔名決定。 |
 | `derive_image_tag.bats` | 1 `unit` | 單一腳本 `derive_image_tag.sh`，輸入是 ref 表 |
 | `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
+| `tier_b_runner.bats` | 5 `unit` | 以 stub 驗證 runner 的 Playwright 執行順序、`DISPLAY`、子行程清理與 Xvfb 中途退出時的處理，以及有頭模式與 headless 之間的等待時間與 Xvfb 尺寸設定 |
+| `tier_b_mode_evidence.bats` | 1 `unit` | 以固定輸入與暫存目錄驗證 `writeModeEvidence` 的檔名及 JSON 內容 |
+| `tier_b_screen.bats` | 1 `unit` | 驗證 `parseXvfbScreen` 的尺寸解析、預設值與格式檢查 |
+| `tier_b_status_evidence.bats` | 1 `unit` | 驗證 `captureStatusEvidence` 的視窗狀態截圖檔名、DOM 文字、PNG 寬高與 Xvfb 畫面尺寸比對結果，並確認截圖失敗時記錄 `statusCaptured: false` 與 `captureError` |
+| `tier_b_picture_evidence.bats` | 1 `unit` | 驗證 `recordPictureEvidence` 依專案名稱選擇模式、擷取視窗與決定是否繼續產生 attestation |
+| `tier_b_spec_wiring.bats` | 5 `unit` | 檢查 Playwright spec 的畫面證據、啟動狀態證據與視窗擷取函式匯入，證據函式的呼叫次數與有頭專案的名稱判斷，以及既有首幀日誌與影格產物只由 headless 專案輸出，並確認有頭模式的畫面樣本日誌使用 `[tier-b-headed] sample:` 前綴 |
+| `tier_b_docs_sync.bats` | 3 `unit` | 從證據模組推導有頭模式的產物檔名，檢查四份 README 與測試說明是否記載這些證據，並驗證 runner 先在 Xvfb 下執行有頭專案，再執行 headless 專案 |
 | `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
 | `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
 | `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
@@ -63,9 +70,11 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `required_check_name.bats` | 2 `integration` | `check_required_checks.py` 離線比對出貨的 workflow 和 `required_checks.json`，用這兩份檔案的變異副本驗證違約及格式錯誤會失敗，並確認保留 `name: "gate"` 時可重新命名 job key |
 | base 提供的 specs（`.base/dist/test/bats/smoke/{shared,devel-test}/`：`entrypoint.bats`、`reproducibility.bats`、`display_env.bats`、`script_help.bats`） | 依 base 的分類 | base 擁有，與 owv 的 specs 在同一次 `bats /smoke_test/` 執行；層級由 base 的對照決定（base ADR-18 只採四層，見 software_factory#59 第 7 點），owv 不另行歸類 |
 | `runtime-test` stage（serve stream-only dist + curl 200，加兩個 posture guard） | 3 `e2e` | 對要出貨的 `runtime` 映像本身斷言：serve 起得來、沒有 passwordless root、沒有 toolchain |
+| `playwright-projects.check.mjs`（`node --test`，`e2e-test` stage） | 3 `integration` | 載入實際的 Playwright 設定並列出兩個 Tier B 專案的測試，驗證啟動參數與 spec 選擇，無須啟動瀏覽器 |
+| `tier-b-window-capture.check.mjs`（`node --test`，`e2e-test` stage） | 1 `integration` | 啟動實際的 Xvfb 與有頭模式 Chromium，驗證擷取結果包含整個 Xvfb 畫面與瀏覽器內容 |
 | `config-dial.spec.ts`（Playwright，`e2e-test` stage，6 個案例） | 3 `e2e` | 映像內用正式 entrypoint render 後 serve 真的 dist，headless Chromium 對整個 app 斷言；signaling 是不存在的測試 host（`203.0.113.7:49177`），外部系統是模擬的 |
 | `status-loopback.spec.ts`（Playwright，`e2e-test` stage，8 個案例） | 3 `e2e` | 同上；media 來自瀏覽器內的 WebRTC loopback（canvas `captureStream()`），沒有 GPU / Isaac / Kit |
-| `tier-b-visual.spec.ts`（Tier B，`tier-b-visual-e2e` job，1 個案例） | 4 `external` | 接真的外部系統：NVIDIA 的 `nvcr.io/nvidia/isaac-sim` 映像（digest 釘住）在 self-hosted GPU runner 上當 producer，斷言真的畫面不是黑的 |
+| `tier-b-visual.spec.ts`（Tier B，`tier-b-visual-e2e` job，兩個專案各收集 1 個案例） | 4 `external` | 接真的外部系統：NVIDIA 的 `nvcr.io/nvidia/isaac-sim` 映像（digest 釘住）在 self-hosted GPU runner 上當 producer，先在 Xvfb 下以有頭模式 Chromium 執行診斷，再由無頭模式 Chromium 驗證畫面與 WebRTC 解碼影格增量，並決定驗收結果 |
 | 人工 GPU 驗收 | 5 `acceptance` | 維護者在真的 GPU 主機上開瀏覽器確認：`stream-only` 開機直接進 stream、不用點、有畫面。不在 CI 裡 |
 | 靜態檢查：ShellCheck（`devel-test`：`/lint/`、`/ci/*.sh`）、Hadolint（`devel-test`：`Dockerfile`）、eslint（`stream-only-build`：`stream-only`；`example` stage：`embedded-site-demo`）、`check_release_gates.py` 的 byte-compile（`release_gate_workflow.bats`） | 靜態檢查 | 不執行受測程式 |
 | coverage 門檻 | JS 與 Python 的行覆蓋率門檻（各 90%） | JS：`stream-core` 的 `npm test` 用 Node 測試執行器量測 `src/**` 的行覆蓋率，`--test-coverage-lines=90` 由 `stream-only-build` 與 `example` 兩個 stage 執行。Python：`test/coverage-gate/python.coveragerc` 設定 `source = /ci` 與 `fail_under = 90`，納入 `/ci` 下每個 `.py`（由 `script/ci/` 複製而來，包含 `script/ci/*.py`），未執行的檔案以 0% 計，沒有排除項目。Dockerfile 的 `devel-test` 透過 `.pth` 收集 bats 啟動的 Python 子行程覆蓋率，合併後以 `coverage report` 執行行覆蓋率門檻。Shell 沒有 coverage 門檻。 |
@@ -309,6 +318,72 @@ Guards the EXIT STATUS of `script/ci/tier_b_visual_e2e.sh`, the Tier B driver. I
 | `tier_b: the driver reads the tolerance from the limits file it is pointed at` | owv#237: with `TIER_B_LOSS_LIMITS` pointing at a file of poll 500 x 4 samples + 1000 ms grace (3000 ms), a result claiming 3000 ms passes at 123000 ms and fails at 123001 ms (a driver hard-wiring 7000 ms would reject the claim as a mismatch); a pointed-at file that does not exist fails with a `... is missing` message naming it, not an arithmetic error |
 | `tier_b: a passing producer-loss result is reported in the log and the step summary` | owv#198: with the stub viewer writing a valid `reconnecting -> terminal` result (41800 ms), the driver logs `[tier-b] producer-loss: reconnecting -> terminal after 41800 ms (limit 120000)` and appends a `### Tier B producer-loss` section with the same line to `$GITHUB_STEP_SUMMARY`; the strings are hand-written, so a driver that only checks the file but never reports it fails |
 | `tier_b: the producer-loss report states its time origin (since producer-stopped)` | owv#260: the report line names where the figure is measured from. Run with the stubbed 41800 ms result, plain and with a 7000 ms detection tolerance, the driver log and the `$GITHUB_STEP_SUMMARY` file each carry `since producer-stopped` exactly once, on the line that also holds `after 41800 ms (limit 120000)` (and `detection tolerance 7000 ms` in the tolerance shape); the strings are hand-written literals |
+
+## test/bats/smoke/devel-test/tier_b_runner.bats (5)
+
+以 stub 取代 entrypoint、`curl`、`Xvfb` 與 `npx`，執行 `devel-test` 映像內的實際 runner `/tierb/test/e2e/run-tier-b.sh`（owv#283）。
+
+| 測試 | 說明 |
+|---|---|
+| `tier_b_runner: headed Playwright runs first under Xvfb, then headless runs` | 先執行 `chromium-tier-b-headed` 並帶入 Xvfb 回報的 `DISPLAY`，結束後才執行未帶 `DISPLAY` 的 `chromium-tier-b`，並確認 runner 結束時 Xvfb 與 entrypoint 子行程均已停止 |
+| `tier_b_runner: TERM during the headed run stops Xvfb, serve and Playwright and skips headless` | 在有頭模式執行期間向 runner 傳送 `TERM`，確認 runner 以非零狀態結束、Xvfb、serve 與 Playwright 均已停止，且未啟動 headless 專案 |
+| `tier_b_runner: Xvfb dying during the headed run does not hang and the headless gate still runs` | 在有頭模式執行期間以 `SIGKILL` 結束 Xvfb，確認 runner 在時限內結束、停止有頭模式的 Playwright，且 headless 專案執行一次並決定 runner 的結束碼 |
+| `tier_b_runner: waits OWV_HEADED_SETTLE_SECONDS after the headed run before starting headless` | 將 `OWV_HEADED_SETTLE_SECONDS` 設為 2，確認有頭模式結束到 headless 啟動的間隔至少為 2 秒且小於 6 秒 |
+| `tier_b_runner: OWV_XVFB_SCREEN sets the Xvfb screen and is handed to the headed Playwright run` | 將 `OWV_XVFB_SCREEN` 設為 `1024x768`，確認 Xvfb 收到 `-screen 0 1024x768x24`，且有頭模式的 Playwright 收到相同的尺寸設定 |
+
+## test/bats/smoke/devel-test/tier_b_mode_evidence.bats (1)
+
+`devel-test` 將模組與測試複製到 `/tierb/test/e2e/`（owv#283）。
+
+| 測試 | 說明 |
+|---|---|
+| `tier_b_mode_evidence: unit tests pass (node --test)` | 執行 `tier-b-mode-evidence.test.mjs` 並確認結束碼為 0 |
+
+## test/bats/smoke/devel-test/tier_b_screen.bats (1)
+
+`devel-test` 將模組與測試複製到 `/tierb/test/e2e/`（owv#283）。
+
+| 測試 | 說明 |
+|---|---|
+| `tier_b_screen: unit tests pass (node --test)` | 執行 `tier-b-screen.test.mjs` 並確認結束碼為 0 |
+
+## test/bats/smoke/devel-test/tier_b_status_evidence.bats (1)
+
+`devel-test` 將模組與測試複製到 `/tierb/test/e2e/`（owv#283）。
+
+| 測試 | 說明 |
+|---|---|
+| `tier_b_status_evidence: unit tests pass (node --test)` | 執行 `tier-b-status-evidence.test.mjs` 並確認結束碼為 0 |
+
+## test/bats/smoke/devel-test/tier_b_picture_evidence.bats (1)
+
+`devel-test` 將模組與測試複製到 `/tierb/test/e2e/`（owv#283）。
+
+| 測試 | 說明 |
+|---|---|
+| `tier_b_picture_evidence: unit tests pass (node --test)` | 執行 `tier-b-picture-evidence.test.mjs` 並確認結束碼為 0 |
+
+## test/bats/smoke/devel-test/tier_b_spec_wiring.bats (5)
+
+在 `devel-test` 讀取 `/tierb/test/e2e/tier-b-visual.spec.ts`，檢查畫面證據的接線（owv#283）。
+
+| 測試 | 說明 |
+|---|---|
+| `tier_b_spec_wiring: the spec imports the evidence and window capture helpers` | 用 `grep` 確認 spec 分別從 `tier-b-picture-evidence.mjs` 與 `tier-b-window-capture.mjs` 各匯入一次 `recordPictureEvidence` 與 `captureWindow`，且只有一行含有 `await recordPictureEvidence({` |
+| `tier_b_spec_wiring: the spec captures the startup status through captureStatusEvidence on the headed project only` | 用 `grep` 確認 spec 從 `tier-b-status-evidence.mjs` 匯入一次 `captureStatusEvidence`，只有一行含有 `await captureStatusEvidence({`，且包含 `testInfo.project.name === 'chromium-tier-b-headed'` 的專案名稱判斷 |
+| `tier_b_spec_wiring: the legacy first-frame line and frame artifacts are emitted by the headless project only` | 用 `awk` 確認 spec 中含有 `[tier-b] first frame at`、`saveArtifact('tier-b-frame-stats.json'`、`saveArtifact('tier-b-frame.png'` 的行各出現一次，且皆直接位於 `testInfo.project.name === 'chromium-tier-b'` 的條件區塊內 |
+| `tier_b_spec_wiring: the spec derives the status capture screen from parseXvfbScreen(OWV_XVFB_SCREEN), not a literal` | 用 `grep` 確認 spec 匯入 `parseXvfbScreen` 並以 `process.env.OWV_XVFB_SCREEN` 呼叫一次，且未寫死寬度 1280 或高度 720 |
+| `tier_b_spec_wiring: headed picture samples are logged with the [tier-b-headed] prefix and the headless sample line keeps [tier-b]` | 用 `grep` 確認 spec 同時含有 `[tier-b-headed] sample:` 與 `[tier-b] sample:` 兩種日誌前綴 |
+
+## test/bats/smoke/devel-test/tier_b_docs_sync.bats (3)
+
+在 `devel-test` 從 `/tierb/test/e2e/` 的證據模組推導至少五個相異的有頭模式產物檔名（owv#283）。
+
+| Test | Description |
+|---|---|
+| `tier_b_docs_sync: READMEs document headed evidence` | 四份 README 的 Tier B 證據段落須列出所有推導出的檔名，並提及 headed 或 Xvfb |
+| `tier_b_docs_sync: TEST.md documents headed evidence` | Tier B 段落須列出所有推導出的檔名並提及 Xvfb |
+| `tier_b_docs_sync: the runner executes the headed project under Xvfb before the headless project` | `run-tier-b.sh` 須先啟動 Xvfb，再依序執行 `chromium-tier-b-headed` 與 `chromium-tier-b` |
 
 ## test/bats/smoke/devel-test/tier_b_boot_phases.bats (14)
 
@@ -582,11 +657,12 @@ git index 不得追蹤 gitlink（mode 160000）、`overlay/`、`.gitmodules`（o
 ## 測試收集數量下限（test/test-floor.json）
 
 - `test/test-floor.json` 獨立於 `TEST.md`，每個套件都有 `id`、`runner`（`bats`、`node` 或 `playwright`）、`stage`、`min` 和 `files`。Tier B 設定 `"count": "collected"`，因為執行需要 GPU，hosted CI 透過 `--list` 收集案例。
-- Dockerfile 的 `devel-test` 檢查 `bats-repo`、`bats-base`、`node-warmup`、`node-webrtc-stats`、`node-producer-loss`、`node-static-server`，`stream-only-build` 檢查 `node-stream-core`、`node-stream-only`，`example` 檢查 `node-example`，`e2e-test` 檢查 `chromium`、`chromium-loopback`、`chromium-tier-b`。`changes` job 無條件執行 `check_test_floor.py inventory`，略過 `node_modules`、`.git` 及上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍清查 `.base/dist/test` 及其餘路徑，並檢查 `unassigned`、`duplicate`、`stale` 和 `basename collision`。
-- `devel-test` 執行靜態伺服器測試的 RUN 會寫入 `/tmp/owv-floor-reports/static-server.json`。下限檢查前，該報告會以相對於 `/static-server` 的檔案路徑為鍵，與 warmup、WebRTC getStats 及 producer-loss 的報告合併至 `node.json`。
+- Dockerfile 的 `devel-test` 檢查 `bats-repo`、`bats-base`、`node-warmup`、`node-webrtc-stats`、`node-producer-loss`、`node-mode-evidence`、`node-picture-evidence`、`node-screen`、`node-status-evidence`、`node-static-server`，`stream-only-build` 檢查 `node-stream-core`、`node-stream-only`，`example` 檢查 `node-example`，`e2e-test` 檢查 `chromium`、`chromium-loopback`、`chromium-tier-b`。`changes` job 無條件執行 `check_test_floor.py inventory`，略過 `node_modules`、`.git` 及上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍清查 `.base/dist/test` 及其餘路徑，並檢查 `unassigned`、`duplicate`、`stale` 和 `basename collision`。
+- `devel-test` 執行靜態伺服器測試的 RUN 會寫入 `/tmp/owv-floor-reports/static-server.json`。下限檢查前，該報告會以相對於 `/static-server` 的檔案路徑為鍵，與 warmup、producer-loss、mode-evidence、picture-evidence、screen、status-evidence 及 webrtc-stats 的報告合併至 `node.json`。
 - 各階段以 `check --record PATH` 在下限檢查通過後原子寫入 JSON 記錄，內容包含下限檔的 SHA-256 摘要、階段名稱與各套件的計數。`example` 在建置範例前掛載其餘階段的記錄，以 `verify-records --floor F --records DIR`（可重複指定 `--records`）驗證四個階段的記錄。缺少記錄、摘要或階段不符、套件 ID 集合不符，或計數不是達到下限的整數時，會在 stderr 回報階段並以狀態碼 1 結束。
 - Bats 以 `bats --count` 計算收集的案例，使用 `skip` 的案例仍會計入。Node 計算通過的案例。Playwright hosted 專案計算已完成且未跳過的案例，重試在 JSON 報告中仍是同一筆案例，因此只計一次。Tier B 計算收集的案例。
 - 清查略過上游原始測試目錄 `.base/test/bats` 和 `.base/test/fixtures`，仍掃描 `.base/dist/test` 中匯出的測試及其餘路徑。`bats-base` 包含 `.base/dist/test/bats/smoke/` 下的 4 個檔案。若 `just base upgrade` 變更這些檔案或案例數，須在該升級 PR 更新下限設定。
+- `devel-test` 的下限清單也包含 `node-mode-evidence`（4）、`node-picture-evidence`（3）、`node-screen`（1）和 `node-status-evidence`（2）。Dockerfile 將這四個測試套件的 Node 報告與 warmup、producer-loss 的報告合併至 `node.json`。
 - 降低 `min` 或移除任何套件或檔案條目，必須另立 commit，並在 commit 訊息中說明原因。提高 `min` 可併入新增測試的同一個 commit 或 PR。稽核時先執行 `git log -p origin/main..HEAD -- test/test-floor.json`，再對每筆下修執行 `git show --format=full --name-only <sha>`。
 
 ## test/bats/smoke/devel-test/test_collection_floor.bats (35)
@@ -1087,12 +1163,44 @@ The Tier B producer-loss judge (#198), run in the `devel-test` image by `tier_b_
 | `serves in-dist symlink with target content type` | dist 內的符號連結（`/alias.js`、`/alias.html` 指向 `real.txt`，`/page.js` 指向 `index.html`）回傳 HTTP 200，`Content-Type` 依目標檔案的副檔名決定（`text/plain; charset=utf-8`、`text/html; charset=utf-8`），本文與目標檔案的內容完全相同。 |
 | `missing index answers 404 consistently` | When `index.html` is absent or is a directory, GET requests to the root and missing paths return HTTP 404 without exposing the dist path. With the index absent, `HEAD /` returns HTTP 404 with an empty body and `GET /app.js` still returns HTTP 200 with the exact file bytes. |
 
-## test/e2e/ (15, Playwright + headless Chromium)
+## test/e2e/tier-b-mode-evidence.test.mjs (4, node --test)
 
-Three suites, three Playwright projects, two gates. Standalone and `@nvidia`-free (outside the npm workspaces). All drive the REAL dist served by the `runtime` image.
+由 `tier_b_mode_evidence.bats` 在 `devel-test` 映像內執行，以暫存目錄驗證 `writeModeEvidence`（owv#283）。
 
-- **Tier 1 (14, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (`203.0.113.7:49177`, media `47998`), serves the baseline bundle and five signaling snapshots on separate ports, then runs Playwright. The `ws` cases guard behavior measured on main, where localhost and the IPv4 literal already dialed `ws`. The `wss` cases require the `SIGNALING_PROTOCOL` wiring. It names its two projects explicitly, so the Tier B project can share the directory without ever being picked up by the per-PR gate. 它另外會對 Tier B 的 project 執行一次 `playwright test --list`：只載入 spec、不執行、不開瀏覽器，所以 Tier B spec 載入失敗（例如 #88 之後 `visual_thresholds.json` 沒進 image、JSON import 少了 import attribute，讓每晚的 GPU job 紅了兩個多月）會在 per-PR 階段就讓 build 失敗。
-- **Tier B (1, self-hosted GPU; PRs by scope, push to main, tags -- #106)** -- `tier-b-visual.spec.ts`. `run-tier-b.sh` serves `stream-only` pointed at a REAL Kit producer and asserts real frames render.
+- headless 的影格統計 JSON 與既有檔案逐位元組相同，並另存首幀耗時。
+- headed 的影格統計與首幀耗時檔名皆加上 `headed-`，兩份 JSON 皆含 `mode: 'headed'`。
+- 兩種模式的檔案可共存於同一目錄。
+- 傳入未知模式時同步拋出錯誤。
+
+## test/e2e/tier-b-screen.test.mjs (1, node --test)
+
+由 `tier_b_screen.bats` 在 `devel-test` 映像內執行（owv#283）。
+
+- `parseXvfbScreen parses dimensions, supplies defaults, and rejects malformed values`：驗證合法尺寸轉為數值寬高，未設定或空字串採用 1280×720，格式無效時拋出錯誤。
+
+## test/e2e/tier-b-status-evidence.test.mjs (2, node --test)
+
+由 `tier_b_status_evidence.bats` 在 `devel-test` 映像內執行，以暫存目錄及替身驗證 `captureStatusEvidence`（owv#283）。
+
+- `visible status is captured with its DOM text and PNG size matching the screen`：確認視窗狀態截圖與 JSON 的檔名，並驗證 JSON 記錄可見的 `#stream-status` DOM 文字、PNG 寬高、尺寸是否與 Xvfb 畫面相符，以及 `statusCaptured`。
+- `a failed window capture is recorded as statusCaptured false instead of aborting the headed run`：以會拋出錯誤的擷取替身模擬失敗，確認函式正常回傳，且只寫出 `headed-tier-b-window-status.json`。回傳值與 JSON 皆記錄 `statusCaptured: false`、空白狀態文字、`null` 寬高、`screenMatches: false` 與 `captureError`。
+
+## test/e2e/tier-b-picture-evidence.test.mjs (3, node --test)
+
+由 `tier_b_picture_evidence.bats` 在 `devel-test` 映像內執行，以暫存目錄及替身驗證 `recordPictureEvidence`（owv#283）。
+
+- 依專案名稱選擇模式。`chromium-tier-b-headed` 擷取視窗且不繼續產生 attestation，`chromium-tier-b` 不擷取視窗並繼續產生 attestation。
+- 傳入未知的專案名稱時拒絕執行。
+- 有頭視窗擷取失敗時，已寫出的證據 JSON 保留，回傳 `windowCaptured: false` 與 `captureError`，不中止整個執行。
+
+## test/e2e/ (20, Playwright and Node checks)
+
+三套瀏覽器測試分布於四個 Playwright 專案，共收集 16 個 Playwright 案例，另有兩個 `.check.mjs` 檔案提供 4 個 Node 檢查。瀏覽器測試使用由 `runtime` 映像提供的實際 dist。測試套件獨立於 npm workspaces，且無 `@nvidia` 相依性。
+
+- **Tier 1 (14, per-PR, no GPU)** -- `config-dial.spec.ts` + `status-loopback.spec.ts`. `run-in-image.sh` renders the sentinel templates via the production entrypoint with distinctive test values (RFC 5737 test host `203.0.113.7:49177`, media port `47998`), serves the baseline bundle and five signaling snapshots on separate ports, then runs the two Tier 1 projects. The `ws` cases cover localhost and the RFC 5737 IPv4 literal. The `wss` cases verify `SIGNALING_PROTOCOL` for localhost, the IPv4 literal, and a hostname.
+- **Playwright project checks (3, per-PR, no GPU)** -- `run-in-image.sh` separately lists `chromium-tier-b` and `chromium-tier-b-headed` with `playwright test --list`, then runs `node --test playwright-projects.check.mjs`. These checks load the spec without launching a browser and fail the build on configuration or spec-loading errors.
+- **Window capture check (1, per-PR, no GPU)** -- `run-in-image.sh` runs `node --test tier-b-window-capture.check.mjs` as the non-root user in the `e2e-test` stage, using Xvfb, headed Chromium, and ImageMagick.
+- **Tier B (2 project runs, self-hosted GPU; PRs by scope, push to main, tags -- #106)** -- `tier-b-visual.spec.ts`. `run-tier-b.sh` serves `stream-only` pointed at a real Kit producer and checks for rendered frames in headed Chromium under Xvfb (1280×720), then in headless Chromium. The headless gate also checks WebRTC inbound video via getStats and records `tier-b-webrtc-stats.json`.
 
 ### `config-dial.spec.ts` (6) -- project `chromium`
 
@@ -1126,7 +1234,21 @@ Its own project because the loopback needs two Chromium switches (`--disable-fea
 
 `run-in-image.sh` is the in-image gate runner (not a counted spec); a non-zero Playwright exit fails the `e2e-test` stage build.
 
-### `tier-b-visual.spec.ts` (1) -- project `chromium-tier-b`
+### `playwright-projects.check.mjs` (3, node --test)
+
+| Test | Description |
+|------|-------------|
+| `chromium-tier-b uses the expected browser settings and lists Tier B tests` | Checks headless mode, the exact Chromium launch arguments, and that the project lists a test from `tier-b-visual.spec.ts` |
+| `chromium-tier-b-headed uses the expected browser settings and lists Tier B tests` | Checks headed mode, the required WebRTC and autoplay switches, and that the project lists a test from `tier-b-visual.spec.ts` |
+| `chromium-tier-b-headed sizes its window to the Xvfb screen` | 驗證有頭模式的 Chromium 視窗尺寸跟隨 `OWV_XVFB_SCREEN`（預設 1280×720），視窗定位於 `0,0`，且啟動參數不包含 `--disable-dev-shm-usage` |
+
+### `tier-b-window-capture.check.mjs` (1, node --test)
+
+| Test | Description |
+|------|-------------|
+| `captures the entire Xvfb screen containing headed Chromium` | Starts Xvfb and headed Chromium, captures the root window with `captureWindow`, and checks that the PNG is 1280×720, contains the red page marker, and has a different pixel colour outside the browser window |
+
+### `tier-b-visual.spec.ts` (2, one test per project) -- `chromium-tier-b` and `chromium-tier-b-headed`
 
 Tier B visual acceptance (#48): the gate that finally proves there is actually a picture, so a human never has to look at the browser again. The media comes from NVIDIA's official `nvcr.io/nvidia/isaac-sim:6.2.0.1` pinned by DIGEST (registry tags are mutable and that container runs with `--gpus all` on the persistent GPU runner, so the pin lives in `script/ci/tier_b_visual_e2e.sh` and moves only by a deliberate edit), running this repo's scene `test/e2e/producer/tier_b_producer.py` bind-mounted read-only (#103; until then the scene was baked into the isaac repo's `isaac-stream-source` image) -- a Kit streaming experience rendering a deterministic scene (DomeLight + DistantLight over a 12x12 procedurally built checkerboard floor, fixed camera, RTX auto-exposure disabled) chosen precisely so a connecting browser always gets a non-black frame. A black frame here is a real failure, not scene luck.
 
@@ -1150,7 +1272,7 @@ ONE test that owns ONE session, asserting five properties of it in order. It wra
 
 ## Where they run
 
-- bats: `devel-test` stage. The single `bats /smoke_test/` run is measured for Python line coverage of `/ci/*.py` and followed by `coverage report`, which fails the stage below 90% (#85; config `test/coverage-gate/python.coveragerc`). The stage `COPY`s `test/bats/smoke/devel-test/` into `/smoke_test/`, on top of `.base/test/smoke/` (the shared specs + `test_helper.bash`); both trees flatten into that one directory, so `load "${BATS_TEST_DIRNAME}/test_helper"` resolves and `bats /smoke_test/` runs repo and base specs together. The directory name IS the stage name (base ADR-00000012): every spec sits under `devel-test/` because that is the only stage in this repo that runs bats. `derive_image_tag.bats`, `tier_b_visual_e2e.bats`, `tier_b_producer.bats`, `tier_b_warmup.bats`, `release_gate_workflow.bats` and `example_demo.bats` could not run anywhere else in any case (`/ci/`, `/e2e-producer/`, `/tierb/`, `/workflows/` and `/examples/` exist only here); `omniverse_web_viewer_env.bats` asserts `/app/*/dist` + `/entrypoint.sh`, which `runtime` also has, but `runtime-test` runs `RUNTIME_SMOKE_CMD` (serve + curl) rather than bats, so a `shared/` tree would name a second consumer that does not exist -- add a runtime-test bats block first, then move that one file. That stage also ShellCheck-lints `script/ci/` (copied to `/ci/`), which nothing was linting before #66.
+- bats: `devel-test` stage. The single `bats /smoke_test/` run is measured for Python line coverage of `/ci/*.py` and followed by `coverage report`, which fails the stage below 90% (#85; config `test/coverage-gate/python.coveragerc`). The stage `COPY`s `test/bats/smoke/devel-test/` into `/smoke_test/`, on top of `.base/test/smoke/` (the shared specs + `test_helper.bash`); both trees flatten into that one directory, so `load "${BATS_TEST_DIRNAME}/test_helper"` resolves and `bats /smoke_test/` runs repo and base specs together. The directory name IS the stage name (base ADR-00000012): every spec sits under `devel-test/` because that is the only stage in this repo that runs bats. `derive_image_tag.bats`, `tier_b_visual_e2e.bats`, `tier_b_producer.bats`, `tier_b_warmup.bats`, `tier_b_runner.bats`, `tier_b_spec_wiring.bats`, `release_gate_workflow.bats` and `example_demo.bats` could not run anywhere else in any case (`/ci/`, `/e2e-producer/`, `/tierb/`, `/workflows/` and `/examples/` exist only here); `omniverse_web_viewer_env.bats` asserts `/app/*/dist` + `/entrypoint.sh`, which `runtime` also has, but `runtime-test` runs `RUNTIME_SMOKE_CMD` (serve + curl) rather than bats, so a `shared/` tree would name a second consumer that does not exist -- add a runtime-test bats block first, then move that one file. That stage also ShellCheck-lints `script/ci/` (copied to `/ci/`), which nothing was linting before #66.
 - `gate` 在 `pull_request` 與 `merge_group` 上使用 GitHub 託管的 `ubuntu-latest` runner，直接從當次 checkout 建置 `devel-test`。此步驟涵蓋只改文件與來自 fork 的 PR（#298）。
 - `example` stage（#116）：build-worker 的 `extra_stages`（`e2e-test,example`），每個非純文件的 PR（`changes` job 判定 `viewer == true`）在 hosted builder 上 build，跑展示站的 eslint、`npm -w embedded-site-demo test`、`vite build` 與 sentinel 檢查。本機用 `just docker build example`；`just docker build test` 不 build 它，但 `ci_stage_coverage.bats` 會在它被移出 CI 時紅。
 - node: each package's build stage (`stream-only-build` runs stream-core + stream-only tests; the `example` stage runs stream-core + example tests) and locally via `npm -w <pkg> test`. One exception is not a package: `test/e2e/tier-b-warmup.test.mjs` runs under `node --test` in `devel-test`, invoked by `tier_b_warmup.bats` against the `/tierb/` copy (the module, its test, the spec and `script/ci/visual_thresholds.json`, kept at their repo-relative paths). It also checks the `toString()`-injected reducer in Node (owv#264). stream-core's run carries the 90% line-coverage gate in both stages (#85).
@@ -1160,4 +1282,4 @@ ONE test that owns ONE session, asserting five properties of it in order. It wra
 - runtime boot as deployed (#136): the `runtime-boot` job in `.github/workflows/main.yaml`, on a hosted runner (no GPU), with the same scope as `call-docker-build` (every PR that changes anything other than documentation, every merge queue entry, every push to `main`, every tag, every dispatch). It runs `script/ci/runtime_boot_smoke.sh`, which is the one test that starts `runtime` the way it is deployed -- non-default `[environment]` values temporarily written to `setup.toml` before `setup.sh`, then `run.sh -t runtime -d` under a project and image name of its own. It builds once and removes the first container before reapplying the configuration and booting again. Both boots check the rendered bundle, first with empty `MEDIA_PORT` and then with `MEDIA_PORT=47998`. This is also the one that sees what compose adds on top of the image (`env_file` overriding the image ENV, `init`, `network_mode`, `restart: unless-stopped`): the container must stay `running` with `RestartCount == 0` for the settle window, `SERVE_PORT` must answer with the selected app's `index.html`, every `[environment]` key must hold its `setup.toml` value inside the container, and `SIGTERM` must end it in time; cleanup tears down the stack and restores `setup.toml` on every exit. `call-release`, `publish-image` and `gate` all need it, and `release_gate_workflow.bats` fails when any of that wiring is removed. Its judgments are covered by `runtime_boot_smoke.bats` above.
 - Playwright e2e, tier 1: `e2e-test` extra stage (`FROM runtime`, built via the build-worker `extra_stages` input, per-PR, no GPU / Isaac / self-hosted runner). Installs Playwright + Chromium at build time and runs `run-in-image.sh` against the served stream-only bundle and signaling snapshots. The `chromium` project runs 6 cases and `chromium-loopback` runs 8.
 - runtime 預設啟動指令：`e2e-test` stage 的最後一步（#115）執行 `script/ci/runtime_default_cmd_smoke.sh`，把 `runtime` stage 的 `ENTRYPOINT` + `CMD` 從 Dockerfile 讀出、以 image 自己的 ENV 照 Docker 的方式執行，要求 `SERVE_PORT` 回 200 且內容就是 `/app/stream-only/dist/index.html`。它是 stage gate，不計入上面的數字；它的判別力由 `runtime_default_cmd.bats` 在 `devel-test` 證明。本機用 `just docker build e2e-test` 跑。這個 stage gate 只用 image 自己的 ENV 執行 image 自己的 CMD；compose 部署路徑由 #136 的 `runtime-boot` job 透過 `script/ci/runtime_boot_smoke.sh` 涵蓋（見上方「runtime boot as deployed」條目）：它斷言 `env_file` 覆寫 image ENV、`init`（serve 是 init 的直接子行程）與 `RestartCount == 0`；`network_mode`、`ipc`、volume、`privileged` 與 `restart: unless-stopped` 只是該測試啟動時帶著的設定，腳本沒有逐項斷言。CMD 漏掉 `exec` 時，只有 `runtime-boot` 實際透過 compose 啟動容器的測試能抓到這個執行時問題，該測試透過 `script/ci/serve_parentage.sh` 檢查程序樹，並確認容器收到 SIGTERM 後能如期結束。`omniverse_web_viewer_env.bats` 只檢查 Dockerfile 文字。本機執行 `./script/build.sh runtime-test` 會回傳 `no such service: runtime-test`（`runtime-test` 只在 CI 執行）。
-- Playwright e2e, tier B: the `tier-b-visual-e2e` job in `.github/workflows/main.yaml` -- `runs-on: [self-hosted, gpu, vram-gb-2]` (measured peak 1593 MiB, #174), **every tag push and every manual publish** (#70), every push to `main`, every merge queue entry that changes anything other than documentation (selected by the `changes` job, `script/ci/changed_scope.py`; #109), plus a `workflow_dispatch` opt-in input (#106, aligned with isaac#434). It does not run on `pull_request` (#142): it is an org tier-4 system integration test (ycpss91255-lab/.github#55 / #56), and the merge queue already keeps a broken picture out of `main`. There is no nightly `schedule`: Tier B was red every night for two months with nobody acting on it (#104). A `gate` job (`script/ci/gate_result.py`) summarises a PR's selected jobs and is the merge queue's only required check (#109); it is not a release gate -- nothing needs it. The concurrency group is per ref, so a tag's pending Tier B can no longer be evicted by another run. On the release path it is a hard `needs` of `call-release` and of `publish-image`, with no override, no `continue-on-error` and no status-function escape: if it does not report `success`, the Release is not cut and the image is not pushed, and an unavailable GPU runner therefore blocks the release rather than being waved through. That wiring is no longer only asserted in prose -- `release_gate_workflow.bats` drives `script/ci/check_release_gates.py` over the workflow and fails when any of it is removed, at JOB level (needs, conditions, runner, continue-on-error), at STEP level (a gate job whose work step is skipped still reports `success`, which is all a `needs` can see), and over a DERIVED set of publishing jobs rather than a list of names, so a new job that pushes an image cannot sidestep the gate by not being on the list. Its limits are stated in one canonical place, the `WHAT THIS CANNOT SEE` header of `script/ci/check_release_gates.py`; the release_gate_workflow.bats section above points at it rather than restating it. A `concurrency` group serialises it and never cancels mid-teardown, so a tag pushed while the nightly run is in flight queues behind it. `script/ci/tier_b_visual_e2e.sh` boots the producer with `--shm-size=2g` (required: Kit boots fine on the default 64 MB `/dev/shm`, but the media pipeline allocates on client ATTACH, so a small one is invisible to any check that stops at "the port is up"; same root cause isaac#233 records. It replaced `--ipc=host`, which shares the host's `/dev/shm` and collided on carb's PID-named shared memory, #103), waits for the producer's own `[PRODUCER] empty lit stage streaming` scene-ready marker (NOT `Streaming server started.`, which fires ~11 s earlier, before the scene exists -- "the port is listening" is not "streaming works", the reusable lesson of isaac#233), then runs the SAME `e2e-test` image at container runtime (it is `FROM runtime`, so one container is both the viewer and the browser) via `run-tier-b.sh`. Isolation, per #48's acceptance criterion and the isaac#237 / #239 / #240 / #241 incident class: every container is named `owv-tierb-<instance>-*` and the teardown refuses any name outside that prefix and removes only those two names (no compose project, no `down --remove-orphans`), the producer runs in its own network namespace with no published port and the viewer joins it (`--network container:<producer>`, still dialing 127.0.0.1), so the serve/signaling ports (fixed 5399/49399) cannot collide with anything else on the host (#167), and nothing touches a compose project or a shared name. The browser container runs `--rm`; the producer deliberately does not, so its log survives for diagnosis and is saved before the container is removed. Evidence (frame PNG, luma stats, browser trace, producer log) uploads on acceptance success, failure, or cancellation, with `include-hidden-files: true` so the upload includes `.tier-b-artifacts` (owv#282). The acceptance step carries its own `timeout-minutes` inside the job's budget so an overrun is a step failure rather than a job cancellation, because `if: failure()` does not run in a cancelled job and the next run's pre-checkout step deletes `.tier-b-artifacts`. The producer is NVIDIA's official Isaac Sim image with this repo's scene bind-mounted read-only and run as the entrypoint through `/isaac-sim/python.sh` (#103), as the image's own user, with `ACCEPT_EULA=Y` and no `PRIVACY_CONSENT`. The boot wait is two phases since #147, each budgeted from its own start: container -> the scene's start line `[PRODUCER] scene script started`, printed before it imports Isaac Sim (`TIER_B_KIT_START_TIMEOUT`, 180 s), and that line -> the scene's ready line (`TIER_B_SCENE_READY_TIMEOUT`, 720 s), under the unchanged 900 s `TIER_B_BOOT_TIMEOUT` as the backstop; a timeout names the phase, and budgets are read as decimal seconds even with a leading zero. Every run ends with `boot phases: container=... kit_start=... stream_server=... app_ready=... scene_ready=... first_frame=... total=...` (also `boot-phases.txt` in the evidence), read by `script/ci/tier_b_boot_phases.sh` from the producer's `docker logs --timestamps` (saved as `producer.log`; `app_ready` is the scene's `[PRODUCER] SimulationApp started`, which splits Kit's own boot from building the scene, and `stream_server` is Kit's own line, `n/a` when the console does not show it) and the spec's `[tier-b] first frame at <ISO>` line (saved with the rest of the viewer output as `viewer.log`); on GitHub Actions the timestamped producer log is also printed into the job log inside `::group::`, on success too.
+- Playwright e2e, tier B: the `tier-b-visual-e2e` job in `.github/workflows/main.yaml` -- `runs-on: [self-hosted, gpu, vram-gb-2]` (measured peak 1593 MiB, #174), **every tag push and every manual publish** (#70), every push to `main`, every merge queue entry that changes anything other than documentation (selected by the `changes` job, `script/ci/changed_scope.py`; #109), plus a `workflow_dispatch` opt-in input (#106, aligned with isaac#434). It does not run on `pull_request` (#142): it is an org tier-4 system integration test (ycpss91255-lab/.github#55 / #56), and the merge queue already keeps a broken picture out of `main`. There is no nightly `schedule`: Tier B was red every night for two months with nobody acting on it (#104). A `gate` job (`script/ci/gate_result.py`) summarises a PR's selected jobs and is the merge queue's only required check (#109); it is not a release gate -- nothing needs it. The concurrency group is per ref, so a tag's pending Tier B can no longer be evicted by another run. On the release path it is a hard `needs` of `call-release` and of `publish-image`, with no override, no `continue-on-error` and no status-function escape: if it does not report `success`, the Release is not cut and the image is not pushed, and an unavailable GPU runner therefore blocks the release rather than being waved through. That wiring is no longer only asserted in prose -- `release_gate_workflow.bats` drives `script/ci/check_release_gates.py` over the workflow and fails when any of it is removed, at JOB level (needs, conditions, runner, continue-on-error), at STEP level (a gate job whose work step is skipped still reports `success`, which is all a `needs` can see), and over a DERIVED set of publishing jobs rather than a list of names, so a new job that pushes an image cannot sidestep the gate by not being on the list. Its limits are stated in one canonical place, the `WHAT THIS CANNOT SEE` header of `script/ci/check_release_gates.py`; the release_gate_workflow.bats section above points at it rather than restating it. A `concurrency` group serialises it and never cancels mid-teardown, so a tag pushed while the nightly run is in flight queues behind it. `script/ci/tier_b_visual_e2e.sh` boots the producer with `--shm-size=2g` (required: Kit boots fine on the default 64 MB `/dev/shm`, but the media pipeline allocates on client ATTACH, so a small one is invisible to any check that stops at "the port is up"; same root cause isaac#233 records. It replaced `--ipc=host`, which shares the host's `/dev/shm` and collided on carb's PID-named shared memory, #103), waits for the producer's own `[PRODUCER] empty lit stage streaming` scene-ready marker (NOT `Streaming server started.`, which fires ~11 s earlier, before the scene exists -- "the port is listening" is not "streaming works", the reusable lesson of isaac#233), then runs the SAME `e2e-test` image at container runtime (it is `FROM runtime`, so one container is both the viewer and the browser) via `run-tier-b.sh`. Isolation, per #48's acceptance criterion and the isaac#237 / #239 / #240 / #241 incident class: every container is named `owv-tierb-<instance>-*` and the teardown refuses any name outside that prefix and removes only those two names (no compose project, no `down --remove-orphans`), the producer runs in its own network namespace with no published port and the viewer joins it (`--network container:<producer>`, still dialing loopback), so the serve/signaling ports (fixed 5399/49399) cannot collide with anything else on the host (#167), and nothing touches a compose project or a shared name. The browser container runs `--rm`; the producer deliberately does not, so its log survives for diagnosis and is saved before the container is removed. Evidence (frame PNG, luma stats, browser trace, producer log, `headed-tier-b-window.png`, `headed-tier-b-window-status.png`, `headed-tier-b-window-status.json`, `headed-tier-b-frame-stats.json`, `headed-tier-b-first-frame.json`, `tier-b-first-frame.json`, `tier-b-webrtc-stats.json`; `run-tier-b.sh` runs the diagnostic headed Chromium project under Xvfb first, capturing the whole Xvfb screen, then the gating headless Chromium project) uploads on acceptance success, failure, or cancellation, with `include-hidden-files: true` so the upload includes `.tier-b-artifacts` (owv#282). The acceptance step carries its own `timeout-minutes` inside the job's budget so an overrun is a step failure rather than a job cancellation, because `if: failure()` does not run in a cancelled job and the next run's pre-checkout step deletes `.tier-b-artifacts`. The producer is NVIDIA's official Isaac Sim image with this repo's scene bind-mounted read-only and run as the entrypoint through `/isaac-sim/python.sh` (#103), as the image's own user, with `ACCEPT_EULA=Y` and no `PRIVACY_CONSENT`. The boot wait is two phases since #147, each budgeted from its own start: container -> the scene's start line `[PRODUCER] scene script started`, printed before it imports Isaac Sim (`TIER_B_KIT_START_TIMEOUT`, 180 s), and that line -> the scene's ready line (`TIER_B_SCENE_READY_TIMEOUT`, 720 s), under the unchanged 900 s `TIER_B_BOOT_TIMEOUT` as the backstop; a timeout names the phase, and budgets are read as decimal seconds even with a leading zero. Every run ends with `boot phases: container=... kit_start=... stream_server=... app_ready=... scene_ready=... first_frame=... total=...` (also `boot-phases.txt` in the evidence), read by `script/ci/tier_b_boot_phases.sh` from the producer's `docker logs --timestamps` (saved as `producer.log`; `app_ready` is the scene's `[PRODUCER] SimulationApp started`, which splits Kit's own boot from building the scene, and `stream_server` is Kit's own line, `n/a` when the console does not show it) and the spec's `[tier-b] first frame at <ISO>` line (saved with the rest of the viewer output as `viewer.log`); on GitHub Actions the timestamped producer log is also printed into the job log inside `::group::`, on success too.

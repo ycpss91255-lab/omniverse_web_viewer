@@ -40,8 +40,33 @@ SERVE_LOG="/tmp/serve-tier-b.log"
 : "${SIGNALING_PORT:?SIGNALING_PORT is required (the producer signaling port)}"
 
 server_pid=""
+xvfb_pid=""
+playwright_pid=""
+settle_pid=""
+XVFB_FD_FILE=""
+
+stop_xvfb() {
+  if [ -n "${xvfb_pid}" ]; then
+    kill "${xvfb_pid}" 2>/dev/null || true
+    wait "${xvfb_pid}" 2>/dev/null || true
+    xvfb_pid=""
+  fi
+}
 
 stop_server() {
+  if [ -n "${settle_pid}" ]; then
+    kill "${settle_pid}" 2>/dev/null || true
+    wait "${settle_pid}" 2>/dev/null || true
+  fi
+  if [ -n "${playwright_pid}" ]; then
+    kill -TERM -- "-${playwright_pid}" 2>/dev/null || true
+    wait "${playwright_pid}" 2>/dev/null || true
+  fi
+  stop_xvfb
+  if [ -n "${XVFB_FD_FILE}" ]; then
+    rm -f -- "${XVFB_FD_FILE}" || true
+    XVFB_FD_FILE=""
+  fi
   if [ -n "${server_pid}" ] && kill -0 "${server_pid}" 2>/dev/null; then
     kill "${server_pid}" 2>/dev/null || true
     wait "${server_pid}" 2>/dev/null || true
@@ -49,6 +74,8 @@ stop_server() {
   server_pid=""
 }
 trap stop_server EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 wait_for_port() {
   local url="$1"
@@ -74,7 +101,7 @@ env \
   SIGNALING_SERVER="${SIGNALING_SERVER}" \
   SIGNALING_PORT="${SIGNALING_PORT}" \
   SERVE_PORT="${SERVE_PORT}" \
-  /usr/local/lib/base/entrypoint.sh \
+  "${OWV_ENTRYPOINT:-/usr/local/lib/base/entrypoint.sh}" \
   serve -s "/app/${MODE}/dist" -l "${SERVE_PORT}" >"${SERVE_LOG}" 2>&1 &
 server_pid="$!"
 
@@ -83,13 +110,69 @@ if ! wait_for_port "${BASE_URL}"; then
   exit 1
 fi
 
+XVFB_FD_FILE="$(mktemp)"
+xvfb_screen="${OWV_XVFB_SCREEN:-1280x720}"
+Xvfb -displayfd 3 -nolisten tcp -screen 0 "${xvfb_screen}x24" 3>"${XVFB_FD_FILE}" &
+xvfb_pid="$!"
+
+display_number=""
+for ((attempt = 0; attempt <= 100; attempt++)); do
+  if ! kill -0 "${xvfb_pid}" 2>/dev/null; then
+    echo "tier-b: Xvfb exited before it was ready" >&2
+    exit 1
+  fi
+  if IFS= read -r display_number <"${XVFB_FD_FILE}" && [ -n "${display_number}" ]; then
+    break
+  fi
+  if [ "${attempt}" -eq 100 ]; then
+    echo "tier-b: timed out waiting for Xvfb to report a display" >&2
+    exit 1
+  fi
+  sleep 0.1
+done
+
+set -m
+headed_rc=0
+(
+  cd "${E2E_DIR}"
+  DISPLAY=":${display_number}" \
+  OWV_XVFB_SCREEN="${xvfb_screen}" \
+  OWV_BASE_URL="${BASE_URL}" \
+  OWV_ARTIFACT_DIR="${OWV_ARTIFACT_DIR:-}" \
+    exec npx playwright test --project=chromium-tier-b-headed
+) &
+playwright_pid="$!"
+while kill -0 "${playwright_pid}" 2>/dev/null; do
+  if ! kill -0 "${xvfb_pid}" 2>/dev/null; then
+    headed_rc=1
+    kill -TERM -- "-${playwright_pid}" 2>/dev/null || true
+    break
+  fi
+  sleep 0.1
+done
+wait "${playwright_pid}" || headed_rc=$?
+playwright_pid=""
+stop_xvfb
+if [ "${headed_rc}" -ne 0 ]; then
+  echo "=== tier-b: headed run FAILED (playwright exit ${headed_rc}); continuing to the headless gate ===" >&2
+fi
+
+sleep "${OWV_HEADED_SETTLE_SECONDS:-5}" &
+settle_pid="$!"
+wait "${settle_pid}"
+settle_pid=""
+
 rc=0
 (
   cd "${E2E_DIR}"
+  unset DISPLAY
   OWV_BASE_URL="${BASE_URL}" \
   OWV_ARTIFACT_DIR="${OWV_ARTIFACT_DIR:-}" \
-    npx playwright test --project=chromium-tier-b
-) || rc=$?
+    exec npx playwright test --project=chromium-tier-b
+) &
+playwright_pid="$!"
+wait "${playwright_pid}" || rc=$?
+playwright_pid=""
 
 if [ "${rc}" -ne 0 ]; then
   echo "=== tier-b: FAILED (playwright exit ${rc}); serve log follows ===" >&2

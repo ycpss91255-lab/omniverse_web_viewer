@@ -200,6 +200,19 @@ echo "=== e2e: load check for the GPU-only Tier B spec (no run) ==="
   cd "${E2E_DIR}"
   PLAYWRIGHT_JSON_OUTPUT_FILE="${FLOOR_REPORT_DIR}/playwright-chromium-tier-b.json" \
     npx playwright test --list --project=chromium-tier-b --reporter=json
+  npx playwright test --list --project=chromium-tier-b-headed
+)
+
+echo "=== e2e: Playwright Tier B project settings check ==="
+(
+  cd "${E2E_DIR}"
+  node --test playwright-projects.check.mjs
+)
+
+echo "=== e2e: Tier B window capture check ==="
+(
+  cd "${E2E_DIR}"
+  node --test tier-b-window-capture.check.mjs
 )
 
 start_signaling_cases

@@ -4,7 +4,7 @@
       "id": "bats-repo",
       "runner": "bats",
       "stage": "devel-test",
-      "min": 720,
+      "min": 737,
       "files": [
         "test/bats/smoke/devel-test/app_dir_permissions.bats",
         "test/bats/smoke/devel-test/check_release_tree.bats",
@@ -32,9 +32,16 @@
         "test/bats/smoke/devel-test/stale_naming.bats",
         "test/bats/smoke/devel-test/test_collection_floor.bats",
         "test/bats/smoke/devel-test/tier_b_boot_phases.bats",
+        "test/bats/smoke/devel-test/tier_b_docs_sync.bats",
         "test/bats/smoke/devel-test/tier_b_gpu_diag.bats",
+        "test/bats/smoke/devel-test/tier_b_mode_evidence.bats",
+        "test/bats/smoke/devel-test/tier_b_picture_evidence.bats",
         "test/bats/smoke/devel-test/tier_b_producer.bats",
         "test/bats/smoke/devel-test/tier_b_producer_loss.bats",
+        "test/bats/smoke/devel-test/tier_b_runner.bats",
+        "test/bats/smoke/devel-test/tier_b_screen.bats",
+        "test/bats/smoke/devel-test/tier_b_spec_wiring.bats",
+        "test/bats/smoke/devel-test/tier_b_status_evidence.bats",
         "test/bats/smoke/devel-test/tier_b_visual_e2e.bats",
         "test/bats/smoke/devel-test/tier_b_vram.bats",
         "test/bats/smoke/devel-test/tier_b_warmup.bats",
@@ -112,6 +119,42 @@
       "min": 12,
       "files": [
         "test/e2e/tier-b-producer-loss.test.mjs"
+      ]
+    },
+    {
+      "id": "node-mode-evidence",
+      "runner": "node",
+      "stage": "devel-test",
+      "min": 4,
+      "files": [
+        "test/e2e/tier-b-mode-evidence.test.mjs"
+      ]
+    },
+    {
+      "id": "node-picture-evidence",
+      "runner": "node",
+      "stage": "devel-test",
+      "min": 3,
+      "files": [
+        "test/e2e/tier-b-picture-evidence.test.mjs"
+      ]
+    },
+    {
+      "id": "node-screen",
+      "runner": "node",
+      "stage": "devel-test",
+      "min": 1,
+      "files": [
+        "test/e2e/tier-b-screen.test.mjs"
+      ]
+    },
+    {
+      "id": "node-status-evidence",
+      "runner": "node",
+      "stage": "devel-test",
+      "min": 2,
+      "files": [
+        "test/e2e/tier-b-status-evidence.test.mjs"
       ]
     },
     {

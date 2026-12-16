@@ -508,6 +508,7 @@ COPY .github/workflows/ /workflows/
 COPY README.md /doc/README.md
 COPY doc/test/commands.toml /doc/commands.toml
 COPY doc/test/COMMANDS.md /doc/COMMANDS.md
+COPY doc/test/TEST.md /doc/TEST.md
 COPY doc/README.zh-TW.md doc/README.zh-CN.md doc/README.ja.md /doc/
 # The changelog too: owv#239 locks its producer-loss wording and the single-entry rule (tier_b_producer_loss.bats).
 COPY doc/changelog/CHANGELOG.md /doc/CHANGELOG.md
@@ -543,11 +544,16 @@ COPY test/bats/smoke/devel-test/ /smoke_test/
 # repo's own layout so the test resolves visual_thresholds.json the same way
 # it does from a checkout.
 COPY test/e2e/tier-b-warmup.mjs test/e2e/tier-b-warmup.test.mjs test/e2e/tier-b-visual.spec.ts test/e2e/tier-b-webrtc-stats.test.mjs test/e2e/tier-b-webrtc-stats.mjs /tierb/test/e2e/
+COPY test/e2e/run-tier-b.sh /tierb/test/e2e/run-tier-b.sh
 COPY script/ci/visual_thresholds.json /tierb/script/ci/visual_thresholds.json
 COPY script/ci/producer-loss-limits.json /tierb/script/ci/producer-loss-limits.json
 # owv#198: the producer-loss judge's unit tests, and the app's status texts and
 # TERMINAL_ESCALATION_MS they are bound to (the file has no imports).
 COPY test/e2e/tier-b-producer-loss.mjs test/e2e/tier-b-producer-loss.test.mjs /tierb/test/e2e/
+COPY test/e2e/tier-b-mode-evidence.mjs test/e2e/tier-b-mode-evidence.test.mjs /tierb/test/e2e/
+COPY test/e2e/tier-b-screen.mjs test/e2e/tier-b-screen.test.mjs /tierb/test/e2e/
+COPY test/e2e/tier-b-status-evidence.mjs test/e2e/tier-b-status-evidence.test.mjs /tierb/test/e2e/
+COPY test/e2e/tier-b-picture-evidence.mjs test/e2e/tier-b-picture-evidence.test.mjs /tierb/test/e2e/
 COPY apps/stream-only/src/streamStatus.js /tierb/apps/stream-only/src/
 
 # owv#194: the e2e driver scripts and config-dial spec are scanned by
@@ -603,7 +609,7 @@ RUN --mount=type=bind,from=ctx-listing,source=/ctx,target=/ctx-snapshot,readonly
 RUN python3 -c 'import json; from pathlib import Path; \
     reports = Path("/tmp/owv-floor-reports"); \
     files = {Path(path).relative_to(root).as_posix(): count \
-             for name, root in (("warmup.json", "/tierb"), ("producer-loss.json", "/tierb"), ("webrtc-stats.json", "/tierb"), ("static-server.json", "/static-server")) \
+             for name, root in (("warmup.json", "/tierb"), ("producer-loss.json", "/tierb"), ("mode-evidence.json", "/tierb"), ("picture-evidence.json", "/tierb"), ("screen.json", "/tierb"), ("status-evidence.json", "/tierb"), ("webrtc-stats.json", "/tierb"), ("static-server.json", "/static-server")) \
              for path, count in json.loads((reports / name).read_text())["files"].items()}; \
     (reports / "node.json").write_text(json.dumps({"files": files}))' && \
     python3 /ci/check_test_floor.py collect-bats --smoke-dir /smoke_test --floor /floor/test-floor.json --out /tmp/owv-floor-reports/bats.json && \
@@ -660,6 +666,11 @@ COPY --chown="${USER}":"${GROUP}" script/ci/check_test_floor.py test/test-floor.
 # 解析就是 /script/ci/。少了這一行 spec 載入不了；run-in-image.sh 的載入檢查會擋。
 COPY --chown="${USER}":"${GROUP}" script/ci/visual_thresholds.json /script/ci/visual_thresholds.json
 COPY --chown="${USER}":"${GROUP}" script/ci/producer-loss-limits.json /script/ci/producer-loss-limits.json
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends xvfb imagemagick && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
 
 # Install the e2e tooling (Playwright only -- no @nvidia) and the Chromium
 # browser plus its OS deps. `--with-deps` apt-installs the headless libs.

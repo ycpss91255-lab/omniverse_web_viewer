@@ -55,6 +55,10 @@ import { buildAttestation, isPicture, warmUpSession } from './tier-b-warmup.mjs'
 import { isPatchPixel, isVerifiedPicture, reduceFrame } from './tier-b-warmup.mjs';
 // producer 消失階段的判定與逾時預算 (owv#198)。
 import { detectionToleranceMs, judgeProducerLoss, pollUntil, producerLossBudgetMs, toObservation } from './tier-b-producer-loss.mjs';
+import { recordPictureEvidence } from './tier-b-picture-evidence.mjs';
+import { captureStatusEvidence } from './tier-b-status-evidence.mjs';
+import { captureWindow } from './tier-b-window-capture.mjs';
+import { parseXvfbScreen } from './tier-b-screen.mjs';
 import { runStatsWindow, statsWindowBudgetMs } from './tier-b-webrtc-stats.mjs';
 
 const BASE_URL = process.env.OWV_BASE_URL || 'http://127.0.0.1:5174';
@@ -346,9 +350,7 @@ function saveArtifact(name: string, body: string | Buffer): void {
 // and the five assertions live inside it in order. Nothing was weakened to get
 // here: every threshold is what it was, and the picture assertion is still the
 // one that decides the run.
-test('a real Kit producer renders a real, non-black picture in a real browser', async ({
-  browser,
-}) => {
+test('a real Kit producer renders a real, non-black picture in a real browser', async ({ browser }, testInfo) => {
   test.setTimeout(
     // The sampling after the stop runs to 120_000 + tolerance (sampleBudgetMs below).
     MAX_SESSION_ATTEMPTS * SESSION_ATTEMPT_TIMEOUT_MS + FRAME_TIMEOUT_MS + 120_000 +
@@ -375,12 +377,24 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
     // addInitScript re-runs on every navigation, so each attempt starts with a
     // clean recorder and everything asserted below belongs to the session that
     // actually carried a picture.
+    const startedAt = Date.now();
+    let statusEvidenceCaptured = false;
     const session = await warmUpSession({
       maxAttempts: MAX_SESSION_ATTEMPTS,
       attemptWindowMs: SESSION_ATTEMPT_TIMEOUT_MS,
       thresholds: visualThresholds,
       openSession: async () => {
         await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+        if (ARTIFACT_DIR && testInfo.project.name === 'chromium-tier-b-headed' && !statusEvidenceCaptured) {
+          statusEvidenceCaptured = true;
+          await captureStatusEvidence({
+            page,
+            capture: captureWindow,
+            display: process.env.DISPLAY ?? '',
+            artifactDir: ARTIFACT_DIR,
+            screen: parseXvfbScreen(process.env.OWV_XVFB_SCREEN),
+          });
+        }
       },
       observe: async () => {
         await page.waitForTimeout(FRAME_PROGRESS_SAMPLE_MS);
@@ -460,7 +474,11 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
         async () => {
           stats = await sampleFrame(page);
           // eslint-disable-next-line no-console
-          console.log(`[tier-b] sample: ${JSON.stringify(stats)}`);
+          console.log(
+            testInfo.project.name === 'chromium-tier-b-headed'
+              ? `[tier-b-headed] sample: ${JSON.stringify(stats)}`
+              : `[tier-b] sample: ${JSON.stringify(stats)}`,
+          );
           return isPicture(stats, visualThresholds);
         },
         {
@@ -472,17 +490,20 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
         },
       )
       .toBe(true);
+    const firstFrameElapsedMs = Date.now() - startedAt;
 
     // The last boot phase (#147): the moment the first frame WITH A PICTURE
     // was sampled. The driver reads this line back out of this container's
     // output (script/ci/tier_b_boot_phases.sh), and tier_b_boot_phases.bats
     // checks the two agree on its exact shape.
-    // eslint-disable-next-line no-console
-    console.log(`[tier-b] first frame at ${new Date().toISOString()}`);
-    // eslint-disable-next-line no-console
-    console.log(`[tier-b] frame stats: ${JSON.stringify(stats)}`);
-    saveArtifact('tier-b-frame-stats.json', JSON.stringify(stats, null, 2));
-    saveArtifact('tier-b-frame.png', await page.screenshot({ fullPage: false }));
+    if (testInfo.project.name === 'chromium-tier-b') {
+      // eslint-disable-next-line no-console
+      console.log(`[tier-b] first frame at ${new Date().toISOString()}`);
+      // eslint-disable-next-line no-console
+      console.log(`[tier-b] frame stats: ${JSON.stringify(stats)}`);
+      saveArtifact('tier-b-frame-stats.json', JSON.stringify(stats, null, 2));
+      saveArtifact('tier-b-frame.png', await page.screenshot({ fullPage: false }));
+    }
 
     expect(stats.width, 'sampled frame width').toBeGreaterThan(0);
     expect(stats.height, 'sampled frame height').toBeGreaterThan(0);
@@ -503,6 +524,22 @@ test('a real Kit producer renders a real, non-black picture in a real browser', 
       isVerifiedPicture(stats, visualThresholds),
       'lit picture with the known-colour patch',
     ).toBe(true);
+
+    if (ARTIFACT_DIR) {
+      const evidence = await recordPictureEvidence({
+        projectName: testInfo.project.name,
+        capture: captureWindow,
+        display: process.env.DISPLAY ?? '',
+        artifactDir: ARTIFACT_DIR,
+        stats,
+        elapsedMs: firstFrameElapsedMs,
+      });
+      if (!evidence.continueToAttestation) {
+        // eslint-disable-next-line no-console
+        console.log(`[tier-b-headed] first frame elapsedMs=${firstFrameElapsedMs} stats: ${JSON.stringify(stats)}`);
+        return;
+      }
+    }
 
     // --- 5. the readout cleared because a REAL picture rendered (#53) ------
     const status = page.locator('#stream-status');
