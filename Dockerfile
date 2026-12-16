@@ -540,7 +540,7 @@ COPY test/bats/smoke/devel-test/ /smoke_test/
 # unit tests under node --test, and the spec's wiring to it. Copied in the
 # repo's own layout so the test resolves visual_thresholds.json the same way
 # it does from a checkout.
-COPY test/e2e/tier-b-warmup.mjs test/e2e/tier-b-warmup.test.mjs test/e2e/tier-b-visual.spec.ts /tierb/test/e2e/
+COPY test/e2e/tier-b-warmup.mjs test/e2e/tier-b-warmup.test.mjs test/e2e/tier-b-visual.spec.ts test/e2e/tier-b-webrtc-stats.test.mjs test/e2e/tier-b-webrtc-stats.mjs /tierb/test/e2e/
 COPY script/ci/visual_thresholds.json /tierb/script/ci/visual_thresholds.json
 COPY script/ci/producer-loss-limits.json /tierb/script/ci/producer-loss-limits.json
 # owv#198: the producer-loss judge's unit tests, and the app's status texts and
@@ -601,7 +601,7 @@ RUN --mount=type=bind,from=ctx-listing,source=/ctx,target=/ctx-snapshot,readonly
 RUN python3 -c 'import json; from pathlib import Path; \
     reports = Path("/tmp/owv-floor-reports"); \
     files = {Path(path).relative_to(root).as_posix(): count \
-             for name, root in (("warmup.json", "/tierb"), ("producer-loss.json", "/tierb"), ("static-server.json", "/static-server")) \
+             for name, root in (("warmup.json", "/tierb"), ("producer-loss.json", "/tierb"), ("webrtc-stats.json", "/tierb"), ("static-server.json", "/static-server")) \
              for path, count in json.loads((reports / name).read_text())["files"].items()}; \
     (reports / "node.json").write_text(json.dumps({"files": files}))' && \
     python3 /ci/check_test_floor.py collect-bats --smoke-dir /smoke_test --floor /floor/test-floor.json --out /tmp/owv-floor-reports/bats.json && \

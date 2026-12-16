@@ -10,6 +10,7 @@
 - entrypoint 不再接受 `usd-viewer`（owv#153）：upstream `web-viewer-sample` 已封存，`ui_mode` 只剩 `stream-only`。設了 `VIEWER_UI_MODE=usd-viewer` 或 `/etc/host.yaml` 的 `viewer.ui_mode: usd-viewer` 的 operator，容器現在以 exit 1 結束，stderr 為 `ui_mode 'usd-viewer' has been removed ... the only supported value is 'stream-only'`，不會靜默退回。遷移：刪掉該設定（預設即 `stream-only`）或改成 `stream-only`。image 內仍保留 `usd-viewer` 的 dist，但無法再由 entrypoint 選到。
 
 ### Added
+- Tier B 新增 WebRTC getStats 判定模組 `tier-b-webrtc-stats.mjs`（owv#290）。`runStatsWindow` 會取樣兩次、寫入取樣與判定結果，並在解碼影格增量低於門檻時回傳失敗。任一次取樣或兩次取樣間的等待失敗時，`runStatsWindow` 會寫入已取得的取樣與錯誤訊息，未取得的取樣以 `null` 記錄，然後重新拋出原始錯誤。佐證資料也會記錄配對視訊報告的 `packetsLost` 與 `qpSum` 增量及取樣期間的每影格平均 QP。`judgeInboundVideo` 也會在 `freezeCount` 增量超過 `maxFreezeCountDelta` 時判定失敗；任一取樣缺少有限數值的 `freezeCount` 時會略過此檢查，並在判定結果的 `skips` 陣列中記錄原因。`runStatsWindow` 寫入佐證資料後，會將每筆略過原因傳給選用的 `log` 函式。`freezeCount` 倒退（計數器失效）時，`judgeInboundVideo` 也會判定失敗。`judgeInboundVideo` 依 ID 配對兩次取樣的入站視訊報告，並在報告缺失、被不同 ID 的報告取代，或有多個 ID 可配對時判定失敗。`visual_thresholds.json` 新增 `webrtcStatsWindowMs`、`minFramesDecodedDelta` 與 `maxFreezeCountDelta`。`judgeInboundVideo` 在 `framesDecoded` 不是有限數字（含數字字串、`undefined`、`NaN`、`null`）時判定失敗，`framesDecodedDelta` 為 `null`。`runStatsWindow` 會在取樣前拒絕缺失、非整數或負值的門檻，也會拒絕為 0 的 `webrtcStatsWindowMs` 與 `minFramesDecodedDelta`，避免凍結的視窗通過。Spec 在畫面驗證通過後，從播放中視訊軌所屬的同一個 WebRTC peer connection 取樣兩次，將佐證資料寫入 `tier-b-webrtc-stats.json`，並在判定失敗時使測試失敗。
 - 新增僅使用 Node.js 內建模組的靜態伺服器 `script/static-server.mjs`，提供 dist 目錄中的檔案。
 - 依檔案副檔名設定 MIME 類型。dist 內的符號連結依目標檔案的副檔名設定 `Content-Type`。
 - 找不到對應檔案，或對應路徑是 FIFO 等非一般檔案時，回傳 `index.html`。
