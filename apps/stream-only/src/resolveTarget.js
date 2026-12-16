@@ -33,12 +33,6 @@ function sanitizeMedia(value) {
   return /^\d+$/.test(String(value ?? '')) ? value : null;
 }
 
-/**
- * @param {string} search  location.search (e.g. "?server=1.2.3.4&port=49100")
- * @param {{server: any, signalingPort: any, mediaPort?: any, signalingProtocol?: string|null}} target
- * @param {boolean} [allowQueryOverride]  honour `search`; dev builds only
- * @returns {{server: any, port: any, mediaPort: (string|number|null), signalingProtocol: ('ws'|'wss')}}
- */
 export function resolveTarget(search, target, allowQueryOverride = false) {
   const params = new URLSearchParams(allowQueryOverride ? search || '' : '');
   const protocol = target.signalingProtocol;

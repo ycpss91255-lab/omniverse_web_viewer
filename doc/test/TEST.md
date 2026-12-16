@@ -63,7 +63,7 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `required_check_name.bats` | 2 `integration` | `check_required_checks.py` 離線比對出貨的 workflow 和 `required_checks.json`，用這兩份檔案的變異副本驗證違約及格式錯誤會失敗，並確認保留 `name: "gate"` 時可重新命名 job key |
 | base 提供的 specs（`.base/dist/test/bats/smoke/{shared,devel-test}/`：`entrypoint.bats`、`reproducibility.bats`、`display_env.bats`、`script_help.bats`） | 依 base 的分類 | base 擁有，與 owv 的 specs 在同一次 `bats /smoke_test/` 執行；層級由 base 的對照決定（base ADR-18 只採四層，見 software_factory#59 第 7 點），owv 不另行歸類 |
 | `runtime-test` stage（serve stream-only dist + curl 200，加兩個 posture guard） | 3 `e2e` | 對要出貨的 `runtime` 映像本身斷言：serve 起得來、沒有 passwordless root、沒有 toolchain |
-| `config-dial.spec.ts`（Playwright，`e2e-test` stage） | 3 `e2e` | 映像內用正式 entrypoint render 後 serve 真的 dist，headless Chromium 對整個 app 斷言；signaling 是不存在的測試 host（`203.0.113.7:49177`），外部系統是模擬的 |
+| `config-dial.spec.ts`（Playwright，`e2e-test` stage） | 6 `e2e` | 映像內用正式 entrypoint render 後 serve 真的 dist，headless Chromium 對整個 app 斷言；signaling 是不存在的測試 host（`203.0.113.7:49177`），外部系統是模擬的 |
 | `status-loopback.spec.ts`（Playwright，`e2e-test` stage） | 3 `e2e` | 同上；media 來自瀏覽器內的 WebRTC loopback（canvas `captureStream()`），沒有 GPU / Isaac / Kit |
 | `tier-b-visual.spec.ts`（Tier B，`tier-b-visual-e2e` job） | 4 `external` | 接真的外部系統：NVIDIA 的 `nvcr.io/nvidia/isaac-sim` 映像（digest 釘住）在 self-hosted GPU runner 上當 producer，斷言真的畫面不是黑的 |
 | 人工 GPU 驗收 | 5 `acceptance` | 維護者在真的 GPU 主機上開瀏覽器確認：`stream-only` 開機直接進 stream、不用點、有畫面。不在 CI 裡 |
