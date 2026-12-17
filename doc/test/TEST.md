@@ -42,8 +42,8 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `apps/stream-only/test/`（`node --test`） | 1 `unit` | `resolveTarget`、`streamStatus` 的輸入（target、frame 事件、library 回呼）由測試注入，不載入 NVIDIA streaming library、不需要 Vite；`manifest.test.js` 只讀兩個 manifest 比對 major |
 | `examples/embedded-site-demo/test/`（`node --test`，經 `example_demo.bats` 在映像內執行） | 1 `unit` | 只測 example 自己的 `resolveTarget` |
 | `test/static-server.test.mjs`（`node --test`，在 `devel-test` 執行） | 17 `integration` | 透過 HTTP 驗證靜態伺服器回傳實際建置的 stream-only 入口頁及 dist 檔案的內容與 MIME 類型，並在 SPA 路徑找不到檔案時回傳入口頁；路徑經一次解碼後若含有 `..` 區段或空字元，或百分比編碼無效，會拒絕請求並回傳 HTTP 400。原始請求目標未以 `/` 開頭，或解碼後的路徑含有 `//`，也會回傳 HTTP 400。指向 dist 根目錄外的符號連結會回傳 HTTP 403，且回應本文為空。非 GET、HEAD 的請求在解析目標前即回傳 HTTP 405。解碼後的路徑若含有反斜線，也會回傳 HTTP 400。非一般檔案（例如 FIFO）也會回傳 `index.html`。dist 內指向 dist 內檔案的符號連結，其 `Content-Type` 依目標檔案的副檔名決定。 |
-| `derive_image_tag.bats` | 1 `unit` | 單一腳本 `derive_image_tag.sh`，輸入是 ref 表 |
-| `tier_b_visual_e2e.bats` | 1 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
+| `derive_image_tag.bats` | 15 `unit` | 單一腳本 `derive_image_tag.sh`，輸入是 ref 表 |
+| `tier_b_visual_e2e.bats` | 65 `unit` | 單一 driver 的結束碼；`docker` 是 PATH 上的 stub，沒有 GPU / Kit / docker daemon |
 | `tier_b_runner.bats` | 5 `unit` | 以 stub 驗證 runner 的 Playwright 執行順序、`DISPLAY`、子行程清理與 Xvfb 中途退出時的處理，以及有頭模式與 headless 之間的等待時間與 Xvfb 尺寸設定 |
 | `tier_b_mode_evidence.bats` | 1 `unit` | 以固定輸入與暫存目錄驗證 `writeModeEvidence` 的檔名及 JSON 內容 |
 | `tier_b_screen.bats` | 1 `unit` | 驗證 `parseXvfbScreen` 的尺寸解析、預設值與格式檢查 |
@@ -51,23 +51,23 @@ Layout follows base ADR-00000012, the tool-first convention as of base v0.42.0: 
 | `tier_b_picture_evidence.bats` | 1 `unit` | 驗證 `recordPictureEvidence` 依專案名稱選擇模式、擷取視窗與決定是否繼續產生 attestation |
 | `tier_b_spec_wiring.bats` | 5 `unit` | 檢查 Playwright spec 的畫面證據、啟動狀態證據與視窗擷取函式匯入，證據函式的呼叫次數與有頭專案的名稱判斷，以及既有首幀日誌與影格產物只由 headless 專案輸出，並確認有頭模式的畫面樣本日誌使用 `[tier-b-headed] sample:` 前綴 |
 | `tier_b_docs_sync.bats` | 3 `unit` | 從證據模組推導有頭模式的產物檔名，檢查四份 README 與測試說明是否記載這些證據，並驗證 runner 先在 Xvfb 下執行有頭專案，再執行 headless 專案 |
-| `tier_b_producer.bats` | 1 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
-| `require_attestation.bats` | 1 `unit` | 單一腳本的拒絕分支 |
-| `verify_tier_b_attestation.bats` | 1 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
-| `ci_scope.bats` | 1 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
-| `ci_no_gitlink_overlay.bats` | 2 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
+| `tier_b_producer.bats` | 14 `unit` | `tier_b_producer.py` 不需要 Kit 的部分（stage 建構以假 `omni.usd` / `pxr` 驗證）；真實 USD / camera / streaming 留給第 4 層 |
+| `require_attestation.bats` | 17 `unit` | 單一腳本的拒絕分支 |
+| `verify_tier_b_attestation.bats` | 35 `unit` | 單一 verifier 的拒絕分支，輸入是測試給的 attestation 檔 |
+| `ci_scope.bats` | 19 `unit` | `changed_scope.py`、`gate_result.py` 各自單獨測；git diff 來自測試建的暫存 repo，不碰 GitHub |
+| `ci_no_gitlink_overlay.bats` | 7 `integration` | 在測試自建的暫存 git repo 執行 `check_no_gitlink_overlay.sh`，斷言結束碼與訊息。另解析真的 `.github/workflows/main.yaml`，確認 checker 是 hosted job 的無條件步驟，且該 job 列在 `gate.needs`。 |
 | `check_release_tree.bats` | 18 `integration` | 在暫存 Git 儲存庫執行 `check_release_tree.sh`，以實際的 tag 與 Git tree 驗證比對，並用 `gh` 替身提供 CI 結果。 |
 | `commands_table.bats` | 11 `integration` | 驗證指令表的 CI job 與手動依據，檢查已提交的指令表和生成文件，並比對公開 recipe 與 README 指令 |
 | `stale_naming.bats` | 16 `integration` | 用暫存目錄與 NUL 分隔的檔案清單執行 `check_stale_naming.py`，斷言結束碼與命中位置，並在暫存 Git 儲存庫驗證透過 Git 索引列舉檔案的行為。 |
 | `test_collection_floor.bats` | 35 `integration` | 用暫存測試資料與實際的清單檔驗證 `check_test_floor.py`、`collect-bats` 與 `inventory`，並解析 `Dockerfile` 與 `main.yaml` 的結構。 |
-| `example_demo.bats` | 1 `unit` | example 原始碼與 stage 的契約（依賴、import、sentinel、signaling protocol 預設值）與它自己的 `node --test` |
-| `omniverse_web_viewer_env.bats` | 2 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling protocol 與 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
+| `example_demo.bats` | 9 `unit` | example 原始碼與 stage 的契約（依賴、import、sentinel、signaling protocol 預設值）與它自己的 `node --test` |
+| `omniverse_web_viewer_env.bats` | 41 `integration` | 真的 entrypoint 對真的建好的 `/app/*/dist` 重新 render sentinel、驗 signaling protocol 與 signaling / media port；不 serve、不開瀏覽器，所以不是第 3 層 |
 | `readme_operator_claims.bats` | 9 `integration` | 四語 README 寫給使用者的設定範例與真的 `setup.toml` 兩個自家產物之間的介面（README 提到的變數必須存在於 `setup.toml`）。`env_N` 文法由測試自己的 `case` 重述，不執行也不讀 `setup.sh`，所以 `setup.sh` 的文法改了這個測試不會發現。另比對四語 README 的 isaac 操作說明，檢查指令、環境變數與設定鍵是否齊全。另比對四語 README 的 Isaac Sim 相容性表版本與 Tier B 釘選的版本一致（owv#285）。檢查四語 README 的「已知限制」標題已移除版本號，且每條限制都標註 `owv CI unverified`（owv#285）。比對四語 README 疑難排解的啟動說明與檢視器的實際狀態文字及 120 秒保底上限（owv#345）。另比對四語 README 的串流中途疑難排解與檢視器的重連及終止行為（owv#345）。 |
-| `app_dir_permissions.bats` | 2 `integration` | `COPY --chown` 只設定 `dist` 的所有權，並隱式建立父目錄 `/app` 與 `/app/stream-only`。目錄權限與入口頁可讀性是出貨的 devel-test 映像建置產物的屬性，在實際建好的映像內用 `stat -c` 與 `test -r` 驗證 |
-| `no_usd_viewer_dist.bats` | 2 `integration` | Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 workflow `build_args` 的副本是兩個自家產物；兩邊各自解碼後必須是同一條只 serve entrypoint 實際 serve 的 dist 的命令。解碼用真的 shell 與 YAML parser，dist 路徑讀 `entrypoint.sh`，不在測試裡手寫 |
+| `app_dir_permissions.bats` | 3 `integration` | `COPY --chown` 只設定 `dist` 的所有權，並隱式建立父目錄 `/app` 與 `/app/stream-only`。目錄權限與入口頁可讀性是出貨的 devel-test 映像建置產物的屬性，在實際建好的映像內用 `stat -c` 與 `test -r` 驗證 |
+| `no_usd_viewer_dist.bats` | 4 `integration` | Dockerfile 的 `RUNTIME_SMOKE_CMD` 預設值與 workflow `build_args` 的副本是兩個自家產物；兩邊各自解碼後必須是同一條只 serve entrypoint 實際 serve 的 dist 的命令。解碼用真的 shell 與 YAML parser，dist 路徑讀 `entrypoint.sh`，不在測試裡手寫 |
 | `no_upstream_submodule.bats` | 2 `integration` | Dockerfile 不得有來源在 `src/` 或 `overlay/` 的 `COPY` / `ADD`（含 `./src/` 前綴、JSON array 寫法、大小寫變體，以及整個 context 的 `COPY . /app`，僅 `ctx-listing` stage 豁免），也不得有未鎖版的 `npm install`（含 `npm i`、`npm add`、多空白寫法；只允許 `npm ci` 與 `npm install -g|--global <pkg>@<x.y.z>`）；先用正反兩組 fixture 證明 matcher 咬得到，再對真的 Dockerfile 斷言 |
-| `release_gate_workflow.bats` | 2 `integration` | `check_release_gates.py` 讀真的 `.github/workflows/main.yaml`，並對它的變體斷言；checker 與 workflow 兩個自家產物一起用真的。workflow 本身不被執行 |
-| `required_check_name.bats` | 2 `integration` | `check_required_checks.py` 離線比對出貨的 workflow 和 `required_checks.json`，用這兩份檔案的變異副本驗證違約及格式錯誤會失敗，並確認保留 `name: "gate"` 時可重新命名 job key |
+| `release_gate_workflow.bats` | 242 `integration` | `check_release_gates.py` 讀真的 `.github/workflows/main.yaml`，並對它的變體斷言；checker 與 workflow 兩個自家產物一起用真的。workflow 本身不被執行 |
+| `required_check_name.bats` | 24 `integration` | `check_required_checks.py` 離線比對出貨的 workflow 和 `required_checks.json`，用這兩份檔案的變異副本驗證違約及格式錯誤會失敗，並確認保留 `name: "gate"` 時可重新命名 job key |
 | base 提供的 specs（`.base/dist/test/bats/smoke/{shared,devel-test}/`：`entrypoint.bats`、`reproducibility.bats`、`display_env.bats`、`script_help.bats`） | 依 base 的分類 | base 擁有，與 owv 的 specs 在同一次 `bats /smoke_test/` 執行；層級由 base 的對照決定（base ADR-18 只採四層，見 software_factory#59 第 7 點），owv 不另行歸類 |
 | `runtime-test` stage（serve stream-only dist + curl 200，加兩個 posture guard） | 3 `e2e` | 對要出貨的 `runtime` 映像本身斷言：serve 起得來、沒有 passwordless root、沒有 toolchain |
 | `playwright-projects.check.mjs`（`node --test`，`e2e-test` stage） | 3 `integration` | 載入實際的 Playwright 設定並列出兩個 Tier B 專案的測試，驗證啟動參數與 spec 選擇，無須啟動瀏覽器 |
@@ -122,7 +122,7 @@ org 統一介面 `test --changed` / `test --all` / `test --level <unit|integrati
 
 <!-- generated: catalogue sections -->
 
-## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (33)
+## test/bats/smoke/devel-test/omniverse_web_viewer_env.bats (41)
 
 The stream-only build preserves sentinel-bearing chunks as `*.js.tmpl` under `/app/stream-only/dist`. On each boot, the entrypoint validates the environment and replaces the server, signaling port, signaling protocol, and media port sentinels.
 
@@ -144,6 +144,14 @@ The stream-only build preserves sentinel-bearing chunks as `*.js.tmpl` under `/a
 | `non-numeric SIGNALING_PORT is rejected` | Validation (exit 1) |
 | `SIGNALING_PORT with a leading zero is rejected` | `049100` renders as the bare token `049100`, a strict-mode SyntaxError -> black page from a container that started fine (exit 1) |
 | `out-of-range SIGNALING_PORT is rejected` | 1..65535, same rule MEDIA_PORT always had (exit 1) |
+| `#347 oversized SIGNALING_PORT is rejected by name` | Rejects an oversized digit string with `invalid SIGNALING_PORT` and no shell integer diagnostic (exit 1) |
+| `#347 oversized MEDIA_PORT is rejected by name` | Rejects an oversized digit string with `invalid MEDIA_PORT` and no shell integer diagnostic (exit 1). |
+| `#347 oversized SERVE_PORT is rejected by name` | Rejects an oversized digit string, bare or as the port of `tcp://<host>:<port>`, with `invalid SERVE_PORT` and no shell integer diagnostic (exit 1). |
+| `#347 empty SERVE_PORT is rejected by name` | Rejects an explicitly empty `SERVE_PORT` with `invalid SERVE_PORT` and no shell integer diagnostic (exit 1). |
+| `#347 unset SERVE_PORT is accepted` | Skips serve port validation when `SERVE_PORT` is unset (exit 0). |
+| `#347 boundary ports 1 and 65535 are accepted` | Accepts 1 and 65535 for all three port variables, including both values in `tcp://<host>:<port>` form for `SERVE_PORT` (exit 0). |
+| `#347 six-digit ports are rejected by name` | Rejects 123456 for all three port variables, including in `tcp://<host>:<port>` form for `SERVE_PORT`, with the variable name and no shell integer diagnostic (exit 1). |
+| `#347 tcp SERVE_PORT with an empty port is rejected by name` | Rejects `tcp://127.0.0.1:` with `invalid SERVE_PORT` and no shell integer diagnostic (exit 1). |
 | `non-numeric MEDIA_PORT is rejected` | Optional-knob validation (exit 1) |
 | `out-of-range MEDIA_PORT is rejected` | 1..65535 (exit 1) |
 | `MEDIA_PORT with a leading zero is rejected` | Same bare-token substitution, same SyntaxError (exit 1) |

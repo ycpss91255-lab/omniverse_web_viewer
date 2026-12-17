@@ -217,6 +217,86 @@ read_signaling_protocol() {
   assert_failure
 }
 
+@test "#347 oversized SIGNALING_PORT is rejected by name" {
+  SIGNALING_PORT="99999999999999999999999" run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid SIGNALING_PORT"
+  refute_output --partial "integer expression expected"
+}
+
+@test "#347 oversized MEDIA_PORT is rejected by name" {
+  MEDIA_PORT="99999999999999999999999" run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid MEDIA_PORT"
+  refute_output --partial "integer expression expected"
+}
+
+@test "#347 oversized SERVE_PORT is rejected by name" {
+  SERVE_PORT="99999999999999999999999" run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid SERVE_PORT"
+  refute_output --partial "integer expression expected"
+  SERVE_PORT="tcp://127.0.0.1:99999999999999999999999" run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid SERVE_PORT"
+  refute_output --partial "integer expression expected"
+}
+
+@test "#347 empty SERVE_PORT is rejected by name" {
+  SERVE_PORT="" run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid SERVE_PORT"
+  refute_output --partial "integer expression expected"
+}
+
+@test "#347 unset SERVE_PORT is accepted" {
+  run env -u SERVE_PORT "${ENTRYPOINT_CMD}" true
+  assert_success
+}
+
+@test "#347 boundary ports 1 and 65535 are accepted" {
+  SIGNALING_PORT=1 MEDIA_PORT=1 SERVE_PORT=1 run "${ENTRYPOINT_CMD}" true
+  assert_success
+
+  SIGNALING_PORT=65535 MEDIA_PORT=65535 SERVE_PORT=65535 run "${ENTRYPOINT_CMD}" true
+  assert_success
+
+  SERVE_PORT="tcp://127.0.0.1:65535" run "${ENTRYPOINT_CMD}" true
+  assert_success
+
+  SERVE_PORT="tcp://127.0.0.1:1" run "${ENTRYPOINT_CMD}" true
+  assert_success
+}
+
+@test "#347 six-digit ports are rejected by name" {
+  SIGNALING_PORT=123456 run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid SIGNALING_PORT"
+  refute_output --partial "integer expression expected"
+
+  MEDIA_PORT=123456 run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid MEDIA_PORT"
+  refute_output --partial "integer expression expected"
+
+  SERVE_PORT=123456 run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid SERVE_PORT"
+  refute_output --partial "integer expression expected"
+
+  SERVE_PORT="tcp://127.0.0.1:123456" run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid SERVE_PORT"
+  refute_output --partial "integer expression expected"
+}
+
+@test "#347 tcp SERVE_PORT with an empty port is rejected by name" {
+  SERVE_PORT="tcp://127.0.0.1:" run "${ENTRYPOINT_CMD}" true
+  assert_failure
+  assert_output --partial "invalid SERVE_PORT"
+  refute_output --partial "integer expression expected"
+}
+
 # why: Same bare-token substitution, same SyntaxError (exit 1)
 @test "MEDIA_PORT with a leading zero is rejected" {
   MEDIA_PORT="047998" run "${ENTRYPOINT_CMD}" true
